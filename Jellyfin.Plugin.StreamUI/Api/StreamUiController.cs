@@ -7,8 +7,10 @@ using Jellyfin.Plugin.StreamUI.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 
@@ -37,6 +39,7 @@ public class StreamUiController : ControllerBase
     private readonly IUserManager _userManager;
     private readonly IUserDataManager _userDataManager;
     private readonly Top10Service _top10Service;
+    private readonly IAuthorizationContext _authorizationContext;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamUiController"/> class.
@@ -45,12 +48,14 @@ public class StreamUiController : ControllerBase
         ILibraryManager libraryManager,
         IUserManager userManager,
         IUserDataManager userDataManager,
-        Top10Service top10Service)
+        Top10Service top10Service,
+        IAuthorizationContext authorizationContext)
     {
         _libraryManager = libraryManager;
         _userManager = userManager;
         _userDataManager = userDataManager;
         _top10Service = top10Service;
+        _authorizationContext = authorizationContext;
     }
 
     /// <summary>
@@ -85,12 +90,18 @@ public class StreamUiController : ControllerBase
     /// Returns the user's entire Movie &amp; Series catalog with exact non-Special
     /// season/episode counts, true resolution/HDR/audio badges, native user Favorite/Likes/Played state,
     /// and the resolved live U.S. Top 10 matched in rank order against the user's library.
+    /// Users get their own catalog; administrators and API keys may ask for anyone's.
     /// </summary>
     [HttpGet("catalog/{userId:guid}")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
     public async Task<ActionResult> GetFullCatalog([FromRoute] Guid userId, CancellationToken cancellationToken)
     {
+        if (!CallerAccess.MayActFor(await GetCallerAsync().ConfigureAwait(false), userId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         var user = _userManager.GetUserById(userId);
         if (user is null)
         {
@@ -449,10 +460,10 @@ public class StreamUiController : ControllerBase
     [HttpGet("trailers/{itemId:guid}")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
-    public ActionResult GetTrailers([FromRoute] Guid itemId)
+    public async Task<ActionResult> GetTrailers([FromRoute] Guid itemId)
     {
-        var item = _libraryManager.GetItemById(itemId);
-        if (item is null)
+        if (!CallerAccess.TryGetItemScope(await GetCallerAsync().ConfigureAwait(false), out var user)
+            || _libraryManager.GetItemById<BaseItem>(itemId, user) is not { } item)
         {
             return NotFound();
         }
@@ -465,7 +476,7 @@ public class StreamUiController : ControllerBase
 
         if (allowLocal)
         {
-            var localTrailers = item.GetExtras([ExtraType.Trailer]);
+            var localTrailers = item.GetExtras([ExtraType.Trailer], user);
             foreach (var trailerItem in localTrailers)
             {
                 if (trailerItem is null)
@@ -517,15 +528,21 @@ public class StreamUiController : ControllerBase
     }
 
     /// <summary>
-    /// Resolves the next episode across season boundaries for seamless auto-advance.
+    /// Resolves the next episode the caller can see, across season boundaries, for seamless auto-advance.
     /// </summary>
     [HttpGet("next-episode/{episodeId:guid}")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
-    public ActionResult GetNextEpisode([FromRoute] Guid episodeId)
+    public async Task<ActionResult> GetNextEpisode([FromRoute] Guid episodeId)
     {
-        var current = _libraryManager.GetItemById(episodeId) as Episode;
-        if (current is null || current.SeriesId == Guid.Empty)
+        if (!CallerAccess.TryGetItemScope(await GetCallerAsync().ConfigureAwait(false), out var user)
+            || _libraryManager.GetItemById<BaseItem>(episodeId, user) is not { } item)
+        {
+            return NotFound();
+        }
+
+        // Movies and other videos are asked about too; they never have a next episode.
+        if (item is not Episode current || current.SeriesId == Guid.Empty)
         {
             return Ok(new { hasNext = false });
         }
@@ -549,13 +566,15 @@ public class StreamUiController : ControllerBase
         .ThenBy(e => e.IndexNumber ?? 0)
         .ToList();
 
+        // Specials are not in the list, so nothing follows them.
         var idx = allEpisodes.FindIndex(e => e.Id == current.Id);
-        if (idx < 0 || idx + 1 >= allEpisodes.Count)
+        var nextIdx = idx < 0 ? -1 : allEpisodes.FindIndex(idx + 1, e => user is null || e.IsVisibleStandalone(user));
+        if (nextIdx < 0)
         {
             return Ok(new { hasNext = false });
         }
 
-        var next = allEpisodes[idx + 1];
+        var next = allEpisodes[nextIdx];
         return Ok(new
         {
             hasNext = true,
@@ -564,7 +583,7 @@ public class StreamUiController : ControllerBase
             seriesId = series.Id.ToString("N"),
             seriesName = series.Name,
             seasonNumber = next.ParentIndexNumber ?? 1,
-            episodeNumber = next.IndexNumber ?? (idx + 2),
+            episodeNumber = next.IndexNumber ?? (nextIdx + 1),
             overview = next.Overview ?? string.Empty,
             hasPrimaryImage = next.HasImage(ImageType.Primary)
         });
@@ -575,11 +594,15 @@ public class StreamUiController : ControllerBase
     /// </summary>
     [HttpDelete("continue-watching/{userId:guid}/{itemId:guid}")]
     [Authorize]
-    public ActionResult RemoveFromContinueWatching([FromRoute] Guid userId, [FromRoute] Guid itemId)
+    public async Task<ActionResult> RemoveFromContinueWatching([FromRoute] Guid userId, [FromRoute] Guid itemId)
     {
-        var user = _userManager.GetUserById(userId);
-        var item = _libraryManager.GetItemById(itemId);
-        if (user is null || item is null)
+        if (!CallerAccess.MayActFor(await GetCallerAsync().ConfigureAwait(false), userId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (_userManager.GetUserById(userId) is not { } user
+            || _libraryManager.GetItemById<BaseItem>(itemId, user) is not { } item)
         {
             return NotFound();
         }
@@ -618,4 +641,6 @@ public class StreamUiController : ControllerBase
 
         return NoContent();
     }
+
+    private Task<AuthorizationInfo> GetCallerAsync() => _authorizationContext.GetAuthorizationInfo(HttpContext);
 }
