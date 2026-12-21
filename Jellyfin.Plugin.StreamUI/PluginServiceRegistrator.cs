@@ -8,7 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.StreamUI;
 
 /// <summary>
-/// Registers plugin middleware and broadcast scheduler into Jellyfin's ASP.NET Core DI container.
+/// Registers the broadcast scheduler, the shared Live TV stream service, the Top 10 service and the
+/// index.html injection middleware (via a startup filter) in Jellyfin's ASP.NET Core DI container.
 /// </summary>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {

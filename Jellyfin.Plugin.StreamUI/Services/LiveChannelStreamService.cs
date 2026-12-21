@@ -12,8 +12,8 @@ namespace Jellyfin.Plugin.StreamUI.Services;
 /// <summary>
 /// Manages on-demand shared per-channel Live TV HLS streams with real-time server-side
 /// broadcast audio equalization (highpass + 2.4kHz vocal clarity + dynaudnorm AGC + limiter).
-/// Each active channel runs at most ONE FFmpeg process shared by all concurrent viewers
-/// (0ms startup for 2nd+ viewers, 0% idle CPU/GPU/disk when nobody is watching).
+/// Each active channel runs at most ONE FFmpeg process shared by all concurrent viewers: 2nd+ viewers join the
+/// running session, and a session is stopped once nobody has requested it for 28 seconds (checked every 5 seconds).
 /// </summary>
 public sealed class LiveChannelStreamService : IDisposable
 {
@@ -435,7 +435,7 @@ public sealed class LiveChannelStreamService : IDisposable
         }
 
         // Callers only set useVaapi for targets that need re-encoding (never for IsH264CopySafe).
-        // Only use VAAPI hardware decoding for codecs AMD VAAPI reliably decodes (8-bit H.264 & 8/10-bit HEVC)
+        // Only use VAAPI hardware decoding for codecs VAAPI reliably decodes (8-bit H.264 & 8/10-bit HEVC)
         var canVaapiHwDecode = useVaapi
             && (target.VideoCodec is "hevc" or "h265" || ((target.VideoCodec is "h264" or "avc") && !target.Is10BitVideo));
 
@@ -744,7 +744,7 @@ public sealed class LiveChannelStreamService : IDisposable
                 content = sr.ReadToEnd();
             }
 
-            var parsed = ParseMasterIndex(content);
+            var parsed = ParsePlaylistIndex(content);
             session.CachedIndex = new CachedPlaylistIndex(length, lastWriteUtc, parsed);
             return parsed;
         }
@@ -755,7 +755,8 @@ public sealed class LiveChannelStreamService : IDisposable
         }
     }
 
-    private static ParsedIndex ParseMasterIndex(string content)
+    // Parses FFmpeg's index.m3u8, an EVENT media playlist (not a master playlist).
+    private static ParsedIndex ParsePlaylistIndex(string content)
     {
         var segments = new List<ParsedSegment>();
         var hasEndList = false;

@@ -16,8 +16,9 @@ using Microsoft.Net.Http.Headers;
 namespace Jellyfin.Plugin.StreamUI.Api;
 
 /// <summary>
-/// Serves Stream UI static assets, configuration, smart trailer resolution,
-/// Continue Watching management, and seamless Next Episode discovery endpoints.
+/// The Stream UI HTTP API under /StreamUI: embedded assets, public UI configuration, the full catalog with the
+/// U.S. Top 10, trailers, next episode, Continue Watching removal, and the Live TV guide, tuning, shared HLS
+/// streams and commercial clips.
 /// </summary>
 [ApiController]
 [Route("StreamUI")]
@@ -92,7 +93,7 @@ public class StreamUiController : ControllerBase
     }
 
     /// <summary>
-    /// Returns the user's entire Movie &amp; Series catalog (no 350-item cap) with exact non-Special
+    /// Returns the user's entire Movie &amp; Series catalog with exact non-Special
     /// season/episode counts, true resolution/HDR/audio badges, native user Favorite/Likes/Played state,
     /// and the resolved live U.S. Top 10 matched in rank order against the user's library.
     /// </summary>
@@ -445,7 +446,8 @@ public class StreamUiController : ControllerBase
             return NotFound();
         }
 
-        // Assets are version-busted via ?v={version} in index.html so browser caching is safe and fast
+        // The injected tags request the CSS and the two plugin scripts with ?v={version}; hls.light.min.js is
+        // requested without it. After max-age the ETag lets the browser revalidate instead of downloading again.
         Response.Headers.CacheControl = "public, max-age=3600";
         return File(asset.Bytes, contentType, lastModified: null, entityTag: asset.ETag);
     }

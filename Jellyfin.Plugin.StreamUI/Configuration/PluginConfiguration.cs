@@ -84,7 +84,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool EnableLiveTvMode { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets an optional server directory containing retro 2012-2016 commercial video files (.mp4/.mkv/.webm).
+    /// Gets or sets an optional server directory containing retro 2012-2016 commercial video files (.mp4, .m4v, .webm or .mov).
     /// </summary>
     public string CommercialsFolderPath { get; set; } = string.Empty;
 
