@@ -295,6 +295,8 @@
             selectedGenre: '',
             searchQuery: '',
             searchResults: [],
+            searchResultsFor: '',    // the query searchResults belongs to
+            searchFailed: false,
             searchTypeFilter: 'all', // all | Movie | Series
             preSearchSection: 'home',
             preSearchGenre: '',
@@ -349,6 +351,7 @@
         sessionEpoch: 0,         // goes up whenever the per-user state is replaced
         signingOutUntil: 0,      // keeps the shell off between "Sign Out" and the end of the session
         searchDebounceTimer: null,
+        searchToken: 0,          // goes up when the search text changes or the search ends
         heroAutoTimer: null,
         discoverySeed: Math.floor(Math.random() * 2147483647),
         heroMuted: true,
@@ -819,6 +822,7 @@
         state.sessionEpoch++;
         state.cwRefreshToken++;
         state.modalToken++;
+        state.searchToken++;
         deactivateShellForNativeNavigation();
         if (window.SUI_SAT_TV && typeof window.SUI_SAT_TV.reset === 'function') window.SUI_SAT_TV.reset();
         stopPlaybackMonitor();
@@ -2203,6 +2207,12 @@
         const latestCount = Math.min(state.latestItems.length, 9);
         const allCats = getAvailableCategoryNames();
 
+        // The library can finish loading while someone types: keep the open search field, its focus and its cursor
+        const oldInput = document.getElementById('sui-search-input');
+        const typing = !!oldInput && document.activeElement === oldInput
+            && document.getElementById('sui-search-wrap')?.classList.contains('open');
+        const cursor = typing ? [oldInput.selectionStart, oldInput.selectionEnd] : null;
+
         nav.innerHTML = `
             <div class="sui-nav-left">
                 <button class="sui-brand" id="sui-brand-btn" aria-label="Home">${brandHtml}</button>
@@ -2266,6 +2276,13 @@
 
         renderMobileChrome();
         wireNavbarEvents();
+
+        if (cursor) {
+            const input = document.getElementById('sui-search-input');
+            document.getElementById('sui-search-wrap').classList.add('open');
+            input.focus();
+            input.setSelectionRange(cursor[0], cursor[1]);
+        }
     }
 
     function renderNotificationsList() {
@@ -2524,6 +2541,7 @@
             const q = searchInput.value;
             state.searchQuery = q;
             searchWrap.classList.toggle('has-query', q.length > 0);
+            state.searchToken++;
             clearTimeout(state.searchDebounceTimer);
             state.searchDebounceTimer = setTimeout(() => {
                 state.searchDebounceTimer = null;
@@ -2568,8 +2586,21 @@
         });
     }
 
+    // Forget the search text and results, and any answer that is still on its way
+    function resetSearch() {
+        clearTimeout(state.searchDebounceTimer);
+        state.searchDebounceTimer = null;
+        state.searchToken++;
+        state.searchQuery = '';
+        state.searchResults = [];
+        state.searchResultsFor = '';
+        state.searchFailed = false;
+        state.searchTypeFilter = 'all';
+    }
+
     // Genre picked in the navbar menu or the mobile category sheet; pages without genre rows fall back to Home
     function selectGenreFromMenu(genre) {
+        resetSearch();
         state.selectedGenre = genre;
         if (state.section === 'search' || state.section === 'mylist' || state.section === 'new') {
             state.section = 'home';
@@ -2594,11 +2625,7 @@
         const prevSection = state.section;
 
         // Always close the search bar UI cleanly (callers never switch to 'search' through here)
-        clearTimeout(state.searchDebounceTimer);
-        state.searchDebounceTimer = null;
-        state.searchQuery = '';
-        state.searchResults = [];
-        state.searchTypeFilter = 'all';
+        resetSearch();
         const searchWrap = document.getElementById('sui-search-wrap');
         const searchInput = document.getElementById('sui-search-input');
         if (searchWrap) searchWrap.classList.remove('open', 'has-query');
@@ -2643,13 +2670,14 @@
 
     async function runSearch(query) {
         const trimmed = (query || '').trim();
+        const token = ++state.searchToken;
         if (!trimmed) {
-            state.searchResults = [];
             if (state.section === 'search') {
                 if (isMobileViewport()) {
+                    resetSearch();
                     renderMainContent();
                 } else {
-                    switchSection(state.preSearchSection);
+                    clearSearch();
                 }
             }
             return;
@@ -2665,31 +2693,37 @@
         clearHeroTrailer();
         clearTimeout(state.heroAutoTimer);
         const uid = getUserId();
+        let found = [];
+        let failed = false;
         try {
             const res = await apiFetch(`/Users/${uid}/Items?Recursive=true&IncludeItemTypes=Movie,Series&SearchTerm=${encodeURIComponent(trimmed)}&Fields=${LIST_ITEM_FIELDS}&Limit=60`);
-            let found = ((res && res.Items) ? res.Items : []).map(it => state.itemMap.get(it.Id) || registerItem(it));
+            found = (res && res.Items) ? res.Items : [];
+        } catch (err) {
+            console.warn('[StreamUI] Search request failed:', err);
+            failed = true;
+        }
+        if (token !== state.searchToken) return;
 
-            const lower = trimmed.toLowerCase();
-            const localMatches = state.items.filter(item =>
-                (item.Name || '').toLowerCase().includes(lower)
+        found = found.map(it => state.itemMap.get(it.Id) || registerItem(it));
+        const lower = trimmed.toLowerCase();
+        const seen = new Set(found.map(i => i.Id));
+        state.items.forEach(item => {
+            if (seen.has(item.Id)) return;
+            if ((item.Name || '').toLowerCase().includes(lower)
                 || (item.Genres || []).some(g => g.toLowerCase().includes(lower))
                 || (item.Tags || []).some(t => t.toLowerCase().includes(lower))
-                || (item.Studios || []).some(s => (s.Name || '').toLowerCase().includes(lower))
-            );
-            const seen = new Set(found.map(i => i.Id));
-            localMatches.forEach(m => { if (!seen.has(m.Id)) { seen.add(m.Id); found.push(m); } });
-            state.searchResults = found;
-        } catch {
-            const lower = trimmed.toLowerCase();
-            state.searchResults = state.items.filter(i => (i.Name || '').toLowerCase().includes(lower));
-        }
+                || (item.Studios || []).some(s => (s.Name || '').toLowerCase().includes(lower))) {
+                found.push(item);
+            }
+        });
+        state.searchResults = found;
+        state.searchResultsFor = trimmed;
+        state.searchFailed = failed;
         renderMobileChrome();
         renderMainContent({ animate: enteredSearchNow });
     }
 
     function clearSearch() {
-        state.searchQuery = '';
-        state.searchResults = [];
         const restoreGenre = state.preSearchGenre || '';
         state.selectedGenre = restoreGenre;
         switchSection(state.preSearchSection, { preserveGenre: !!restoreGenre });
@@ -3500,7 +3534,13 @@
     }
 
     function renderSearchPage(main) {
-        const hasQuery = !!(state.searchQuery && state.searchQuery.trim());
+        const wanted = (state.searchQuery || '').trim();
+        const hasQuery = !!wanted;
+        if (hasQuery && !state.searchResultsFor) {
+            // Rendered before the first answer: don't claim that nothing was found
+            main.innerHTML = '<div class="sui-loading-screen"><div class="sui-spinner"></div></div>';
+            return;
+        }
         const basePool = hasQuery ? state.searchResults : state.items;
         const movieCount = basePool.filter(i => i.Type === 'Movie').length;
         const showCount = basePool.filter(i => i.Type === 'Series').length;
@@ -3513,13 +3553,15 @@
             <div class="sui-rows-container no-hero">
                 <div class="sui-subpage-header sui-search-header">
                     <div class="sui-search-title-group">
-                        <h1 class="sui-subpage-title">${hasQuery ? `Results for &ldquo;${esc(state.searchQuery)}&rdquo;` : 'Browse &amp; Search'}</h1>
+                        <h1 class="sui-subpage-title">${hasQuery ? `Results for &ldquo;${esc(state.searchResultsFor)}&rdquo;` : 'Browse &amp; Search'}</h1>
                         <span class="sui-row-count">${filtered.length} titles</span>
                     </div>
                     ${renderTypePillsHtml(state.searchTypeFilter, 'data-search-type', { all: basePool.length, movies: movieCount, shows: showCount })}
                 </div>
                 ${visibleList.length
                     ? `<div class="sui-grid">${visibleList.map(i => renderCardHtml(i)).join('')}</div>`
+                    : hasQuery && state.searchFailed
+                    ? `<div class="sui-empty-state"><h3>The search didn't work</h3><p>Check the connection to the server and try again.</p><button class="sui-btn sui-btn-info" id="sui-search-retry" type="button">Try again</button></div>`
                     : `<div class="sui-empty-state"><h3>No matches found</h3><p>Try searching by title, genre (Sci-Fi, Crime), or switching between All, Movies, and TV Shows.</p></div>`}
             </div>
         `;
@@ -3529,6 +3571,7 @@
                 renderSearchPage(main);
             });
         });
+        main.querySelector('#sui-search-retry')?.addEventListener('click', () => runSearch(state.searchQuery));
         wireRowEvents(main);
     }
 
@@ -4558,6 +4601,7 @@
 
         document.querySelectorAll('[data-filter-genre]').forEach(btn => {
             btn.addEventListener('click', () => {
+                resetSearch();
                 state.selectedGenre = btn.dataset.filterGenre;
                 state.section = 'home';
                 closeModal(true);
