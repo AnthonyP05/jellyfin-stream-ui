@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Jellyfin.Plugin.StreamUI.Services;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Jellyfin.Plugin.StreamUI.Api;
@@ -96,25 +97,22 @@ public class LiveTvController : ControllerBase
         }
 
         var querySuffix = $"?c={(commercialsEnabled ? "1" : "0")}&exp={exp}&sig={Uri.EscapeDataString(sig)}";
-        string? playlist;
-        try
-        {
-            playlist = await _liveStreams
-                .GetLivePlaylistAsync(channelId, commercialsEnabled, seg, querySuffix, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return new EmptyResult();
-        }
-
-        if (string.IsNullOrEmpty(playlist))
-        {
-            return NotFound();
-        }
+        var playlist = await _liveStreams
+            .GetLivePlaylistAsync(channelId, commercialsEnabled, seg, querySuffix, cancellationToken)
+            .ConfigureAwait(false);
 
         Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
-        return Content(playlist, "application/vnd.apple.mpegurl", Encoding.UTF8);
+        switch (playlist.Status)
+        {
+            case LiveChannelStreamService.PlaylistStatus.Ready:
+                return Content(playlist.Content!, "application/vnd.apple.mpegurl", Encoding.UTF8);
+            case LiveChannelStreamService.PlaylistStatus.TryAgain:
+                // Players ask once more after a second, then the client uses Jellyfin's per-viewer stream
+                Response.Headers.RetryAfter = "1";
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
+            default:
+                return NotFound();
+        }
     }
 
     /// <summary>

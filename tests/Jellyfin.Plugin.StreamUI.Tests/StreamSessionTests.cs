@@ -1,0 +1,240 @@
+using Jellyfin.Plugin.StreamUI.Services;
+using static Jellyfin.Plugin.StreamUI.Services.LiveChannelStreamService;
+
+namespace Jellyfin.Plugin.StreamUI.Tests;
+
+public class StreamSessionTests(FakeEncoder encoder) : IClassFixture<FakeEncoder>
+{
+    [UnixFact]
+    public async Task ViewersOfOneChannelShareASession()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Slow);
+
+        var playlists = await Task.WhenAll(tv.Watch("ch-1"), tv.Watch("ch-1"), tv.Watch("ch-1"));
+
+        Assert.Single(playlists.Select(p => p.SessionId()).Distinct());
+        Assert.Equal(1, tv.Service.SessionCount);
+    }
+
+    [UnixFact]
+    public async Task LeavingDuringStartUpDoesNotStopTheSessionForOthers()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Slow);
+        using var firstViewer = new CancellationTokenSource();
+
+        var first = tv.Watch("ch-1", ct: firstViewer.Token);
+        var second = tv.Watch("ch-1");
+        await firstViewer.CancelAsync();
+        Assert.NotEqual(PlaylistStatus.Ready, (await first).Status);
+        var sessionId = (await second).SessionId();
+
+        // Long after the first viewer left, the second one is still polling the same session
+        for (var i = 0; i < 20; i++)
+        {
+            tv.Time.Advance(1);
+            tv.Service.RunCleanup();
+            Assert.Equal(sessionId, (await tv.Watch("ch-1")).SessionId());
+        }
+    }
+
+    [UnixFact]
+    public async Task ReturningToAnAbandonedStartKeepsIt()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Slow);
+        using var surfing = new CancellationTokenSource();
+        var abandoned = tv.Watch("ch-1", ct: surfing.Token);
+        await surfing.CancelAsync();
+        await abandoned;
+
+        tv.Time.Advance(3);
+        var sessionId = (await tv.Watch("ch-1")).SessionId();
+        tv.Time.Advance(5);
+        tv.Service.RunCleanup();
+
+        Assert.Equal(sessionId, (await tv.Watch("ch-1")).SessionId());
+        Assert.Equal(1, tv.Service.SessionCount);
+    }
+
+    [UnixFact]
+    public async Task AnAbandonedStartIsStoppedSoon()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Slow);
+        using var surfing = new CancellationTokenSource();
+        var abandoned = tv.Watch("ch-1", ct: surfing.Token);
+        await surfing.CancelAsync();
+        await abandoned;
+
+        tv.Time.Advance(7);
+        tv.Service.RunCleanup();
+
+        Assert.Equal(0, tv.Service.SessionCount);
+    }
+
+    [UnixFact]
+    public async Task AnUnusedSessionEndsItsProcessAndRemovesItsFolder()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Working);
+        var folder = Path.Combine(tv.TempRoot, (await tv.Watch("ch-1")).SessionId());
+        var pid = int.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "pid")));
+
+        tv.Time.Advance(27);
+        tv.Service.RunCleanup();
+        Assert.Equal(1, tv.Service.SessionCount);
+
+        tv.Time.Advance(2);
+        tv.Service.RunCleanup();
+        Assert.Equal(0, tv.Service.SessionCount);
+        await StreamTestExtensions.Eventually(() => !Directory.Exists(folder), "the session folder is deleted");
+        Assert.Throws<ArgumentException>(() => System.Diagnostics.Process.GetProcessById(pid));
+    }
+
+    [UnixFact]
+    public async Task ANewChannelNeverTakesTheSlotOfAWatchedOne()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Working);
+        var watched = new Dictionary<string, string>();
+        for (var i = 0; i < MaxConcurrentSessions; i++)
+        {
+            watched[$"ch-{i}"] = (await tv.Watch($"ch-{i}")).SessionId();
+        }
+
+        Assert.Equal(PlaylistStatus.TryAgain, (await tv.Watch("one-more")).Status);
+        foreach (var (channel, sessionId) in watched)
+        {
+            Assert.Equal(sessionId, (await tv.Watch(channel)).SessionId());
+        }
+
+        // Everyone keeps polling except the viewer of ch-3
+        for (var i = 0; i < 8; i++)
+        {
+            tv.Time.Advance(1);
+            foreach (var channel in watched.Keys.Where(c => c != "ch-3"))
+            {
+                await tv.Watch(channel);
+            }
+        }
+
+        Assert.Equal(PlaylistStatus.Ready, (await tv.Watch("one-more")).Status);
+        Assert.Equal(MaxConcurrentSessions, tv.Service.SessionCount);
+        foreach (var (channel, sessionId) in watched.Where(w => w.Key != "ch-3"))
+        {
+            Assert.Equal(sessionId, (await tv.Watch(channel)).SessionId());
+        }
+    }
+
+    [UnixFact]
+    public async Task AbandonedStartsMakeRoomAtOnce()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Slow);
+        for (var i = 0; i < MaxConcurrentSessions; i++)
+        {
+            using var surfing = new CancellationTokenSource();
+            var passing = tv.Watch($"ch-{i}", ct: surfing.Token);
+            await surfing.CancelAsync();
+            await passing;
+        }
+
+        Assert.Equal(PlaylistStatus.Ready, (await tv.Watch("final")).Status);
+    }
+
+    [UnixFact]
+    public async Task SimultaneousStartsStayWithinTheCap()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Slow);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Task.Run(() => tv.Watch($"ch-{i}"))));
+
+        Assert.Equal(MaxConcurrentSessions, results.Count(r => r.Status == PlaylistStatus.Ready));
+        Assert.Equal(MaxConcurrentSessions, tv.Service.SessionCount);
+    }
+
+    [UnixFact]
+    public async Task AReplacedSessionLastsWhileItsTailIsWatched()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Working);
+        var ending = (await tv.Watch("ch-1")).SessionId();
+        tv.Schedule = channel => tv.Target(channel, "segment-2");
+        var next = (await tv.Watch("ch-1", "segment-2")).SessionId();
+        Assert.NotEqual(ending, next);
+
+        for (var i = 0; i < 8; i++)
+        {
+            tv.Time.Advance(1);
+            tv.Service.RunCleanup();
+            Assert.Equal(ending, (await tv.Watch("ch-1")).SessionId());
+            Assert.Equal(next, (await tv.Watch("ch-1", "segment-2")).SessionId());
+        }
+
+        tv.Time.Advance(7);
+        await tv.Watch("ch-1", "segment-2");
+        tv.Service.RunCleanup();
+        Assert.Equal(1, tv.Service.SessionCount);
+    }
+
+    [UnixFact]
+    public async Task TheOrphanSweepLeavesRunningSessionsAlone()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Slow);
+        var starting = tv.Watch("ch-1");
+        var orphan = Directory.CreateDirectory(Path.Combine(tv.TempRoot, "left-behind"));
+
+        while (!starting.IsCompleted)
+        {
+            tv.Service.SweepOrphanedFolders();
+            await Task.Delay(5);
+        }
+
+        Assert.Equal(PlaylistStatus.Ready, (await starting).Status);
+        Assert.False(Directory.Exists(orphan.FullName));
+    }
+
+    [UnixFact]
+    public async Task ABrokenFileIsReportedAndLeavesNothingBehind()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Failing);
+
+        Assert.Equal(PlaylistStatus.NotAvailable, (await tv.Watch("ch-1")).Status);
+
+        Assert.Equal(0, tv.Service.SessionCount);
+        await StreamTestExtensions.Eventually(() => Directory.GetDirectories(tv.TempRoot).Length == 0, "the folder is deleted");
+    }
+
+    [Fact]
+    public async Task AMissingEncoderIsReportedAndLeavesNothingBehind()
+    {
+        using var tv = new StreamHarness(encoder, Path.Combine(encoder.Root, "no-such-program"));
+
+        Assert.Equal(PlaylistStatus.NotAvailable, (await tv.Watch("ch-1")).Status);
+
+        Assert.Equal(0, tv.Service.SessionCount);
+    }
+
+    [UnixFact]
+    public async Task AFailedVaapiStartContinuesWithSoftware()
+    {
+        using var tv = new StreamHarness(encoder, encoder.FailingWithVaapi, vaapi: true);
+
+        var playlists = await Task.WhenAll(tv.Watch("ch-1"), tv.Watch("ch-1"));
+
+        Assert.Single(playlists.Select(p => p.SessionId()).Distinct());
+        Assert.Equal(1, tv.Service.SessionCount);
+    }
+
+    [UnixFact]
+    public async Task DisposingEndsAllProcesses()
+    {
+        var tv = new StreamHarness(encoder, encoder.Working);
+        var pids = new List<int>();
+        foreach (var channel in new[] { "ch-1", "ch-2", "ch-3" })
+        {
+            var folder = Path.Combine(tv.TempRoot, (await tv.Watch(channel)).SessionId());
+            pids.Add(int.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "pid"))));
+        }
+
+        tv.Dispose();
+
+        Assert.All(pids, pid => Assert.Throws<ArgumentException>(() => System.Diagnostics.Process.GetProcessById(pid)));
+        Assert.False(Directory.Exists(tv.TempRoot));
+        Assert.NotEqual(PlaylistStatus.Ready, (await tv.Watch("ch-1")).Status);
+    }
+}
