@@ -1,8 +1,4 @@
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
@@ -68,7 +64,6 @@ public class BroadcastScheduleService
     private readonly object _cacheLock = new();
     private DateTime _catalogCachedAt = DateTime.MinValue;
     private List<VirtualChannel> _cachedChannels = [];
-    private Dictionary<Guid, List<ProgramItem>> _seriesEpisodesMap = new();
     private Dictionary<Guid, List<List<ProgramItem>>> _seriesSeasonsMap = new();
     private List<LocalTrailerRef> _cachedLocalTrailers = [];
     private List<CommercialClip> _allCommercials = [];
@@ -99,7 +94,7 @@ public class BroadcastScheduleService
         return commercials[index];
     }
 
-    public object GetGuideResponse(DateTime utcNow, int windowHours = 4, bool? commercialsOverride = null)
+    public object GetGuideResponse(DateTime utcNow, int windowHours, bool? commercialsOverride)
     {
         EnsureCatalogFresh();
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -180,11 +175,9 @@ public class BroadcastScheduleService
         int VideoWidth,
         int VideoHeight,
         bool IsH264CopySafe,
-        bool NeedsBitrateCap,
-        bool IsResumeAfterBreak,
-        bool IsCommercial);
+        bool NeedsBitrateCap);
 
-    public SharedStreamTarget? ResolveSharedStreamTarget(string channelId, DateTime utcNow, bool? commercialsOverride = null)
+    public SharedStreamTarget? ResolveSharedStreamTarget(string channelId, DateTime utcNow, bool? commercialsOverride)
     {
         EnsureCatalogFresh();
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -238,9 +231,7 @@ public class BroadcastScheduleService
                         VideoWidth: 0,
                         VideoHeight: 0,
                         IsH264CopySafe: false,
-                        NeedsBitrateCap: true,
-                        IsResumeAfterBreak: false,
-                        IsCommercial: true);
+                        NeedsBitrateCap: true);
                 }
             }
             else if (current.CommercialKind == "trailer" && current.TrailerItemId != Guid.Empty)
@@ -262,9 +253,7 @@ public class BroadcastScheduleService
                         VideoWidth: 0,
                         VideoHeight: 0,
                         IsH264CopySafe: false,
-                        NeedsBitrateCap: true,
-                        IsResumeAfterBreak: false,
-                        IsCommercial: true);
+                        NeedsBitrateCap: true);
                 }
             }
 
@@ -302,8 +291,8 @@ public class BroadcastScheduleService
                 !((s.Codec ?? string.Empty).ToLowerInvariant() is "mjpeg" or "png" or "bmp" or "gif" or "webp"))
             ?? internalVideos.FirstOrDefault();
         var preferredAudio = SelectPreferredAudioStream(item, internalAudios);
-        int? videoOrdinal = video is not null ? Math.Max(0, internalVideos.IndexOf(video)) : null;
-        int? audioOrdinal = preferredAudio is not null ? Math.Max(0, internalAudios.IndexOf(preferredAudio)) : null;
+        int? videoOrdinal = video is not null ? internalVideos.IndexOf(video) : null;
+        int? audioOrdinal = preferredAudio is not null ? internalAudios.IndexOf(preferredAudio) : null;
 
         var vCodec = (video?.Codec ?? string.Empty).ToLowerInvariant();
         var vProfile = (video?.Profile ?? string.Empty).ToLowerInvariant();
@@ -314,10 +303,10 @@ public class BroadcastScheduleService
         var isHdr = video?.VideoRange == VideoRange.HDR
             || colorTransfer is "smpte2084" or "arib-std-b67";
 
-        var primaryMediaSource = (item as MediaBrowser.Controller.Entities.IHasMediaSources)?
+        var primaryMediaSource = (item as IHasMediaSources)?
             .GetMediaSources(false)?.FirstOrDefault();
         var effectiveBitrate = video?.BitRate ?? primaryMediaSource?.Bitrate ?? 0;
-        var withinRemuxCap = effectiveBitrate <= 0 || effectiveBitrate <= 5_000_000;
+        var withinRemuxCap = effectiveBitrate <= 5_000_000;
         var vWidth = video?.Width ?? 0;
         var vHeight = video?.Height ?? 0;
         var isH264CopySafe = is8BitH264 && withinRemuxCap && !isResumeAfterBreak && !isHdr && vWidth <= 1920;
@@ -336,17 +325,15 @@ public class BroadcastScheduleService
             vWidth,
             vHeight,
             isH264CopySafe,
-            NeedsBitrateCap: effectiveBitrate > 5_000_000,
-            IsResumeAfterBreak: isResumeAfterBreak,
-            IsCommercial: false);
+            NeedsBitrateCap: effectiveBitrate > 5_000_000);
     }
 
     public object? TuneChannel(
         string channelId,
         DateTime utcNow,
-        Func<int, (long Exp, string Sig)>? signCommercial = null,
-        bool? commercialsOverride = null,
-        Func<string, bool, string, (string Url, double? ActiveBaseOffset)>? buildSharedStream = null)
+        Func<int, (long Exp, string Sig)> signCommercial,
+        bool? commercialsOverride,
+        Func<string, bool, string, (string Url, double? ActiveBaseOffset)> buildSharedStream)
     {
         EnsureCatalogFresh();
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -395,7 +382,7 @@ public class BroadcastScheduleService
         {
             long commExp = 0;
             string commSig = string.Empty;
-            if (current.CommercialKind == "file" && current.CommercialFileIndex >= 0 && signCommercial is not null)
+            if (current.CommercialKind == "file" && current.CommercialFileIndex >= 0)
             {
                 (commExp, commSig) = signCommercial(current.CommercialFileIndex);
             }
@@ -431,7 +418,7 @@ public class BroadcastScheduleService
         }
 
         object? sharedStream = null;
-        if (sharedSegmentKey is not null && buildSharedStream is not null)
+        if (sharedSegmentKey is not null)
         {
             var (url, activeBaseOffset) = buildSharedStream(ch.Id, enableCommercials, sharedSegmentKey);
             sharedStream = new
@@ -614,11 +601,7 @@ public class BroadcastScheduleService
 
             if (distinctLangs.Count == 1 && !(isAnimeItem && distinctLangs[0] is "jpn" or "ja" or "jp" or "japanese"))
             {
-                var nonDefaultOriginal = mainAudioStreams.FirstOrDefault(s => !s.IsDefault) ?? mainAudioStreams[1];
-                if (nonDefaultOriginal is not null)
-                {
-                    preferredAudio = nonDefaultOriginal;
-                }
+                preferredAudio = mainAudioStreams.FirstOrDefault(s => !s.IsDefault) ?? mainAudioStreams[1];
             }
         }
 
@@ -653,7 +636,7 @@ public class BroadcastScheduleService
     {
         if (IsEnglishStream(s)) return false;
         var l = (s.Language ?? string.Empty).Trim().ToLowerInvariant();
-        if (!string.IsNullOrEmpty(l) && l != "und" && l is not ("eng" or "en" or "en-us" or "en-gb" or "english"))
+        if (!string.IsNullOrEmpty(l) && l != "und")
             return true;
         var t = $"{s.Title} {s.DisplayTitle}".ToLowerInvariant();
         return t.Contains("russian") || t.Contains("german") || t.Contains("deutsch")
@@ -661,7 +644,7 @@ public class BroadcastScheduleService
             || t.Contains("french") || t.Contains("français") || t.Contains("italian")
             || t.Contains("portuguese") || t.Contains("japanese") || t.Contains("korean")
             || t.Contains("chinese") || t.Contains("polish") || t.Contains("turkish")
-            || t.Contains("ukrainian") || (t.Contains("dubbed") && !t.Contains("english"));
+            || t.Contains("ukrainian") || t.Contains("dubbed");
     }
 
     private static bool IsSecondaryAudio(MediaStream s)
@@ -700,13 +683,13 @@ public class BroadcastScheduleService
         var is8BitH264 = (vCodec is "h264" or "avc") && !is10BitVideo;
         var isUnsupportedDv = video?.DvProfile == 7;
         var aCodec = (preferredAudio?.Codec ?? string.Empty).ToLowerInvariant();
-        var primaryMediaSource = (item as MediaBrowser.Controller.Entities.IHasMediaSources)?
+        var primaryMediaSource = (item as IHasMediaSources)?
             .GetMediaSources(false)?.FirstOrDefault();
         var mediaSourceId = primaryMediaSource?.Id ?? item.Id.ToString("N");
         var effectiveBitrate = video?.BitRate ?? primaryMediaSource?.Bitrate ?? 0;
         // WAN-friendly remux threshold: normal 1080p episodes <= 5 Mbps stream-copy at 0% GPU/CPU;
         // heavier shows/movies > 5 Mbps (e.g. 4K 29.5 Mbps / Blu-ray REMUX) transcode down to a 2.5 Mbps WAN ceiling!
-        var withinRemuxCap = effectiveBitrate <= 0 || effectiveBitrate <= 5_000_000;
+        var withinRemuxCap = effectiveBitrate <= 5_000_000;
 
         var webSafeContainer = ext is ".mp4" or ".m4v" or ".mov" or ".webm";
         var webSafeVideo = is8BitH264 || vCodec is "vp8" or "vp9";
@@ -1056,32 +1039,28 @@ public class BroadcastScheduleService
         all.AddRange(episodes);
 
         // Pre-index series episodes & seasons ONCE for fast zero-allocation sequential season arcs
-        _seriesEpisodesMap = episodes
+        var seriesEpisodes = episodes
             .GroupBy(e => e.SeriesId)
             .ToDictionary(
                 g => g.Key,
                 g => g.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList());
 
-        _seriesSeasonsMap = _seriesEpisodesMap.ToDictionary(
+        // Each list is already ordered by season, then episode, so the season groups come out
+        // in ascending order with their episodes in order.
+        _seriesSeasonsMap = seriesEpisodes.ToDictionary(
             kv => kv.Key,
             kv => kv.Value
                 .GroupBy(e => e.SeasonNumber)
-                .OrderBy(sg => sg.Key)
-                .Select(sg => sg.OrderBy(e => e.EpisodeNumber).ToList())
+                .Select(sg => sg.ToList())
                 .ToList());
 
         var maxChannels = Math.Clamp(cfg.MaxVirtualChannels, 8, 120);
         var channelOverrides = ParseChannelOverrides(cfg.ChannelOverridesJson);
         var channels = new List<VirtualChannel>();
 
-        // Prefer strict studio/criteria-matched pool when large enough, otherwise widen carefully to the channel's genre pool
-        static List<ProgramItem> StrictOrFallback(List<ProgramItem> strictPool, List<ProgramItem> fallbackPool, int minStrict = 6)
-            => strictPool.Count >= minStrict ? strictPool : (fallbackPool.Count > 0 ? fallbackPool : strictPool);
-
         void AddCh(
             int num, string callSign, string name, string category, string color,
             List<ProgramItem> pool,
-            string[]? preferredStudios = null,
             bool isKids = false,
             bool isPremium = false,
             bool doubleRuns = false,
@@ -1095,7 +1074,7 @@ public class BroadcastScheduleService
             string? nightName = null;
             string? lateNightCallSign = null;
             string? lateNightName = null;
-            var effectiveStudios = preferredStudios ?? [];
+            string[] effectiveStudios = [];
             var effectivePool = pool;
 
             if (channelOverrides.TryGetValue(num, out var ov))
@@ -1112,8 +1091,9 @@ public class BroadcastScheduleService
                     effectiveStudios = ov.PreferredStudios.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray();
                     if (effectiveStudios.Length > 0)
                     {
+                        // Prefer the studio-matched pool when large enough, otherwise keep the channel's genre pool
                         var studioStrict = all.Where(x => HasStudio(x, effectiveStudios) && (!isKids || !IsHardAdult(x))).ToList();
-                        effectivePool = StrictOrFallback(studioStrict, effectivePool, minStrict: 3);
+                        effectivePool = studioStrict.Count >= 3 ? studioStrict : (effectivePool.Count > 0 ? effectivePool : studioStrict);
                     }
                 }
             }
@@ -1151,7 +1131,6 @@ public class BroadcastScheduleService
         var comedyEps = FilterGenres(episodes, "Comedy");
         var comedyAll = FilterGenres(all, "Comedy");
         var sitcomEps = comedyEps.Where(x => x.DurationSec <= 2100).ToList();
-        var dramaEps = FilterGenres(episodes, "Drama", "Crime", "Mystery", "Thriller");
         var docStrict = all.Where(x => HasGenre(x, "Documentary", "History", "Biography", "War") && !HasGenre(x, "Science Fiction", "Fantasy")).ToList();
 
         // =====================================================================
@@ -1670,7 +1649,7 @@ public class BroadcastScheduleService
     /// commercial break durations, and post-program transition break so shows align cleanly to
     /// :00 / :30 clock boundaries without ever dumping 10+ minutes of ads at the end of a show.
     /// </summary>
-    private static (int ActCount, int[] MidBreakSecs, int PostBreakSec, DateTime SlotEnd) ComputeBroadcastTiming(
+    private static (int ActCount, int[] MidBreakSecs, DateTime SlotEnd) ComputeBroadcastTiming(
         ProgramItem item,
         DateTime cursorUtc,
         VirtualChannel ch,
@@ -1684,7 +1663,7 @@ public class BroadcastScheduleService
         if (!enableCommercials)
         {
             var end = cursorUtc.AddSeconds(item.DurationSec);
-            return (1, [], 0, end);
+            return (1, [], end);
         }
 
         if (isShortSample)
@@ -1692,11 +1671,11 @@ public class BroadcastScheduleService
             if (!allowMidRoll)
             {
                 var end = cursorUtc.AddSeconds(item.DurationSec);
-                return (1, [], 12, end.AddSeconds(12));
+                return (1, [], end.AddSeconds(12));
             }
             var mid = 8;
             var post = 8;
-            return (2, [mid], post, cursorUtc.AddSeconds(item.DurationSec + mid + post));
+            return (2, [mid], cursorUtc.AddSeconds(item.DurationSec + mid + post));
         }
 
         if (ch.IsPremium)
@@ -1705,8 +1684,9 @@ public class BroadcastScheduleService
             var rawEnd = cursorUtc.AddSeconds(item.DurationSec);
             var quarterEnd = CeilToQuarterHour(rawEnd.AddSeconds(25));
             var gap = (int)Math.Round((quarterEnd - rawEnd).TotalSeconds);
-            var post = gap is >= 20 and <= 360 ? gap : Math.Clamp(targetBreakSec, 30, 120);
-            return (1, [], post, rawEnd.AddSeconds(post));
+            // quarterEnd is at least 25 s after rawEnd, so only the upper bound can fail
+            var post = gap <= 360 ? gap : Math.Clamp(targetBreakSec, 30, 120);
+            return (1, [], rawEnd.AddSeconds(post));
         }
 
         // Authentic 2012-2016 basic cable act counts:
@@ -1729,15 +1709,16 @@ public class BroadcastScheduleService
         var slotEnd = CeilToHalfHour(desiredEnd);
         var totalAdBudget = (int)Math.Round((slotEnd - cursorUtc).TotalSeconds - item.DurationSec);
 
-        // Guardrail: if budget somehow exceeds reasonable cable load, keep realistic breaks
+        // Guardrail: if budget somehow exceeds reasonable cable load, keep realistic breaks.
+        // (slotEnd >= desiredEnd, so the budget is never below minTotalAds.)
         var maxReasonableAds = Math.Max(midCount * 210 + 180, (int)Math.Round(item.DurationSec * 0.45));
-        if (totalAdBudget < midCount * 35 + 25 || totalAdBudget > maxReasonableAds)
+        if (totalAdBudget > maxReasonableAds)
         {
             var perBreak = Math.Clamp(targetBreakSec, 60, 180);
             var midsFallback = new int[midCount];
             for (var i = 0; i < midCount; i++) midsFallback[i] = perBreak;
             var postFallback = Math.Clamp(perBreak, 45, 150);
-            return (actCount, midsFallback, postFallback, cursorUtc.AddSeconds(item.DurationSec + midCount * perBreak + postFallback));
+            return (actCount, midsFallback, cursorUtc.AddSeconds(item.DurationSec + midCount * perBreak + postFallback));
         }
 
         // Distribute totalAdBudget evenly across mid-rolls + post-show break (post-show capped at ~22%-30% of budget, max 3m)
@@ -1755,9 +1736,8 @@ public class BroadcastScheduleService
             usedMid += val;
         }
 
-        // Absorb any tiny rounding remainder into postBreak so slotEnd stays exact to the second!
-        var adjustedPost = Math.Max(20, totalAdBudget - usedMid);
-        return (actCount, midBreaks, adjustedPost, slotEnd);
+        // The post-show break is not returned: the caller fills the gap up to slotEnd exactly.
+        return (actCount, midBreaks, slotEnd);
     }
 
     private List<ScheduleSegment> BuildChannelDaySchedule(
@@ -1768,8 +1748,8 @@ public class BroadcastScheduleService
         Dictionary<Guid, List<(DateTime Start, DateTime End)>> occupiedItems,
         Dictionary<Guid, List<(DateTime Start, DateTime End)>> occupiedSeries)
     {
+        // AddCh never emits a channel with an empty pool (minItems >= 1), so every draw below has items.
         var segments = new List<ScheduleSegment>();
-        if (ch.Pool.Count == 0) return segments;
 
         // Deterministic daily seed per channel -> fresh lineup each day, 100% identical across server restarts & all users!
         var seed = StableSeed(localBroadcastDate.Year, localBroadcastDate.DayOfYear, ch.Number, 20130928);
@@ -1801,7 +1781,7 @@ public class BroadcastScheduleService
             // Each show on a channel tracks its own in-order episode cursor across the day & week,
             // playing a run of episodes from one season in order before pivoting to another season!
             var blockItems = new List<ProgramItem>();
-            if (picked.IsEpisode && _seriesSeasonsMap.TryGetValue(picked.SeriesId, out var seasons) && seasons.Count > 0)
+            if (picked.IsEpisode && _seriesSeasonsMap.TryGetValue(picked.SeriesId, out var seasons))
             {
                 if (!seriesCursors.TryGetValue(picked.SeriesId, out var arc))
                 {
@@ -1810,7 +1790,7 @@ public class BroadcastScheduleService
                 }
 
                 var roll = rng.NextDouble();
-                var totalEps = _seriesEpisodesMap.TryGetValue(picked.SeriesId, out var seqAll) ? seqAll.Count : 1;
+                var totalEps = seasons.Sum(s => s.Count);
                 var blockLen = ch.Number >= 600
                     ? Math.Min(3, totalEps)
                     : (ch.PreferDoubleRuns && roll < 0.42 ? 2 : (roll < 0.18 ? Math.Min(3, totalEps) : 1));
@@ -1828,13 +1808,12 @@ public class BroadcastScheduleService
             }
 
             var blockIndex = 0;
-            foreach (var rawItem in blockItems)
+            foreach (var item in blockItems)
             {
                 if (cursor >= dayEndUtc) break;
-                var item = rawItem;
 
                 // Compute exact slot timing BEFORE collision check so stacked follow-ups never collide across channels!
-                var (actCount, midBreaks, postBreakSec, slotEnd) = ComputeBroadcastTiming(
+                var (actCount, midBreaks, slotEnd) = ComputeBroadcastTiming(
                     item, cursor, ch, enableCommercials, targetBreakSec, rng);
 
                 if (blockIndex > 0 && IsOccupied(occupiedItems, item.Id, cursor, slotEnd))
@@ -1952,8 +1931,9 @@ public class BroadcastScheduleService
         string hostShowTitle,
         string hostEpisodeCode)
     {
+        // Callers pass breaks of at least 1 s (mid-rolls >= 10 s, post breaks >= 1 s)
         var cursor = startUtc;
-        var targetEnd = startUtc.AddSeconds(Math.Max(1.0, totalBreakSec));
+        var targetEnd = startUtc.AddSeconds(totalBreakSec);
 
         // Premium cinema channels play trailers & station promos, not cable ads
         var useCommercialFiles = !ch.IsPremium && _allCommercials.Count > 0;
@@ -2086,7 +2066,7 @@ public class BroadcastScheduleService
         {
             _source = source;
             _rng = new Random(seed);
-            Refill();
+            TopUpDeck();
         }
 
         public List<CommercialClip> DrawWholePack(double targetSec, Random rng)
@@ -2172,12 +2152,6 @@ public class BroadcastScheduleService
             return chosen;
         }
 
-        private void Refill()
-        {
-            _deck.Clear();
-            TopUpDeck();
-        }
-
         private void TopUpDeck()
         {
             if (_source.Count == 0) return;
@@ -2217,8 +2191,9 @@ public class BroadcastScheduleService
             _seasons = seasons;
             _isSerialized = isSerialized;
             _pivotRng = new Random(seed);
-            _seasonIdx = startSeason % seasons.Count;
-            _epIdx = startEp % seasons[_seasonIdx].Count;
+            // Create always passes in-range indexes
+            _seasonIdx = startSeason;
+            _epIdx = startEp;
             _airedInArc = 0;
             _arcLimit = isSerialized ? int.MaxValue : _pivotRng.Next(6, 13);
         }
@@ -2243,8 +2218,9 @@ public class BroadcastScheduleService
 
             if (isSerialized)
             {
+                // Seasons come from GroupBy and are never empty, so flatTotal >= 1
                 var flatTotal = seasons.Sum(s => s.Count);
-                var offset = flatTotal > 0 ? totalAdvances % flatTotal : 0;
+                var offset = totalAdvances % flatTotal;
                 for (var s = 0; s < seasons.Count; s++)
                 {
                     var idx = (startSeason + s) % seasons.Count;
@@ -2479,9 +2455,7 @@ public class BroadcastScheduleService
                 continue;
             }
 
-            var visualEnd = end;
-            if (visualEnd > windowEnd) visualEnd = windowEnd;
-            lastVisualEnd = visualEnd;
+            lastVisualEnd = end;
 
             programs.Add(new
             {
@@ -2497,7 +2471,7 @@ public class BroadcastScheduleService
                 startUtc = seg.ProgramStartUtc.ToString("O"),
                 endUtc = seg.ProgramEndUtc.ToString("O"),
                 clampedStartUtc = start.ToString("O"),
-                clampedEndUtc = visualEnd.ToString("O")
+                clampedEndUtc = end.ToString("O")
             });
 
             if (programs.Count >= 20) break;
@@ -2544,7 +2518,7 @@ public class BroadcastScheduleService
     }
 
     [Flags]
-    public enum SeasonFlags
+    private enum SeasonFlags
     {
         None = 0,
         Holiday = 1 << 0,
@@ -2557,7 +2531,7 @@ public class BroadcastScheduleService
 
     private sealed record SeasonInfo(string Id, string Label, string CallSign, string ChannelName, string Color, SeasonFlags Flag);
 
-    public enum DaypartFlipKind
+    private enum DaypartFlipKind
     {
         None = 0,
         ToonLateNight = 1,
@@ -2581,7 +2555,7 @@ public class BroadcastScheduleService
         public Dictionary<string, List<ScheduleSegment>> ChannelSchedules { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    public sealed class VirtualChannel
+    private sealed class VirtualChannel
     {
         public string Id { get; init; } = string.Empty;
         public int Number { get; init; }
@@ -2614,13 +2588,14 @@ public class BroadcastScheduleService
         {
             if (DaypartFlip != DaypartFlipKind.None && (localTime.Hour >= 20 || localTime.Hour < 6))
             {
-                return NightPool.Count > 0 ? NightPool : Pool;
+                // AddCh sets NightPool to the day pool when no night pool is given
+                return NightPool;
             }
             return Pool;
         }
     }
 
-    public sealed class ProgramItem
+    private sealed class ProgramItem
     {
         public Guid Id { get; init; }
         public Guid SeriesId { get; init; }
@@ -2642,7 +2617,7 @@ public class BroadcastScheduleService
         public double DurationSec { get; init; }
     }
 
-    public sealed class ScheduleSegment
+    private sealed class ScheduleSegment
     {
         public bool IsCommercial { get; init; }
         public bool IsMidRollCommercial { get; init; }
