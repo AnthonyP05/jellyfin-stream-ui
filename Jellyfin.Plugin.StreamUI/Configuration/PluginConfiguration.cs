@@ -53,7 +53,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool AutoMuteTrailers { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the Top 10 row is shown on the home screen.
+    /// Gets or sets a value indicating whether the Top 10 rows are shown. While false, no charts are fetched and the
+    /// server makes no outbound requests for this plugin.
     /// </summary>
     public bool ShowTop10Row { get; set; } = true;
 
