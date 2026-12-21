@@ -304,7 +304,7 @@
             preSearchGenre: '',
             tabScrollTop: {},        // section -> saved scrollTop
             heroPoolKey: '',
-            heroHovering: false,
+            heroTouching: false,
             items: [],
             itemMap: new Map(), // Full-library O(1) lookup by ItemId
             top10: null,        // Real U.S. Top 10 matched in rank order against full library
@@ -318,7 +318,7 @@
             rowRegistry: new Map(), // rowKey -> { title, items }
             heroPool: [],
             heroIndex: 0,
-            heroTrailerActive: false,
+            heroTrailer: '',         // '' | waiting (planned or loading) | playing
             trailerCache: new Map(),
             hoverItemId: null,
             hoverTrackEl: null,
@@ -358,7 +358,9 @@
         discoverySeed: Math.floor(Math.random() * 2147483647),
         heroMuted: true,
         heroTrailerTimer: null,
+        heroTrailerToken: 0,     // goes up whenever the hero trailer is stopped or planned again
         heroCollapseTimer: null,
+        lastPointerType: '',
         hoverTimer: null,
         hoverLeaveTimer: null,
         hoverCloseTimer: null,
@@ -915,7 +917,7 @@
         }
     }
 
-    function buildTrailerElement(trailer, muted) {
+    function buildTrailerElement(trailer, muted, loop = true) {
         if (!trailer) return null;
         if (trailer.source === 'local') {
             const video = document.createElement('video');
@@ -923,7 +925,7 @@
             video.autoplay = true;
             video.muted = muted;
             video.playsInline = true;
-            video.loop = true;
+            video.loop = loop;
             video.setAttribute('playsinline', '');
             if (muted) video.setAttribute('muted', '');
             const token = getToken();
@@ -943,10 +945,12 @@
                 iv_load_policy: '3',
                 playsinline: '1',
                 enablejsapi: '1',
-                loop: '1',
-                playlist: trailer.videoId,
                 origin: window.location.origin
             });
+            if (loop) {
+                params.set('loop', '1');
+                params.set('playlist', trailer.videoId); // YouTube only loops playlists
+            }
             iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(trailer.videoId)}?${params.toString()}`;
             iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
             iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
@@ -957,24 +961,31 @@
         return null;
     }
 
-    function attachYouTubePlayingReveal(iframe, onPlaying) {
+    function watchYouTubePlayer(iframe, onPlaying, onEnded) {
+        const PLAYING = 1;
+        const ENDED = 0;
         let revealed = false;
-        const done = () => {
-            if (revealed) return;
-            revealed = true;
-            window.removeEventListener('message', onMsg);
-            onPlaying();
-        };
+        const stop = () => window.removeEventListener('message', onMsg);
         const onMsg = (e) => {
+            if (!iframe.isConnected) {
+                stop();
+                return;
+            }
             if (!iframe.contentWindow || e.source !== iframe.contentWindow) return;
+            let playerState;
             try {
                 const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
-                if (data && data.event === 'infoDelivery' && data.info && data.info.playerState === 1) {
-                    done();
-                } else if (data && data.event === 'onStateChange' && data.info === 1) {
-                    done();
-                }
-            } catch { /* ignore */ }
+                if (data && data.event === 'infoDelivery' && data.info) playerState = data.info.playerState;
+                else if (data && data.event === 'onStateChange') playerState = data.info;
+            } catch { /* not a player message */ }
+            if (playerState === PLAYING && !revealed) {
+                revealed = true;
+                if (!onEnded) stop();
+                onPlaying();
+            } else if (playerState === ENDED && revealed && onEnded) {
+                stop();
+                onEnded();
+            }
         };
         window.addEventListener('message', onMsg);
         iframe.addEventListener('load', () => {
@@ -983,16 +994,17 @@
                 iframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }), '*');
             } catch { /* ignore */ }
         }, { once: true });
-        setTimeout(() => window.removeEventListener('message', onMsg), 15000);
+        setTimeout(() => { if (!revealed) stop(); }, 15000);
     }
 
-    // Start a mounted trailer element and call onReveal once it is actually playing
-    function startTrailer(el, onReveal) {
+    // Start a mounted trailer element; onReveal runs once it is actually playing, onEnded when one that doesn't loop is over
+    function startTrailer(el, onReveal, onEnded) {
         if (el.tagName === 'VIDEO') {
             el.addEventListener('playing', onReveal, { once: true });
+            if (onEnded) el.addEventListener('ended', onEnded, { once: true });
             el.play().catch(() => {});
         } else {
-            attachYouTubePlayingReveal(el, onReveal);
+            watchYouTubePlayer(el, onReveal, onEnded);
         }
     }
 
@@ -1029,7 +1041,8 @@
         clearTimeout(state.heroCollapseTimer);
         state.heroTrailerTimer = null;
         state.heroCollapseTimer = null;
-        state.heroTrailerActive = false;
+        state.heroTrailerToken++;
+        state.heroTrailer = '';
         const hero = document.getElementById('sui-hero');
         if (hero) hero.classList.remove('trailer-playing');
         const layer = document.querySelector('.sui-hero-trailer-layer');
@@ -1041,43 +1054,46 @@
         if (status) status.style.display = 'none';
     }
 
-    async function scheduleHeroTrailer(item, immediate) {
+    function scheduleHeroTrailer(item, immediate) {
         clearHeroTrailer();
         if (!item || !state.config.enableHeroTrailers || state.modalItem || state.exploreState || document.hidden) return;
         // Skip auto-playing hero trailers on phones, foldables, and touch tablets to prevent WebView flashes
         if (isTouchOrMobileUi() && !immediate) return;
 
-        const targetId = item.Id;
+        const token = state.heroTrailerToken;
+        const isCurrent = () => token === state.heroTrailerToken;
         const delay = immediate ? 80 : (state.config.heroTrailerDelayMs || 2200);
+        state.heroTrailer = 'waiting';
 
         state.heroTrailerTimer = setTimeout(async () => {
-            if (!state.active || state.modalItem || state.exploreState || document.hidden) return;
-            const currentHero = state.heroPool[state.heroIndex];
-            if (!currentHero || currentHero.Id !== targetId) return;
-
-            const trailers = await fetchTrailers(targetId);
-            if (!trailers.length) return;
-            const currentHero2 = state.heroPool[state.heroIndex];
-            if (!currentHero2 || currentHero2.Id !== targetId || state.modalItem || state.exploreState) return;
+            const shown = state.heroPool[state.heroIndex];
+            const trailers = state.active && shown && shown.Id === item.Id ? await fetchTrailers(item.Id) : [];
+            if (!isCurrent()) return;
 
             const layer = document.querySelector('.sui-hero-trailer-layer');
             const hero = document.getElementById('sui-hero');
-            if (!layer || !hero) return;
-            const el = buildTrailerElement(trailers[0], state.heroMuted);
-            if (!el) return;
+            // The hero moves on when the trailer is over; the only title in the hero repeats its trailer instead
+            const loop = state.heroPool.length <= 1;
+            const el = trailers.length && layer && hero ? buildTrailerElement(trailers[0], state.heroMuted, loop) : null;
+            if (!el) {
+                state.heroTrailer = '';
+                return;
+            }
 
             layer.innerHTML = '';
             layer.appendChild(el);
-            state.heroTrailerActive = true;
+            state.heroTrailerTimer = setTimeout(clearHeroTrailer, HERO_TRAILER_START_MS);
 
             const reveal = () => {
+                if (!isCurrent()) return;
+                clearTimeout(state.heroTrailerTimer);
+                state.heroTrailer = 'playing';
+                armHeroAdvance(HERO_TRAILER_MAX_MS);
                 layer.classList.add('playing');
                 // Smooth trailer collapse: after 2.4s of playback, gently scale logo & fold synopsis
                 clearTimeout(state.heroCollapseTimer);
                 state.heroCollapseTimer = setTimeout(() => {
-                    if (state.heroTrailerActive && hero.isConnected) {
-                        hero.classList.add('trailer-playing');
-                    }
+                    if (isCurrent() && hero.isConnected) hero.classList.add('trailer-playing');
                 }, 2400);
                 const status = document.getElementById('sui-hero-trailer-badge');
                 if (status) {
@@ -1086,7 +1102,11 @@
                 }
             };
 
-            startTrailer(el, reveal);
+            startTrailer(el, reveal, loop ? null : () => {
+                if (!isCurrent()) return;
+                clearHeroTrailer();
+                advanceHero();
+            });
         }, delay);
     }
 
@@ -2104,7 +2124,10 @@
         root.addEventListener('scroll', () => {
             const nav = document.getElementById('sui-navbar');
             if (nav) nav.classList.toggle('scrolled', root.scrollTop > 20);
-            if (root.scrollTop > 420 && state.heroTrailerActive) clearHeroTrailer();
+            if (root.scrollTop > 420 && state.heroTrailer) {
+                clearHeroTrailer();
+                scheduleHeroAutoScroll();
+            }
             checkHoverPortalOffscreen();
         }, { passive: true });
 
@@ -2156,11 +2179,19 @@
             }
         });
 
+        ['pointerover', 'pointerdown'].forEach(type => {
+            document.addEventListener(type, (e) => { state.lastPointerType = e.pointerType; }, { capture: true, passive: true });
+        });
+
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 clearHeroTrailer();
+                clearTimeout(state.heroAutoTimer);
                 hideHoverPortal(true);
-            } else if ((state.wasOnVideo || state.playedFromShell) && !isVideoRoute()) {
+                return;
+            }
+            if (state.active && document.getElementById('sui-hero')) scheduleHeroAutoScroll();
+            if ((state.wasOnVideo || state.playedFromShell) && !isVideoRoute()) {
                 // Returning from native Android/iOS player (ExoPlayer) back to the WebView!
                 evaluateRouteAndSync(false);
             }
@@ -3131,10 +3162,7 @@
             });
         });
 
-        // Pause auto-scroll while hovering desktop hero or touching mobile hero
-        const heroEl = document.getElementById('sui-hero');
-        heroEl?.addEventListener('mouseenter', () => { state.heroHovering = true; });
-        heroEl?.addEventListener('mouseleave', () => { state.heroHovering = false; });
+        state.heroTouching = false;
 
         // Smooth touch swipe left/right across all 6 featured headline titles on mobile!
         if (mobileCard && state.heroPool.length > 1) {
@@ -3144,11 +3172,12 @@
                 if (e.touches.length === 1) {
                     startX = e.touches[0].clientX;
                     startY = e.touches[0].clientY;
-                    state.heroHovering = true;
+                    state.heroTouching = true;
                 }
             }, { passive: true });
+            mobileCard.addEventListener('touchcancel', () => { state.heroTouching = false; }, { passive: true });
             mobileCard.addEventListener('touchend', (e) => {
-                state.heroHovering = false;
+                state.heroTouching = false;
                 if (startX === null || startY === null) return;
                 const dx = e.changedTouches[0].clientX - startX;
                 const dy = e.changedTouches[0].clientY - startY;
@@ -3162,7 +3191,6 @@
             }, { passive: true });
         }
 
-        // Hero Auto-Scroll (advances every 8s when idle & no trailer/modal/LiveTV active)
         scheduleHeroAutoScroll();
     }
 
@@ -3176,44 +3204,73 @@
             renderMainContent();
             return;
         }
-        const temp = document.createElement('div');
-        temp.innerHTML = renderHeroSection(nextHero);
-        const replacement = temp.firstElementChild;
-        if (replacement) {
-            currentHeroEl.replaceWith(replacement);
-            wireHeroEvents(nextHero);
-            scheduleHeroTrailer(nextHero, false);
+        // Someone stepping through the titles with the keyboard stays on the button they are using
+        const focused = currentHeroEl.contains(document.activeElement) ? document.activeElement : null;
+        const replacement = htmlToElement(renderHeroSection(nextHero));
+        currentHeroEl.replaceWith(replacement);
+        wireHeroEvents(nextHero);
+        if (focused) {
+            const same = focused.dataset.heroIdx !== undefined ? `[data-hero-idx="${state.heroIndex}"]` : (focused.id ? `#${focused.id}` : '');
+            if (same) replacement.querySelector(same)?.focus({ preventScroll: true });
+        }
+        scheduleHeroTrailer(nextHero, false);
+    }
+
+    // How long one title stays in the hero
+    const HERO_INTERVAL_MS = 8000;       // without a trailer
+    const HERO_TRAILER_MAX_MS = 60000;   // with one: until it is over, but not longer than this
+    const HERO_TRAILER_START_MS = 8000;  // a trailer that isn't playing by then counts as none
+
+    function scheduleHeroAutoScroll() {
+        armHeroAdvance(HERO_INTERVAL_MS);
+    }
+
+    // A hidden tab has no timer; becoming visible again starts it
+    function armHeroAdvance(ms) {
+        clearTimeout(state.heroAutoTimer);
+        if (state.heroPool.length <= 1 || document.hidden) return;
+        state.heroAutoTimer = setTimeout(advanceHero, ms);
+    }
+
+    // Shows the next title, or looks again later while something speaks against it
+    function advanceHero() {
+        const hero = document.getElementById('sui-hero');
+        // The hero is gone (another page is shown): stop; the next render that shows a hero restarts the timer
+        if (!hero) return;
+        if (state.heroTrailer === 'waiting') {
+            armHeroAdvance(1000);
+        } else if (isHeroHeld(hero)) {
+            armHeroAdvance(HERO_INTERVAL_MS);
+        } else if (state.heroPool.length > 1) {
+            state.heroIndex = (state.heroIndex + 1) % state.heroPool.length;
+            swapHeroOnly();
         }
     }
 
-    function scheduleHeroAutoScroll() {
-        clearTimeout(state.heroAutoTimer);
-        if (state.heroPool.length <= 1) return;
-        const scheduleNextTick = () => {
-            clearTimeout(state.heroAutoTimer);
-            state.heroAutoTimer = setTimeout(() => {
-                // The hero is gone (another page is shown): stop; the next render that shows a hero restarts the timer
-                if (!document.getElementById('sui-hero')) return;
-                const root = document.getElementById('sui-root');
-                const isBusy = !state.active
-                    || state.heroHovering
-                    || state.heroTrailerActive
-                    || !!state.modalItem
-                    || !!state.exploreState
-                    || document.body.classList.contains('sui-sat-open')
-                    || state.section === 'search'
-                    || state.section === 'mylist'
-                    || state.section === 'new'
-                    || (root && root.scrollTop > 320);
-                if (isBusy) {
-                    scheduleNextTick();
-                    return;
-                }
-                state.heroIndex = (state.heroIndex + 1) % state.heroPool.length;
-                swapHeroOnly();
-            }, 8000);
-        };
-        scheduleNextTick();
+    // Keyboard focus somewhere inside. A mouse click leaves focus behind as well, but nobody is using that.
+    function hasVisibleFocus(el) {
+        if (!el.contains(document.activeElement)) return false;
+        try {
+            return document.activeElement.matches(':focus-visible');
+        } catch {
+            return true; // browsers that don't know :focus-visible
+        }
+    }
+
+    // True while the hero can't be seen or somebody is using it
+    function isHeroHeld(hero) {
+        const root = document.getElementById('sui-root');
+        // After a tap, touch screens keep reporting the last touched element as hovered
+        const hovered = state.lastPointerType !== 'touch' && hero.matches(':hover');
+        return !state.active
+            || document.hidden
+            || hovered
+            || state.heroTouching
+            || hasVisibleFocus(hero)
+            || !!state.modalItem
+            || !!state.exploreState
+            || document.body.classList.contains('sui-sat-open')
+            || (root && root.scrollTop > 320);
     }
 
     // ----------------------------------------------------------------------
