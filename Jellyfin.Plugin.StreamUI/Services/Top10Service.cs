@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Jellyfin.Plugin.StreamUI.Configuration;
@@ -53,6 +54,9 @@ public sealed class Top10Service : BackgroundService
     // Null until a first chart has been fetched.
     private volatile Charts? _charts;
 
+    // The catalog hands out the same list for as long as it stays the same, so the matches found in it can be reused.
+    private readonly ConditionalWeakTable<IReadOnlyList<BaseItem>, ResolvedCharts> _resolved = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="Top10Service"/> class.
     /// </summary>
@@ -95,6 +99,8 @@ public sealed class Top10Service : BackgroundService
 
     private sealed record Charts(List<ChartEntry> Movies, List<ChartEntry> Tv);
 
+    private sealed record ResolvedCharts(Charts Charts, Top10Bundle Bundle);
+
     private sealed record ChartEntry(
         int Rank,
         string NormalizedTitle,
@@ -116,12 +122,18 @@ public sealed class Top10Service : BackgroundService
     /// <summary>
     /// Matches the current charts against the given library items. Never waits for a download.
     /// </summary>
+    /// <param name="userLibraryItems">The items the user can see. The list must not change afterwards.</param>
     /// <returns>The charts, or null while the Top 10 rows are off or nothing has been fetched yet.</returns>
     public Top10Bundle? ResolveForLibrary(IReadOnlyList<BaseItem> userLibraryItems)
     {
         if (!FetchSettings.From(_config()).Active || _charts is not { } charts)
         {
             return null;
+        }
+
+        if (_resolved.TryGetValue(userLibraryItems, out var known) && ReferenceEquals(known.Charts, charts))
+        {
+            return known.Bundle;
         }
 
         var movies = userLibraryItems.Where(i => i is Movie).ToList();
@@ -148,7 +160,9 @@ public sealed class Top10Service : BackgroundService
         var allIndex = BuildLibraryIndex(userLibraryItems);
         var topAll = ResolveChartAgainstIndex(combinedChart, allIndex, userLibraryItems, requireKindMatch: true);
 
-        return new Top10Bundle(topAll, topMovies, topShows);
+        var bundle = new Top10Bundle(topAll, topMovies, topShows);
+        _resolved.AddOrUpdate(userLibraryItems, new ResolvedCharts(charts, bundle));
+        return bundle;
     }
 
     /// <inheritdoc />
