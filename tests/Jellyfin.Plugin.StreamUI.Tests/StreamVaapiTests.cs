@@ -15,13 +15,22 @@ public class StreamVaapiTests(FakeEncoder encoder)
         var offset = 100;
         tv.Schedule = channel => tv.Target(channel, offsetSec: offset++);
 
-        var playlists = await Task.WhenAll(tv.Watch("ch-1"), tv.Watch("ch-1"));
-
-        Assert.Single(playlists.Select(p => p.SessionId()).Distinct());
-        Assert.Equal(1, tv.Service.SessionCount);
+        Assert.Equal(PlaylistStatus.Ready, (await tv.Watch("ch-1")).Status);
 
         // The second attempt asked the schedule again instead of reusing the offset of the failed one
-        Assert.Equal(offset - 1, tv.Service.GetActiveSessionBaseOffset("ch-1", true, "segment-1"));
+        Assert.Equal(101, tv.Service.GetActiveSessionBaseOffset("ch-1", true, "segment-1"));
+    }
+
+    [UnixFact]
+    public async Task ViewersOfAFailedStartShareTheSoftwareStream()
+    {
+        using var tv = new StreamHarness(encoder, encoder.FailingWithVaapi, vaapi: true);
+
+        var playlists = await Task.WhenAll(tv.Watch("ch-1"), tv.Watch("ch-1"));
+
+        Assert.All(playlists, p => Assert.Equal(PlaylistStatus.Ready, p.Status));
+        Assert.Single(playlists.Select(p => p.SessionId()).Distinct());
+        Assert.Equal(1, tv.Service.SessionCount);
     }
 
     [UnixFact]
