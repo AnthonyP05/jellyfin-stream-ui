@@ -12,6 +12,13 @@
     const CC_PREF_KEY = 'nf_sat_captions';
     const EQ_PREF_KEY = 'nf_sat_audio_eq';
 
+    // Client-side broadcast EQ settings (EQ_ON while Vol EQ is on and the shared server-EQ stream is not playing)
+    const EQ_ON = { preGain: 1.8, dialogueGain: 2.5, compressorRatio: 8, makeupGain: 1.45, limiterRatio: 20 };
+    const EQ_OFF = { preGain: 1.0, dialogueGain: 0, compressorRatio: 1, makeupGain: 1.0, limiterRatio: 1 };
+
+    const PILL_TAP_FOR_SOUND = '&#128263; Tap for Sound';
+    const PILL_TAP_TO_PLAY = '&#9654; Tap to Play';
+
     function loadBoolPref(key, fallback) {
         const v = localStorage.getItem(key);
         if (v === '0') return false;
@@ -78,6 +85,30 @@
 
     function fmtClock(d) {
         return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    }
+
+    // Left edge of the "now" line: the 168px channel column plus pct of the programme track
+    function nowLineLeft(pct) {
+        return `calc(168px + (100% - 168px) * ${pct / 100})`;
+    }
+
+    function resumeIfSuspended(ctx) {
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    }
+
+    function showUnmutePill(pill, html) {
+        pill.innerHTML = html;
+        pill.style.display = 'inline-flex';
+    }
+
+    function pushHistory(tag) {
+        if (sat.deps && typeof sat.deps.onHistoryPush === 'function') sat.deps.onHistoryPush(tag);
+    }
+
+    // The current tune's segment and its playback info (null/undefined when there is none)
+    function currentSegment() {
+        const cur = sat.tuneData && sat.tuneData.current;
+        return { cur, pb: cur && cur.playback };
     }
 
     function fmtCountdown(sec) {
@@ -170,16 +201,14 @@
         sat.muted = false;
         sat.autoMutedByBrowser = false;
         document.body.classList.add('nf-sat-open');
-        if (sat.deps && typeof sat.deps.onHistoryPush === 'function') {
-            sat.deps.onHistoryPush('sat-guide');
-        }
+        pushHistory('sat-guide');
 
         // Synchronously prime Web Audio while still inside the user's tap gesture so mobile never blocks sound!
         try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx && !sat.audioGraph) {
                 const warm = new AudioCtx();
-                if (warm.state === 'suspended') warm.resume().catch(() => {});
+                resumeIfSuspended(warm);
                 warm.close().catch(() => {});
             }
         } catch { /* ignore */ }
@@ -306,7 +335,7 @@
         const pct = Math.min(100, Math.max(0, ((nowMs - winStart) / Math.max(1, winEnd - winStart)) * 100));
         const nowLine = document.querySelector('.nf-sat-now-line');
         if (nowLine) {
-            nowLine.style.left = `calc(168px + (100% - 168px) * ${pct / 100})`;
+            nowLine.style.left = nowLineLeft(pct);
         }
         document.querySelectorAll('.nf-sat-prog-cell').forEach(cell => {
             const ps = Number(cell.dataset.startMs);
@@ -359,9 +388,7 @@
             if (pill) pill.style.display = 'none';
         }
         if (video) ensureAudioEq(video);
-        if (sat.audioGraph && sat.audioGraph.ctx && sat.audioGraph.ctx.state === 'suspended') {
-            sat.audioGraph.ctx.resume().catch(() => {});
-        }
+        resumeIfSuspended(sat.audioGraph && sat.audioGraph.ctx);
     }
 
     function setButtonLabel(btn, text) {
@@ -398,9 +425,7 @@
         if (!AudioCtx) return;
 
         if (sat.audioGraph && sat.audioGraph.video === video) {
-            if (sat.audioGraph.ctx.state === 'suspended') {
-                sat.audioGraph.ctx.resume().catch(() => {});
-            }
+            resumeIfSuspended(sat.audioGraph.ctx);
             applyAudioEqMode();
             return;
         }
@@ -409,10 +434,11 @@
         try {
             const ctx = new AudioCtx();
             const source = ctx.createMediaElementSource(video);
+            const eq = sat.eqEnabled ? EQ_ON : EQ_OFF;
 
             // AGC pre-gain (ramps up to +20dB on quiet 5.1 shows, cuts loud commercials down)
             const preGain = ctx.createGain();
-            preGain.gain.value = sat.eqEnabled ? 1.8 : 1.0;
+            preGain.gain.value = eq.preGain;
 
             // 65Hz high-pass keeps sub-bass rumble from pumping the compressor
             const highpass = ctx.createBiquadFilter();
@@ -424,25 +450,25 @@
             dialogueEq.type = 'peaking';
             dialogueEq.frequency.value = 2400;
             dialogueEq.Q.value = 1.1;
-            dialogueEq.gain.value = sat.eqEnabled ? 2.5 : 0;
+            dialogueEq.gain.value = eq.dialogueGain;
 
             // Broadcast leveling compressor
             const compressor = ctx.createDynamicsCompressor();
             compressor.threshold.value = -24;
             compressor.knee.value = 18;
-            compressor.ratio.value = sat.eqEnabled ? 8 : 1;
+            compressor.ratio.value = eq.compressorRatio;
             compressor.attack.value = 0.004;
             compressor.release.value = 0.16;
 
             // Makeup gain pushes normalized audio to a strong, loud broadcast floor
             const makeupGain = ctx.createGain();
-            makeupGain.gain.value = sat.eqEnabled ? 1.45 : 1.0;
+            makeupGain.gain.value = eq.makeupGain;
 
             // Brickwall safety limiter prevents any clipping/distortion
             const limiter = ctx.createDynamicsCompressor();
             limiter.threshold.value = -1.5;
             limiter.knee.value = 0;
-            limiter.ratio.value = sat.eqEnabled ? 20 : 1;
+            limiter.ratio.value = eq.limiterRatio;
             limiter.attack.value = 0.001;
             limiter.release.value = 0.04;
 
@@ -467,7 +493,7 @@
             sat.audioGraph = {
                 video, ctx, source, preGain, highpass, dialogueEq,
                 compressor, makeupGain, limiter, analyser, fadeGain, buf,
-                currentGain: (sat.eqEnabled && !sat.usingServerEq) ? 1.8 : 1.0
+                currentGain: (sat.eqEnabled && !sat.usingServerEq) ? EQ_ON.preGain : EQ_OFF.preGain
             };
 
             syncAudioAgcTimer();
@@ -544,16 +570,10 @@
     function resetAudioAgcForNewChannel() {
         const g = sat.audioGraph;
         if (!g) return;
-        if (g.ctx.state === 'suspended') {
-            g.ctx.resume().catch(() => {});
-        }
-        if (sat.eqEnabled && !sat.usingServerEq) {
-            g.currentGain = 1.8;
-            g.preGain.gain.setTargetAtTime(1.8, g.ctx.currentTime, 0.05);
-        } else {
-            g.currentGain = 1.0;
-            g.preGain.gain.setTargetAtTime(1.0, g.ctx.currentTime, 0.05);
-        }
+        resumeIfSuspended(g.ctx);
+        const gain = (sat.eqEnabled && !sat.usingServerEq) ? EQ_ON.preGain : EQ_OFF.preGain;
+        g.currentGain = gain;
+        g.preGain.gain.setTargetAtTime(gain, g.ctx.currentTime, 0.05);
     }
 
     function applyAudioEqMode() {
@@ -561,21 +581,13 @@
         if (!g) return;
         const now = g.ctx.currentTime;
         const clientEqActive = sat.eqEnabled && !sat.usingServerEq;
-        if (clientEqActive) {
-            g.currentGain = Math.max(1.0, Math.min(4.0, g.currentGain || 1.8));
-            g.preGain.gain.setTargetAtTime(g.currentGain, now, 0.06);
-            g.dialogueEq.gain.setTargetAtTime(2.5, now, 0.06);
-            g.compressor.ratio.setTargetAtTime(8, now, 0.06);
-            g.makeupGain.gain.setTargetAtTime(1.45, now, 0.06);
-            g.limiter.ratio.setTargetAtTime(20, now, 0.06);
-        } else {
-            g.currentGain = 1.0;
-            g.preGain.gain.setTargetAtTime(1.0, now, 0.06);
-            g.dialogueEq.gain.setTargetAtTime(0, now, 0.06);
-            g.compressor.ratio.setTargetAtTime(1, now, 0.06);
-            g.makeupGain.gain.setTargetAtTime(1.0, now, 0.06);
-            g.limiter.ratio.setTargetAtTime(1, now, 0.06);
-        }
+        const eq = clientEqActive ? EQ_ON : EQ_OFF;
+        g.currentGain = clientEqActive ? Math.max(1.0, Math.min(4.0, g.currentGain || EQ_ON.preGain)) : EQ_OFF.preGain;
+        g.preGain.gain.setTargetAtTime(g.currentGain, now, 0.06);
+        g.dialogueEq.gain.setTargetAtTime(eq.dialogueGain, now, 0.06);
+        g.compressor.ratio.setTargetAtTime(eq.compressorRatio, now, 0.06);
+        g.makeupGain.gain.setTargetAtTime(eq.makeupGain, now, 0.06);
+        g.limiter.ratio.setTargetAtTime(eq.limiterRatio, now, 0.06);
         syncAudioAgcTimer();
     }
 
@@ -593,7 +605,7 @@
         sat.eqEnabled = !sat.eqEnabled;
         try { localStorage.setItem(EQ_PREF_KEY, sat.eqEnabled ? '1' : '0'); } catch { /* ignore */ }
         syncEqButtons();
-        const cur = sat.tuneData && sat.tuneData.current;
+        const { cur } = currentSegment();
         const hasShared = !!(cur && cur.sharedStream && cur.sharedStream.url && !cur._disableSharedStream);
         // Re-tune cleanly when switching into or out of a server-EQ shared stream (makes Vol EQ work identically on iOS too!)
         if (sat.open && sat.tunedChannelId && (sat.usingServerEq || (sat.eqEnabled && hasShared))) {
@@ -758,8 +770,7 @@
         sat.captionsEnabled = !sat.captionsEnabled;
         try { localStorage.setItem(CC_PREF_KEY, sat.captionsEnabled ? '1' : '0'); } catch { /* ignore */ }
 
-        const cur = sat.tuneData && sat.tuneData.current;
-        const pb = cur && cur.playback;
+        const { cur, pb } = currentSegment();
         const sub = (!cur || cur.isCommercial) ? null : pickPreferredSubtitle(pb);
 
         if (sub && (!sub.isText || (pb && sat.burnInFallbackItemId === pb.itemId)) && sat.tunedChannelId) {
@@ -779,9 +790,9 @@
         if (!sat.captionsEnabled) clearCaptions();
     }
 
-    function syncCaptionButtons() {
-        const cur = sat.tuneData && sat.tuneData.current;
-        const pb = cur && cur.playback;
+    // fromTune = false gives the plain ON/OFF state the shell is rendered with (no per-title label or tooltip)
+    function syncCaptionButtons(fromTune = true) {
+        const { cur, pb } = fromTune ? currentSegment() : { cur: null, pb: null };
         const sub = (!cur || cur.isCommercial) ? null : pickPreferredSubtitle(pb);
         const noSubs = !!(cur && !cur.isCommercial && pb && Array.isArray(pb.subtitles) && pb.subtitles.length === 0);
 
@@ -796,7 +807,7 @@
             const btn = document.getElementById(id);
             if (!btn) return;
             setButtonLabel(btn, label);
-            btn.title = tip;
+            if (fromTune) btn.title = tip;
             btn.classList.toggle('cc-on', sat.captionsEnabled && !noSubs);
         });
     }
@@ -842,7 +853,7 @@
                         <div class="nf-sat-tune-flash" id="nf-sat-flash"></div>
                         <div class="nf-sat-bug" id="nf-sat-bug"></div>
                         <div class="nf-sat-ad-pill" id="nf-sat-ad-pill" style="display:none;"></div>
-                        <button class="nf-sat-unmute-pill" id="nf-sat-unmute-pill" type="button" style="display:none;">&#128263; Tap for Sound</button>
+                        <button class="nf-sat-unmute-pill" id="nf-sat-unmute-pill" type="button" style="display:none;">${PILL_TAP_FOR_SOUND}</button>
                         <div class="nf-sat-digit-hud" id="nf-sat-digit-hud"></div>
                         <div class="nf-sat-pip-bar">
                             <span class="nf-sat-live-badge"><span class="nf-sat-live-dot"></span> LIVE</span>
@@ -863,11 +874,11 @@
                             <button class="nf-sat-btn primary" id="nf-sat-fs-guide" title="Satellite Guide (G)" type="button">Guide</button>
                             <button class="nf-sat-btn" id="nf-sat-fs-last" title="Last Channel (L)" type="button">Last Ch</button>
                             <button class="nf-sat-btn" id="nf-sat-fs-random" title="Random Channel (R)" type="button">Surf Random</button>
-                            <button class="nf-sat-btn ${sat.commercialsEnabled ? 'ads-on' : 'ads-off'}" id="nf-sat-fs-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button">${sat.commercialsEnabled ? 'Ads: ON' : 'Ads: OFF'}</button>
-                            <button class="nf-sat-btn ${sat.captionsEnabled ? 'cc-on' : ''}" id="nf-sat-fs-cc-toggle" title="Toggle Closed Captions (C)" type="button">${sat.captionsEnabled ? 'CC: ON' : 'CC: OFF'}</button>
-                            <button class="nf-sat-btn ${sat.eqEnabled ? 'eq-on' : ''}" id="nf-sat-fs-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button">${sat.eqEnabled ? 'Vol EQ: ON' : 'Vol EQ: OFF'}</button>
+                            <button class="nf-sat-btn" id="nf-sat-fs-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
+                            <button class="nf-sat-btn" id="nf-sat-fs-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
+                            <button class="nf-sat-btn" id="nf-sat-fs-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
                             <button class="nf-sat-btn nf-sat-ios-only" id="nf-sat-fs-rotate" title="Rotate Full Screen Landscape" type="button">Rotate &#8635;</button>
-                            <button class="nf-sat-btn" id="nf-sat-fs-mute" title="Mute / Unmute (M)" type="button">${sat.muted ? 'Unmute' : 'Mute'}</button>
+                            <button class="nf-sat-btn" id="nf-sat-fs-mute" title="Mute / Unmute (M)" type="button"></button>
                             <button class="nf-sat-btn danger" id="nf-sat-fs-exit" title="Exit Live TV" type="button">Exit</button>
                         </div>
                     </div>
@@ -885,9 +896,9 @@
                             ${cats.map(c => `<button class="nf-sat-cat-tab ${c === sat.filteredCategory ? 'active' : ''}" data-sat-cat="${esc(c)}" type="button">${esc(c)}</button>`).join('')}
                         </div>
                         <div class="nf-sat-top-actions">
-                            <button class="nf-sat-btn ${sat.commercialsEnabled ? 'ads-on' : 'ads-off'}" id="nf-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button">${sat.commercialsEnabled ? 'Ads: ON' : 'Ads: OFF'}</button>
-                            <button class="nf-sat-btn ${sat.captionsEnabled ? 'cc-on' : ''}" id="nf-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button">${sat.captionsEnabled ? 'CC: ON' : 'CC: OFF'}</button>
-                            <button class="nf-sat-btn ${sat.eqEnabled ? 'eq-on' : ''}" id="nf-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button">${sat.eqEnabled ? 'Vol EQ: ON' : 'Vol EQ: OFF'}</button>
+                            <button class="nf-sat-btn" id="nf-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
+                            <button class="nf-sat-btn" id="nf-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
+                            <button class="nf-sat-btn" id="nf-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
                             <button class="nf-sat-btn" id="nf-sat-last" title="Jump back to previous channel (L)" type="button">Last Ch</button>
                             <button class="nf-sat-btn" id="nf-sat-random" type="button">Random Surf</button>
                             <button class="nf-sat-btn primary" id="nf-sat-watch-fs" type="button">Full Screen</button>
@@ -915,25 +926,25 @@
                         </div>
                     </div>
 
-                    <div class="nf-sat-grid-wrap ${sat.mobileView === 'grid' ? 'mobile-grid-mode' : ''}" id="nf-sat-grid-wrap"></div>
+                    <div class="nf-sat-grid-wrap" id="nf-sat-grid-wrap"></div>
 
                     <!-- Mobile Live TV Bottom Navigation Bar (matches main Stream UI bottom nav!) -->
                     <nav class="nf-sat-mob-bnav" aria-label="Live TV Controls">
-                        <button class="nf-sat-bnav-btn ${sat.captionsEnabled ? 'cc-on' : ''}" id="nf-sat-mob-cc" type="button">
+                        <button class="nf-sat-bnav-btn" id="nf-sat-mob-cc" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 10a2.5 2.5 0 1 0 0 4"/><path d="M16 10a2.5 2.5 0 1 0 0 4"/></svg>
-                            <span class="nf-sat-bnav-lbl">${sat.captionsEnabled ? 'CC: ON' : 'CC: OFF'}</span>
+                            <span class="nf-sat-bnav-lbl"></span>
                         </button>
-                        <button class="nf-sat-bnav-btn ${sat.eqEnabled ? 'eq-on' : ''}" id="nf-sat-mob-eq" type="button">
+                        <button class="nf-sat-bnav-btn" id="nf-sat-mob-eq" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
-                            <span class="nf-sat-bnav-lbl">${sat.eqEnabled ? 'EQ: ON' : 'EQ: OFF'}</span>
+                            <span class="nf-sat-bnav-lbl"></span>
                         </button>
-                        <button class="nf-sat-bnav-btn ${sat.commercialsEnabled ? 'ads-on' : 'ads-off'}" id="nf-sat-mob-ads" type="button">
+                        <button class="nf-sat-bnav-btn" id="nf-sat-mob-ads" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
-                            <span class="nf-sat-bnav-lbl">${sat.commercialsEnabled ? 'Ads: ON' : 'Ads: OFF'}</span>
+                            <span class="nf-sat-bnav-lbl"></span>
                         </button>
                         <button class="nf-sat-bnav-btn" id="nf-sat-mob-view" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-                            <span class="nf-sat-bnav-lbl">${sat.mobileView === 'grid' ? 'Cards' : 'Grid'}</span>
+                            <span class="nf-sat-bnav-lbl"></span>
                         </button>
                         <button class="nf-sat-bnav-btn nf-sat-bnav-exit" id="nf-sat-mob-exit" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -943,6 +954,13 @@
                 </div>
             </div>
         `;
+
+        // Toggle labels and on/off classes come from the same sync functions the toggles use
+        syncCommercialToggleButtons();
+        syncEqButtons();
+        syncCaptionButtons(false);
+        syncMuteButtons();
+        syncMobileViewToggle();
 
         renderInfoPanel();
         renderEpgGrid();
@@ -1098,7 +1116,7 @@
                     </div>
                 </div>
                 <div class="nf-sat-rows">
-                    <div class="nf-sat-now-line" style="left:calc(168px + (100% - 168px) * ${nowPct / 100});"></div>
+                    <div class="nf-sat-now-line" style="left:${nowLineLeft(nowPct)};"></div>
                     ${list.map(ch => {
                         const isSel = ch.id === sat.selectedChannelId;
                         const isTuned = ch.id === sat.tunedChannelId;
@@ -1131,50 +1149,6 @@
                 </div>
             </div>
         `;
-
-        wrap.querySelectorAll('[data-sat-select]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                resumeAudioContextFromGesture();
-                const id = btn.dataset.satSelect;
-                if (sat.selectedChannelId === id && sat.tunedChannelId === id) {
-                    switchToFullscreen();
-                } else {
-                    selectAndTune(id, false);
-                }
-            });
-            btn.addEventListener('dblclick', () => {
-                resumeAudioContextFromGesture();
-                tuneChannel(btn.dataset.satSelect, true);
-            });
-        });
-
-        wrap.querySelectorAll('[data-sat-prog-ch]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                resumeAudioContextFromGesture();
-                const id = btn.dataset.satProgCh;
-                if (sat.selectedChannelId === id && sat.tunedChannelId === id) {
-                    switchToFullscreen();
-                } else {
-                    selectAndTune(id, false);
-                }
-            });
-            btn.addEventListener('dblclick', () => {
-                resumeAudioContextFromGesture();
-                tuneChannel(btn.dataset.satProgCh, true);
-            });
-        });
-
-        wrap.querySelectorAll('[data-sat-mcard]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                resumeAudioContextFromGesture();
-                const id = btn.dataset.satMcard;
-                if (sat.tunedChannelId === id) {
-                    switchToFullscreen();
-                } else {
-                    selectAndTune(id, false);
-                }
-            });
-        });
     }
 
     function highlightSelectedRow(scrollIntoView = false) {
@@ -1240,11 +1214,39 @@
         document.getElementById('nf-sat-mob-ch-up')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(1); });
         document.getElementById('nf-sat-mob-now')?.addEventListener('click', switchToFullscreen);
         document.getElementById('nf-sat-mob-exit')?.addEventListener('click', close);
+        // EPG grid and mobile cards: renderEpgGrid() replaces the wrap's content, so listen on the wrap itself.
+        // A click on the tuned channel's cell (or card) goes fullscreen, any other click selects and tunes.
+        const gridWrap = document.getElementById('nf-sat-grid-wrap');
+        gridWrap?.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-sat-select], [data-sat-prog-ch], [data-sat-mcard]');
+            if (!btn) return;
+            resumeAudioContextFromGesture();
+            if (btn.hasAttribute('data-sat-mcard')) {
+                const id = btn.dataset.satMcard;
+                if (sat.tunedChannelId === id) {
+                    switchToFullscreen();
+                } else {
+                    selectAndTune(id, false);
+                }
+                return;
+            }
+            const id = btn.hasAttribute('data-sat-select') ? btn.dataset.satSelect : btn.dataset.satProgCh;
+            if (sat.selectedChannelId === id && sat.tunedChannelId === id) {
+                switchToFullscreen();
+            } else {
+                selectAndTune(id, false);
+            }
+        });
+        gridWrap?.addEventListener('dblclick', (e) => {
+            const btn = e.target.closest('[data-sat-select], [data-sat-prog-ch]');
+            if (!btn) return;
+            resumeAudioContextFromGesture();
+            tuneChannel(btn.hasAttribute('data-sat-select') ? btn.dataset.satSelect : btn.dataset.satProgCh, true);
+        });
+
         document.getElementById('nf-sat-mob-view')?.addEventListener('click', () => {
             sat.mobileView = sat.mobileView === 'grid' ? 'cards' : 'grid';
-            setButtonLabel(document.getElementById('nf-sat-mob-view'), sat.mobileView === 'grid' ? 'Cards' : 'Grid');
-            const wrap = document.getElementById('nf-sat-grid-wrap');
-            if (wrap) wrap.classList.toggle('mobile-grid-mode', sat.mobileView === 'grid');
+            syncMobileViewToggle();
         });
         document.getElementById('nf-sat-mob-search')?.addEventListener('input', (e) => {
             sat.searchQuery = e.target.value || '';
@@ -1373,13 +1375,16 @@
         }, { passive: true });
     }
 
+    // Mode switch, history entry and FLIP animation; switchToFullscreen() also refreshes the OSD
+    function enterFullscreenMode() {
+        sat.mode = 'fullscreen';
+        pushHistory('sat-fs');
+        positionStageForMode(true);
+    }
+
     function switchToFullscreen() {
         if (sat.mode === 'fullscreen') return;
-        sat.mode = 'fullscreen';
-        if (sat.deps && typeof sat.deps.onHistoryPush === 'function') {
-            sat.deps.onHistoryPush('sat-fs');
-        }
-        positionStageForMode(true);
+        enterFullscreenMode();
         updateOsd(true);
     }
 
@@ -1414,6 +1419,13 @@
         const pool = others.length ? others : sat.channels;
         const pick = pool[Math.floor(Math.random() * pool.length)];
         selectAndTune(pick.id, true);
+    }
+
+    function syncMobileViewToggle() {
+        const grid = sat.mobileView === 'grid';
+        setButtonLabel(document.getElementById('nf-sat-mob-view'), grid ? 'Cards' : 'Grid');
+        const wrap = document.getElementById('nf-sat-grid-wrap');
+        if (wrap) wrap.classList.toggle('mobile-grid-mode', grid);
     }
 
     function syncMuteButtons() {
@@ -1584,13 +1596,7 @@
         const videoBox = document.getElementById('nf-sat-video-box');
         if (videoBox && !silentSegment) videoBox.classList.add('switching');
 
-        if (goFullscreen && sat.mode !== 'fullscreen') {
-            sat.mode = 'fullscreen';
-            if (sat.deps && typeof sat.deps.onHistoryPush === 'function') {
-                sat.deps.onHistoryPush('sat-fs');
-            }
-            positionStageForMode(true);
-        }
+        if (goFullscreen && sat.mode !== 'fullscreen') enterFullscreenMode();
 
         if (sat.tunedChannelId && sat.tunedChannelId !== channelId) {
             sat.previousChannelId = sat.tunedChannelId;
@@ -1737,39 +1743,92 @@
         }
         if (window.Hls && window.Hls.isSupported()) {
             attachSeekAndPlay(video, 0, false, { skipLoad: true, sharedStream: true });
-            const hls = new window.Hls({
-                enableWorker: true,
-                lowLatencyMode: false,
-                startPosition: -1,
-                liveSyncDurationCount: 3,
-                liveMaxLatencyDurationCount: 6,
-                maxBufferLength: 18,
-                maxMaxBufferLength: 30,
-                backBufferLength: 8,
-                manifestLoadingTimeOut: 12000,
-                fragLoadingTimeOut: 15000,
-                startFragPrefetch: true
-            });
-            sat.hlsInstance = hls;
-            let mediaRecovered = false;
-            hls.on(window.Hls.Events.MEDIA_ATTACHED, () => {
-                if (sat.open && sat.hlsInstance === hls) {
-                    hls.loadSource(sharedUrl);
-                }
-            });
-            hls.on(window.Hls.Events.ERROR, (_evt, errData) => {
-                if (!errData || !errData.fatal || !sat.open || sat.hlsInstance !== hls) return;
-                if (errData.type === window.Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
-                    mediaRecovered = true;
-                    try { hls.recoverMediaError(); return; } catch { /* fall through */ }
-                }
+            startHls(video, sharedUrl, { startPosition: -1, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6 }, () => {
                 cur._disableSharedStream = true;
                 applyTunedBroadcast(sat.tuneData);
             });
-            hls.attachMedia(video);
             return true;
         }
         return false;
+    }
+
+    // hls.js playback for the shared stream and the per-viewer live.m3u8. startConfig holds the options that
+    // differ between the two; onFatal runs on an unrecoverable error (one media-error recovery is tried first).
+    function startHls(video, url, startConfig, onFatal) {
+        const hls = new window.Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            ...startConfig,
+            maxBufferLength: 18,
+            maxMaxBufferLength: 30,
+            backBufferLength: 8,
+            manifestLoadingTimeOut: 12000,
+            fragLoadingTimeOut: 15000,
+            startFragPrefetch: true
+        });
+        sat.hlsInstance = hls;
+        let mediaRecovered = false;
+        hls.on(window.Hls.Events.MEDIA_ATTACHED, () => {
+            if (sat.open && sat.hlsInstance === hls) {
+                hls.loadSource(url);
+            }
+        });
+        hls.on(window.Hls.Events.ERROR, (_evt, errData) => {
+            if (!errData || !errData.fatal || !sat.open || sat.hlsInstance !== hls) return;
+            if (errData.type === window.Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
+                mediaRecovered = true;
+                try { hls.recoverMediaError(); return; } catch { /* fall through */ }
+            }
+            onFatal();
+        });
+        hls.attachMedia(video);
+    }
+
+    // Hand-built Jellyfin transcode URL for the per-viewer paths (iOS live.m3u8, hls.js live.m3u8, stream.mp4).
+    // Also records the play session so cancelActiveTranscode() can stop it later.
+    function buildTranscodeUrl(base, file, pb, o) {
+        const psid = `nftv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+        sat.activePlaySessionId = psid;
+        sat.activeDeviceId = o.deviceId;
+        const params = new URLSearchParams({
+            DeviceId: o.deviceId,
+            VideoCodec: o.videoCodec,
+            AudioCodec: 'aac',
+            AudioBitrate: '192000',
+            // WAN-friendly bitrate caps: <= 5 Mbps remuxes at 0% GPU/CPU; heavy > 5 Mbps movies/shows cap at 2.5 Mbps!
+            VideoBitrate: pb.needsBitrateCap ? '2500000' : '5000000',
+            MaxWidth: '1920',
+            TranscodingMaxAudioChannels: '2'
+        });
+        if (o.hls) {
+            params.set('SegmentContainer', 'mp4');
+            params.set('SegmentLength', '1');
+            params.set('MinSegments', '1');
+        }
+        params.set('EnableAutoStreamCopy', 'true');
+        params.set('AllowVideoStreamCopy', o.allowVideoCopy ? 'true' : 'false');
+        params.set('AllowAudioStreamCopy', 'true');
+        if (o.hls) params.set('BreakOnNonKeyFrames', 'true');
+        params.set('StartTimeTicks', String(pb.offsetTicks || 0));
+        params.set('PlaySessionId', psid);
+        params.set('ApiKey', o.token);
+        if (pb.mediaSourceId) params.set('MediaSourceId', pb.mediaSourceId);
+        if (typeof pb.audioStreamIndex === 'number') {
+            params.set('AudioStreamIndex', String(pb.audioStreamIndex));
+        }
+        if (o.burnInSub) {
+            params.set('SubtitleStreamIndex', String(o.burnInSub.index));
+            params.set('SubtitleMethod', 'Encode');
+        }
+        return `${base}/Videos/${pb.itemId}/${file}?${params.toString()}`;
+    }
+
+    function scheduleCaptionLoad(data, usedDirectPlay) {
+        setTimeout(() => {
+            if (sat.open && sat.tuneData === data) {
+                loadCaptionsForCurrentTune(data, usedDirectPlay);
+            }
+        }, 120);
     }
 
     function applyTunedBroadcast(data) {
@@ -1869,11 +1928,7 @@
             sat.captionBaseOffsetSec = Number(shared.baseOffsetSec ?? pb.offsetSec ?? 0);
             resetAudioAgcForNewChannel();
             if (attachSharedHlsStream(video, `${base}${shared.url}`, cur)) {
-                setTimeout(() => {
-                    if (sat.open && sat.tuneData === data) {
-                        loadCaptionsForCurrentTune(data, false);
-                    }
-                }, 120);
+                scheduleCaptionLoad(data, false);
                 return;
             }
         }
@@ -1885,13 +1940,12 @@
 
         const canDirect = ios ? !!(pb.iosDirectPlay) : !!(pb.directPlay);
         const useDirectPlay = !!(canDirect && !burnInSubs);
-        // WAN-friendly bitrate caps: <= 5 Mbps remuxes at 0% GPU/CPU; heavy > 5 Mbps movies/shows cap at 2.5 Mbps!
-        const targetBitrate = pb.needsBitrateCap ? '2500000' : '5000000';
         // Direct Play (.mp4) reports absolute episode video.currentTime (0..duration);
         // live.m3u8 (iOS + hls.js Desktop/Android) and stream.mp4 both start FFmpeg directly at StartTimeTicks (relative timeline from 0).
         const usesAbsoluteTimeline = useDirectPlay;
         sat.captionDirectPlay = usesAbsoluteTimeline;
         sat.captionBaseOffsetSec = Number(pb.offsetSec || 0);
+        const burnInSub = burnInSubs ? prefSub : null;
 
         if (useDirectPlay) {
             video.src = `${base}/Videos/${pb.itemId}/stream?static=true&ApiKey=${encodeURIComponent(token)}`;
@@ -1901,143 +1955,49 @@
             // For 'hev1' HEVC MP4s, 10-bit H.264, DV Profile 7, or post-break resumes, force clean VAAPI H.264
             // transcode so Apple AVPlayer never silently stalls on missing hvcC global headers!
             const forceH264 = !!(pb.iosNeedsTranscode || pb._iosForceH264);
-            const psid = `nftv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-            sat.activePlaySessionId = psid;
-            sat.activeDeviceId = 'nf_sat_ios';
-            const params = new URLSearchParams({
-                DeviceId: 'nf_sat_ios',
-                VideoCodec: forceH264 ? 'h264' : 'hevc,h264',
-                AudioCodec: 'aac',
-                AudioBitrate: '192000',
-                VideoBitrate: targetBitrate,
-                MaxWidth: '1920',
-                TranscodingMaxAudioChannels: '2',
-                SegmentContainer: 'mp4',
-                SegmentLength: '1',
-                MinSegments: '1',
-                EnableAutoStreamCopy: 'true',
-                AllowVideoStreamCopy: (cur.isResumeAfterBreak || burnInSubs || forceH264) ? 'false' : 'true',
-                AllowAudioStreamCopy: 'true',
-                BreakOnNonKeyFrames: 'true',
-                StartTimeTicks: String(pb.offsetTicks || 0),
-                PlaySessionId: psid,
-                ApiKey: token
+            video.src = buildTranscodeUrl(base, 'live.m3u8', pb, {
+                deviceId: 'nf_sat_ios',
+                videoCodec: forceH264 ? 'h264' : 'hevc,h264',
+                hls: true,
+                allowVideoCopy: !(cur.isResumeAfterBreak || burnInSubs || forceH264),
+                burnInSub,
+                token
             });
-            if (pb.mediaSourceId) params.set('MediaSourceId', pb.mediaSourceId);
-            if (typeof pb.audioStreamIndex === 'number') {
-                params.set('AudioStreamIndex', String(pb.audioStreamIndex));
-            }
-            if (burnInSubs) {
-                params.set('SubtitleStreamIndex', String(prefSub.index));
-                params.set('SubtitleMethod', 'Encode');
-            }
-            video.src = `${base}/Videos/${pb.itemId}/live.m3u8?${params.toString()}`;
             attachSeekAndPlay(video, 0, false, { iosHlsRemux: !forceH264 });
         } else if (window.Hls && window.Hls.isSupported() && !pb._forceMp4) {
             // Laptop / Desktop / Android: 1-second live.m3u8 via self-hosted hls.js (starts in ~1s instead of waiting on 5s MP4 fragments,
             // uses hardware HEVC stream-copy when browser supports 10-bit HEVC MSE, and cushions 18s for smooth playback states away!).
-            const psid = `nftv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-            sat.activePlaySessionId = psid;
-            sat.activeDeviceId = 'nf_sat_web';
             const useHevc = supportsHevc10Mse() && !pb._forceH264;
-            const params = new URLSearchParams({
-                DeviceId: 'nf_sat_web',
-                VideoCodec: useHevc ? 'hevc,h264' : 'h264',
-                AudioCodec: 'aac',
-                AudioBitrate: '192000',
-                VideoBitrate: targetBitrate,
-                MaxWidth: '1920',
-                TranscodingMaxAudioChannels: '2',
-                SegmentContainer: 'mp4',
-                SegmentLength: '1',
-                MinSegments: '1',
-                EnableAutoStreamCopy: 'true',
-                AllowVideoStreamCopy: (cur.isResumeAfterBreak || burnInSubs) ? 'false' : 'true',
-                AllowAudioStreamCopy: 'true',
-                BreakOnNonKeyFrames: 'true',
-                StartTimeTicks: String(pb.offsetTicks || 0),
-                PlaySessionId: psid,
-                ApiKey: token
+            const hlsUrl = buildTranscodeUrl(base, 'live.m3u8', pb, {
+                deviceId: 'nf_sat_web',
+                videoCodec: useHevc ? 'hevc,h264' : 'h264',
+                hls: true,
+                allowVideoCopy: !(cur.isResumeAfterBreak || burnInSubs),
+                burnInSub,
+                token
             });
-            if (pb.mediaSourceId) params.set('MediaSourceId', pb.mediaSourceId);
-            if (typeof pb.audioStreamIndex === 'number') {
-                params.set('AudioStreamIndex', String(pb.audioStreamIndex));
-            }
-            if (burnInSubs) {
-                params.set('SubtitleStreamIndex', String(prefSub.index));
-                params.set('SubtitleMethod', 'Encode');
-            }
-            const hlsUrl = `${base}/Videos/${pb.itemId}/live.m3u8?${params.toString()}`;
             attachSeekAndPlay(video, 0, false, { skipLoad: true });
-            const hls = new window.Hls({
-                enableWorker: true,
-                lowLatencyMode: false,
-                startPosition: 0,
-                maxBufferLength: 18,
-                maxMaxBufferLength: 30,
-                backBufferLength: 8,
-                manifestLoadingTimeOut: 12000,
-                fragLoadingTimeOut: 15000,
-                startFragPrefetch: true
-            });
-            sat.hlsInstance = hls;
-            let mediaRecovered = false;
-            hls.on(window.Hls.Events.MEDIA_ATTACHED, () => {
-                if (sat.open && sat.hlsInstance === hls) {
-                    hls.loadSource(hlsUrl);
-                }
-            });
-            hls.on(window.Hls.Events.ERROR, (_evt, errData) => {
-                if (!errData || !errData.fatal || !sat.open || sat.hlsInstance !== hls) return;
-                if (errData.type === window.Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
-                    mediaRecovered = true;
-                    try { hls.recoverMediaError(); return; } catch { /* fall through */ }
-                }
+            startHls(video, hlsUrl, { startPosition: 0 }, () => {
                 if (useHevc && !pb._forceH264) {
                     pb._forceH264 = true;
-                    applyTunedBroadcast(sat.tuneData);
                 } else {
                     pb._forceMp4 = true;
-                    applyTunedBroadcast(sat.tuneData);
                 }
+                applyTunedBroadcast(sat.tuneData);
             });
-            hls.attachMedia(video);
         } else {
             // Fallback: stream.mp4 at exact StartTimeTicks (used only if hls.js is unavailable or hits a fatal error)
-            const psid = `nftv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-            sat.activePlaySessionId = psid;
-            sat.activeDeviceId = 'nf_sat_web';
-            const params = new URLSearchParams({
-                DeviceId: 'nf_sat_web',
-                VideoCodec: 'h264',
-                AudioCodec: 'aac',
-                AudioBitrate: '192000',
-                VideoBitrate: targetBitrate,
-                MaxWidth: '1920',
-                TranscodingMaxAudioChannels: '2',
-                EnableAutoStreamCopy: 'true',
-                AllowVideoStreamCopy: (cur.isResumeAfterBreak || burnInSubs) ? 'false' : 'true',
-                AllowAudioStreamCopy: 'true',
-                StartTimeTicks: String(pb.offsetTicks || 0),
-                PlaySessionId: psid,
-                ApiKey: token
+            video.src = buildTranscodeUrl(base, 'stream.mp4', pb, {
+                deviceId: 'nf_sat_web',
+                videoCodec: 'h264',
+                hls: false,
+                allowVideoCopy: !(cur.isResumeAfterBreak || burnInSubs),
+                burnInSub,
+                token
             });
-            if (pb.mediaSourceId) params.set('MediaSourceId', pb.mediaSourceId);
-            if (typeof pb.audioStreamIndex === 'number') {
-                params.set('AudioStreamIndex', String(pb.audioStreamIndex));
-            }
-            if (burnInSubs) {
-                params.set('SubtitleStreamIndex', String(prefSub.index));
-                params.set('SubtitleMethod', 'Encode');
-            }
-            video.src = `${base}/Videos/${pb.itemId}/stream.mp4?${params.toString()}`;
             attachSeekAndPlay(video, 0, false);
         }
-        setTimeout(() => {
-            if (sat.open && sat.tuneData === data) {
-                loadCaptionsForCurrentTune(data, usesAbsoluteTimeline);
-            }
-        }, 120);
+        scheduleCaptionLoad(data, usesAbsoluteTimeline);
     }
 
     function attachSeekAndPlay(video, offsetSec, shouldSeek, opts = {}) {
@@ -2079,9 +2039,7 @@
         const attemptPlay = () => {
             if (!isCurrent()) return;
             video.muted = sat.muted;
-            if (!sat.muted && sat.audioGraph && sat.audioGraph.ctx.state === 'suspended') {
-                sat.audioGraph.ctx.resume().catch(() => {});
-            }
+            if (!sat.muted) resumeIfSuspended(sat.audioGraph && sat.audioGraph.ctx);
             video.play().then(() => {
                 if (!isCurrent()) return;
                 const pill = document.getElementById('nf-sat-unmute-pill');
@@ -2097,22 +2055,15 @@
                         sat.autoMutedByBrowser = true;
                         video.muted = true;
                         syncMuteButtons();
-                        if (pill) {
-                            pill.innerHTML = '&#128263; Tap for Sound';
-                            pill.style.display = 'inline-flex';
-                        }
+                        if (pill) showUnmutePill(pill, PILL_TAP_FOR_SOUND);
                         video.play().then(() => {
                             if (isCurrent() && video.readyState >= 2) finishSwitch();
                         }).catch(() => {
                             // Even muted autoplay blocked (e.g. iOS Low Power Mode): show tap-to-play pill cleanly
-                            if (isCurrent() && pill) {
-                                pill.innerHTML = '&#9654; Tap to Play';
-                                pill.style.display = 'inline-flex';
-                            }
+                            if (isCurrent() && pill) showUnmutePill(pill, PILL_TAP_TO_PLAY);
                         });
                     } else if (pill) {
-                        pill.innerHTML = '&#9654; Tap to Play';
-                        pill.style.display = 'inline-flex';
+                        showUnmutePill(pill, PILL_TAP_TO_PLAY);
                     }
                 }
             });
@@ -2150,9 +2101,7 @@
             if (!isCurrent()) return;
             applyTargetSeek();
             renderCaptionCueForTime();
-            if (sat.audioGraph && sat.audioGraph.ctx.state === 'suspended') {
-                sat.audioGraph.ctx.resume().catch(() => {});
-            }
+            resumeIfSuspended(sat.audioGraph && sat.audioGraph.ctx);
             finishSwitch();
         };
         // Seamless auto-advance when a commercial or act finishes — wait past exact endUtc so we never re-tune the finishing clip!
@@ -2171,8 +2120,7 @@
         };
         video.onerror = () => {
             if (!isCurrent()) return;
-            const cur = sat.tuneData && sat.tuneData.current;
-            const pb = cur && cur.playback;
+            const { cur, pb } = currentSegment();
             if (!cur || !pb) return;
             if (isSharedStream && !cur._disableSharedStream) {
                 cur._disableSharedStream = true;
@@ -2207,8 +2155,7 @@
             sat.iosStallTimer = setTimeout(() => {
                 if (!isCurrent() || switched) return;
                 if (video.readyState < 2 || (video.currentTime === 0 && video.paused)) {
-                    const cur = sat.tuneData && sat.tuneData.current;
-                    const pb = cur && cur.playback;
+                    const { cur, pb } = currentSegment();
                     if (isSharedStream && cur && !cur._disableSharedStream) {
                         cur._disableSharedStream = true;
                         applyTunedBroadcast(sat.tuneData);
