@@ -583,10 +583,17 @@ public class StreamUiController : ControllerBase
             seriesId = series.Id.ToString("N"),
             seriesName = series.Name,
             seasonNumber = next.ParentIndexNumber ?? 1,
-            episodeNumber = next.IndexNumber ?? (nextIdx + 1),
+            episodeNumber = next.IndexNumber ?? PositionInSeason(allEpisodes, nextIdx),
             overview = next.Overview ?? string.Empty,
             hasPrimaryImage = next.HasImage(ImageType.Primary)
         });
+    }
+
+    // Stands in for a missing episode number: 1 for the first episode of its season in the sorted list, and so on.
+    private static int PositionInSeason(List<Episode> sortedEpisodes, int index)
+    {
+        var season = sortedEpisodes[index].ParentIndexNumber ?? 1;
+        return sortedEpisodes.Take(index + 1).Count(e => (e.ParentIndexNumber ?? 1) == season);
     }
 
     /// <summary>

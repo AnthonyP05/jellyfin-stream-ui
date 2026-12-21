@@ -144,6 +144,20 @@ public class ApiAccessTests
         Assert.False(next.GetProperty("hasNext").GetBoolean());
     }
 
+    [Fact]
+    public async Task MissingEpisodeNumberFallsBackToThePositionInItsSeason()
+    {
+        var series = Add(new Series { Name = "A Show" });
+        AddEpisode(series, 1, 1);
+        var finale = AddEpisode(series, 1, 2);
+        AddEpisode(series, 2, null);
+
+        var next = await NextEpisode(SignedInAs(Viewer), finale.Id);
+
+        Assert.Equal(2, next.GetProperty("seasonNumber").GetInt32());
+        Assert.Equal(1, next.GetProperty("episodeNumber").GetInt32());
+    }
+
     private static User NewUser(string name, bool isAdmin = false)
     {
         var user = new User(name, "auth", "reset");
