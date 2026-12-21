@@ -503,8 +503,16 @@
         return `url('${esc(safe)}')`;
     }
 
+    // Every card carries one, so the few different ones are built once
+    const brandRibbons = new Map();
     function brandRibbonSvg(size) {
         const letter = ((state.config.brandName || 'S').trim()[0] || 'S').toUpperCase();
+        const key = `${size}${letter}`;
+        if (!brandRibbons.has(key)) brandRibbons.set(key, buildBrandRibbonSvg(size, letter));
+        return brandRibbons.get(key);
+    }
+
+    function buildBrandRibbonSvg(size, letter) {
         return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="20" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-weight="900" font-size="22" fill="var(--sui-accent)">${esc(letter)}</text></svg>`;
     }
 
