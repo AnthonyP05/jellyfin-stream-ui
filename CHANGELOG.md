@@ -1,0 +1,39 @@
+# Changelog
+
+## 2.1.0.0
+
+Requires Jellyfin 12.4. Your settings are kept.
+
+### Changed
+
+- **Ad breaks** in Live TV have three modes: only when you have ad clips or local trailer files (default), always, or off. You can set
+  the longest allowed break, and choose whether viewers may turn ads off for themselves.
+- **Live TV time zone** is a setting. Set it if programs run at the wrong time of day, which is common in Docker.
+- **Default streaming quality** is a setting. It was a fixed 3 Mbps before, and that is still the default.
+- **Turning Live TV off** now also stops running channels and closes the Live TV part of the server.
+- **Top 10 rows** only appear when there is a real chart. The server fetches the charts in the background, and makes no requests for them
+  while the rows are off.
+- **Featured trailers** play to the end, up to 60 seconds, before the next title is shown.
+- **Live TV line-ups** differ from version 2.0 after the update.
+- A user's catalog can only be read by that user, administrators and API keys.
+
+### Fixed
+
+- Signing out or switching users or servers clears everything the previous user had on screen.
+- Live TV programs no longer overlap when the broadcast day changes at 6 AM, and long programs play through to the end.
+- Live TV reconnects by itself after a short interruption, and says so when a channel or the guide can't be loaded.
+- Watching many channels at once no longer stops a channel somebody is watching.
+- Captions in Live TV match the picture for viewers who join a running channel.
+- Browser shortcuts such as Ctrl+R work in Live TV, and buttons can be used with the keyboard.
+- A library that is empty or can't be loaded shows a message and a "Try again" button instead of loading forever.
+- Search, details and episode lists no longer show results of an earlier request.
+- The "next episode" card follows what is really playing.
+- Jellyfin's own pages for music, books, home videos, playlists, lyrics, the play queue and metadata are no longer covered.
+- Long genre, My List and search pages open faster.
+- Audio and subtitle choices are remembered per user.
+
+## 2.0.0.0
+
+- Renamed to Stream UI.
+- Live TV with an original channel line-up, channel overrides in the dashboard, shared streams and volume leveling.
+- Smoother hover previews and scrolling.
