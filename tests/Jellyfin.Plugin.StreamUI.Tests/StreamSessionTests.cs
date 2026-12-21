@@ -3,7 +3,8 @@ using static Jellyfin.Plugin.StreamUI.Services.LiveChannelStreamService;
 
 namespace Jellyfin.Plugin.StreamUI.Tests;
 
-public class StreamSessionTests(FakeEncoder encoder) : IClassFixture<FakeEncoder>
+[Collection(StreamTestCollection.Name)]
+public class StreamSessionTests(FakeEncoder encoder)
 {
     [UnixFact]
     public async Task ViewersOfOneChannelShareASession()

@@ -15,6 +15,16 @@ public sealed class UnixFactAttribute : FactAttribute
     }
 }
 
+/// <summary>
+/// Classes that start encoder scripts share one <see cref="FakeEncoder"/> and run one after the other: Linux refuses
+/// to start a script while another test is still writing one.
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class StreamTestCollection : ICollectionFixture<FakeEncoder>
+{
+    public const string Name = "Live TV streams";
+}
+
 /// <summary>A clock that only moves when a test says so.</summary>
 internal sealed class ManualTime : TimeProvider
 {
@@ -105,6 +115,7 @@ internal sealed class StreamHarness : IDisposable
                 Interlocked.Increment(ref _resolved);
                 return Schedule(channelId);
             },
+            () => LiveTvEnabled,
             () => script,
             "aac",
             vaapi,
@@ -114,6 +125,8 @@ internal sealed class StreamHarness : IDisposable
     }
 
     public ManualTime Time { get; } = new();
+
+    public bool LiveTvEnabled { get; set; } = true;
 
     public string TempRoot { get; }
 

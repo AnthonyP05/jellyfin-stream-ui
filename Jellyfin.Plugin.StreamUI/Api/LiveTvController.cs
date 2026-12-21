@@ -5,6 +5,8 @@ using Jellyfin.Plugin.StreamUI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Jellyfin.Plugin.StreamUI.Api;
 
@@ -12,9 +14,11 @@ namespace Jellyfin.Plugin.StreamUI.Api;
 /// The Live TV part of the Stream UI API under /StreamUI/tv: the guide, tuning, the shared HLS channel streams
 /// and the commercial clips. Stream and clip URLs need no Jellyfin login because video elements and hls.js
 /// cannot send one; instead they carry an HMAC signature issued by the authenticated tune route.
+/// While Live TV is turned off in the settings, every route here answers 404.
 /// </summary>
 [ApiController]
 [Route("StreamUI")]
+[RequireLiveTv]
 public class LiveTvController : ControllerBase
 {
     // Per-process HMAC key for the signed stream and commercial URLs.
@@ -200,4 +204,23 @@ public class LiveTvController : ControllerBase
     // HMAC-SHA256 of "{payload}:{exp}" with the per-process key, as lowercase hex.
     private static string ComputeSignature(string payload, long exp) =>
         Convert.ToHexStringLower(HMACSHA256.HashData(SigningKey, Encoding.UTF8.GetBytes($"{payload}:{exp}")));
+}
+
+/// <summary>Answers 404 for every action of the controller while Live TV is turned off in the settings.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+internal sealed class RequireLiveTvAttribute : Attribute, IResourceFilter
+{
+    /// <inheritdoc />
+    public void OnResourceExecuting(ResourceExecutingContext context)
+    {
+        if (!context.HttpContext.RequestServices.GetRequiredService<LiveChannelStreamService>().IsEnabled)
+        {
+            context.Result = new NotFoundResult();
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnResourceExecuted(ResourceExecutedContext context)
+    {
+    }
 }

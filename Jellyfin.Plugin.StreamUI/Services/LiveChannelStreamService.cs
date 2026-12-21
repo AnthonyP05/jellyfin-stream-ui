@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.MediaEncoding;
+using MediaBrowser.Model.Plugins;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.StreamUI.Services;
@@ -35,6 +36,7 @@ public sealed class LiveChannelStreamService : IDisposable
     private readonly Dictionary<string, ChannelSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Func<string, DateTime, bool, BroadcastScheduleService.SharedStreamTarget?> _resolveTarget;
+    private readonly Func<bool> _isEnabled;
     private readonly Func<string> _ffmpegPath;
     private readonly TimeProvider _time;
     private readonly ILogger<LiveChannelStreamService> _logger;
@@ -42,6 +44,7 @@ public sealed class LiveChannelStreamService : IDisposable
     private readonly bool _vaapiDevicePresent;
     private readonly string _aacEncoder;
     private readonly Timer _cleanupTimer;
+    private readonly Plugin? _plugin;
     private int _cleanupTickCount;
     private int _cleanupRunning;
     private volatile bool _disposed;
@@ -53,6 +56,7 @@ public sealed class LiveChannelStreamService : IDisposable
         ILogger<LiveChannelStreamService> logger)
         : this(
             (channelId, utcNow, commercialsEnabled) => schedule.ResolveSharedStreamTarget(channelId, utcNow, commercialsEnabled),
+            () => Plugin.Config.EnableLiveTvMode,
             () => ResolveFfmpegPath(mediaEncoder),
             DetectAacEncoder(mediaEncoder),
             OperatingSystem.IsLinux() && File.Exists("/dev/dri/renderD128"),
@@ -62,11 +66,18 @@ public sealed class LiveChannelStreamService : IDisposable
     {
         // Stream UI 2.0.0.0 and earlier kept live segments in "nf-live-channels"
         TryDeleteDirectory(Path.Combine(applicationPaths.TempDirectory, "nf-live-channels"));
+
+        _plugin = Plugin.Instance;
+        if (_plugin is not null)
+        {
+            _plugin.ConfigurationChanged += OnConfigurationChanged;
+        }
     }
 
     // Everything the service needs from Jellyfin, replaceable in tests
     internal LiveChannelStreamService(
         Func<string, DateTime, bool, BroadcastScheduleService.SharedStreamTarget?> resolveTarget,
+        Func<bool> isEnabled,
         Func<string> ffmpegPath,
         string aacEncoder,
         bool vaapiDevicePresent,
@@ -75,6 +86,7 @@ public sealed class LiveChannelStreamService : IDisposable
         ILogger<LiveChannelStreamService> logger)
     {
         _resolveTarget = resolveTarget;
+        _isEnabled = isEnabled;
         _ffmpegPath = ffmpegPath;
         _aacEncoder = aacEncoder;
         _vaapiDevicePresent = vaapiDevicePresent;
@@ -99,6 +111,9 @@ public sealed class LiveChannelStreamService : IDisposable
     }
 
     internal readonly record struct LivePlaylist(PlaylistStatus Status, string? Content = null);
+
+    /// <summary>Gets a value indicating whether Live TV is turned on in the plugin settings.</summary>
+    internal bool IsEnabled => _isEnabled();
 
     /// <summary>Gets the number of registered sessions, including replaced ones that still have viewers.</summary>
     internal int SessionCount
@@ -173,6 +188,11 @@ public sealed class LiveChannelStreamService : IDisposable
         var allowVaapi = true;
         while (true)
         {
+            if (!IsEnabled)
+            {
+                return new LivePlaylist(PlaylistStatus.NotAvailable);
+            }
+
             // Prefer the session of the segment the viewer was tuned to: a viewer polling the tail end of a segment that
             // just crossed into a break gets its finishing playlist (with #EXT-X-ENDLIST) instead of a player instance
             // whose MEDIA-SEQUENCE is reset mid-stream.
@@ -315,7 +335,8 @@ public sealed class LiveChannelStreamService : IDisposable
         ChannelSession session;
         lock (_sync)
         {
-            if (_disposed)
+            // Checked under the lock: once StopAllSessions() has run for a switched-off Live TV, nothing starts any more
+            if (_disposed || !IsEnabled)
             {
                 return null;
             }
@@ -858,6 +879,25 @@ public sealed class LiveChannelStreamService : IDisposable
         _ = Task.Run(() => TearDownAsync(session));
     }
 
+    private void OnConfigurationChanged(object? sender, BasePluginConfiguration configuration)
+    {
+        if (!IsEnabled)
+        {
+            StopAllSessions();
+        }
+    }
+
+    internal void StopAllSessions()
+    {
+        lock (_sync)
+        {
+            foreach (var session in _sessions.Values.ToList())
+            {
+                StopSession(session);
+            }
+        }
+    }
+
     private static async Task TearDownAsync(ChannelSession session)
     {
         await session.EndProcessAsync().ConfigureAwait(false);
@@ -893,6 +933,13 @@ public sealed class LiveChannelStreamService : IDisposable
     /// <summary>Stops the sessions nobody uses any more and deletes segments that viewers have moved past.</summary>
     internal void RunCleanup()
     {
+        if (!IsEnabled)
+        {
+            // Normally done by OnConfigurationChanged already
+            StopAllSessions();
+            return;
+        }
+
         List<ChannelSession> remaining;
         lock (_sync)
         {
@@ -987,6 +1034,10 @@ public sealed class LiveChannelStreamService : IDisposable
         }
 
         _cleanupTimer.Dispose();
+        if (_plugin is not null)
+        {
+            _plugin.ConfigurationChanged -= OnConfigurationChanged;
+        }
 
         // The server is shutting down: end all processes at the same time, but don't leave before they are gone
         Task.Run(() => Task.WhenAll(sessions.Select(TearDownAsync))).Wait(TimeSpan.FromSeconds(5));
