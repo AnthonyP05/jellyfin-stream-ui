@@ -238,7 +238,6 @@
             brandName: 'STREAMUI',
             logoUrl: '',
             accentColor: '#E50914',
-            trailerSourceMode: 'Auto',
             enableHeroTrailers: true,
             enableHoverTrailers: true,
             heroTrailerDelayMs: 2200,
@@ -247,8 +246,7 @@
             showMatchScore: true,
             showRatings: true,
             allowClassicToggle: true,
-            enableLiveTvMode: true,
-            enableCommercialBreaks: true
+            enableLiveTvMode: true
         },
         user: null,
         active: false,
@@ -1761,7 +1759,8 @@
             const s = (x.BackdropImageTags && x.BackdropImageTags.length ? 22 : 0)
                 + (x.ImageTags && x.ImageTags.Logo ? 10 : 0)
                 + ((x.LocalTrailerCount || 0) > 0 ? 8 : 0)
-                + ((x.RemoteTrailers && x.RemoteTrailers.length) ? 6 : 0)
+                // RemoteTrailerCount comes from the trimmed /StreamUI/catalog response; native item DTOs carry RemoteTrailers
+                + ((x.RemoteTrailerCount || (x.RemoteTrailers && x.RemoteTrailers.length)) ? 6 : 0)
                 + (rating * 1.4)
                 + (isPlayed ? -3.0 : 3.5)
                 + (jitter * 14.0);
@@ -2916,7 +2915,6 @@
                 if (it) {
                     resolved.push(Object.assign({}, it, {
                         _usChartRank: entry.usChartRank,
-                        _usChartSource: entry.source,
                         _isTop10Fallback: !!entry.isFallback
                     }));
                 }
