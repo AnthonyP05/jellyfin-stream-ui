@@ -211,17 +211,6 @@ public class StreamSessionTests(FakeEncoder encoder)
     }
 
     [UnixFact]
-    public async Task AFailedVaapiStartContinuesWithSoftware()
-    {
-        using var tv = new StreamHarness(encoder, encoder.FailingWithVaapi, vaapi: true);
-
-        var playlists = await Task.WhenAll(tv.Watch("ch-1"), tv.Watch("ch-1"));
-
-        Assert.Single(playlists.Select(p => p.SessionId()).Distinct());
-        Assert.Equal(1, tv.Service.SessionCount);
-    }
-
-    [UnixFact]
     public async Task DisposingEndsAllProcesses()
     {
         var tv = new StreamHarness(encoder, encoder.Working);

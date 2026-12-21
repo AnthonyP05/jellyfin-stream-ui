@@ -56,21 +56,17 @@ public sealed class FakeEncoder : IDisposable
         Root = Directory.CreateTempSubdirectory("sui-stream-tests").FullName;
         MediaFile = Path.Combine(Root, "programme.mkv");
         File.WriteAllText(MediaFile, "not a real video");
-        OtherMediaFile = Path.Combine(Root, "other.mkv");
-        File.WriteAllText(OtherMediaFile, "not a real video");
 
         Working = WriteScript("working", $"{WriteStream}\nread line\n");
         Slow = WriteScript("slow", $"sleep 0.6\n{WriteStream}\nread line\n");
         Failing = WriteScript("failing", "echo broken >&2\nexit 1\n");
         FailingWithVaapi = WriteScript("failing-vaapi", $"case \"$*\" in *h264_vaapi*) exit 1;; esac\n{WriteStream}\nread line\n");
-        Silent = WriteScript("silent", "echo $$ > pid\nread line\n");
+        StuckWithVaapi = WriteScript("stuck-vaapi", $"case \"$*\" in *h264_vaapi*) read line; exit 0;; esac\n{WriteStream}\nread line\n");
     }
 
     public string Root { get; }
 
     public string MediaFile { get; }
-
-    public string OtherMediaFile { get; }
 
     public string Working { get; }
 
@@ -80,8 +76,8 @@ public sealed class FakeEncoder : IDisposable
 
     public string FailingWithVaapi { get; }
 
-    /// <summary>Gets a script that keeps running without ever writing a segment.</summary>
-    public string Silent { get; }
+    /// <summary>Gets a script that keeps running with VAAPI without ever writing a segment.</summary>
+    public string StuckWithVaapi { get; }
 
     public void Dispose() => Directory.Delete(Root, recursive: true);
 
@@ -141,12 +137,11 @@ internal sealed class StreamHarness : IDisposable
         string channelId,
         string segmentKey = "segment-1",
         double offsetSec = 0,
-        double remainingSec = 1800,
-        string? file = null)
+        double remainingSec = 1800)
         => new(
             channelId,
             segmentKey,
-            file ?? _encoder.MediaFile,
+            _encoder.MediaFile,
             offsetSec,
             remainingSec,
             VideoStreamIndex: 0,

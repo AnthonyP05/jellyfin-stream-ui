@@ -31,6 +31,9 @@ public sealed class LiveChannelStreamService : IDisposable
     // For sessions that a newer one replaced and for sessions that never played: nobody is likely to come back to them
     private static readonly TimeSpan ShortIdleTimeout = TimeSpan.FromSeconds(6);
 
+    // Viewers give up on a stream that hasn't started after about seven seconds
+    private static readonly TimeSpan SlowStartAfter = TimeSpan.FromSeconds(6);
+
     // Guards _sessions and the request/retired state of the sessions in it. Never held while a process starts or stops.
     private readonly object _sync = new();
     private readonly Dictionary<string, ChannelSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
@@ -42,6 +45,7 @@ public sealed class LiveChannelStreamService : IDisposable
     private readonly ILogger<LiveChannelStreamService> _logger;
     private readonly string _rootTempDir;
     private readonly bool _vaapiDevicePresent;
+    private readonly VaapiHealth _vaapiHealth = new();
     private readonly string _aacEncoder;
     private readonly Timer _cleanupTimer;
     private readonly Plugin? _plugin;
@@ -185,8 +189,9 @@ public sealed class LiveChannelStreamService : IDisposable
         CancellationToken cancellationToken)
     {
         var chKey = BuildChannelKey(channelId, commercialsEnabled);
-        var allowVaapi = true;
-        while (true)
+
+        // The second round is for a file VAAPI failed on (e.g. an unusual pixel format): libx264 gets it then
+        for (var round = 0; round < 2; round++)
         {
             if (!IsEnabled)
             {
@@ -209,7 +214,7 @@ public sealed class LiveChannelStreamService : IDisposable
                     return new LivePlaylist(PlaylistStatus.NotAvailable);
                 }
 
-                session = JoinOrStartSession(chKey, target, allowVaapi);
+                session = JoinOrStartSession(chKey, target);
                 if (session is null)
                 {
                     return new LivePlaylist(PlaylistStatus.TryAgain);
@@ -229,33 +234,47 @@ public sealed class LiveChannelStreamService : IDisposable
 
             if (ready is { } index)
             {
+                if (session.UsesVaapi)
+                {
+                    _vaapiHealth.ReportSuccess();
+                }
+
                 return new LivePlaylist(PlaylistStatus.Ready, BuildWallClockPlaylist(session, index, querySuffix, UtcNow));
+            }
+
+            // Slow once can be a sleeping disk; the second time the same file gets nowhere, VAAPI is taken to be stuck
+            if (session.UsesVaapi
+                && !session.HasFailed
+                && UtcNow - session.StartedUtc >= SlowStartAfter
+                && _vaapiHealth.IsSlowAgain(session.Target.FilePath, session.SessionId))
+            {
+                ReportVaapiFailure(session);
+                session.MarkFailed();
+            }
+
+            if (session.HasFailed)
+            {
+                StopSession(session);
             }
 
             if (cancellationToken.IsCancellationRequested)
             {
-                return new LivePlaylist(PlaylistStatus.NotAvailable);
+                break;
             }
 
-            if (!session.UsesVaapi || !allowVaapi)
+            if (!session.HasFailed)
             {
-                if (!session.HasFailed)
-                {
-                    return new LivePlaylist(PlaylistStatus.TryAgain);
-                }
-
-                StopSession(session);
-                return new LivePlaylist(PlaylistStatus.NotAvailable);
+                // The session keeps starting, and asking again finds it further along
+                return new LivePlaylist(PlaylistStatus.TryAgain);
             }
 
-            // VAAPI failed on this file (e.g., unusual pixel format/decoder); immediately retry with software libx264
-            _logger.LogWarning(
-                "Shared Live TV VAAPI stream failed for {Channel} ({File}); retrying with libx264.",
-                channelId,
-                Path.GetFileName(session.Target.FilePath));
-            allowVaapi = false;
-            StopSession(session);
+            if (!session.UsesVaapi)
+            {
+                break;
+            }
         }
+
+        return new LivePlaylist(PlaylistStatus.NotAvailable);
     }
 
     /// <summary>
@@ -348,10 +367,7 @@ public sealed class LiveChannelStreamService : IDisposable
 
     // Returns null when no slot is free. The new session is registered before its process starts, so concurrent
     // requests join it, the slot count stays right, and the orphan sweep knows its folder.
-    private ChannelSession? JoinOrStartSession(
-        string chKey,
-        BroadcastScheduleService.SharedStreamTarget target,
-        bool allowVaapi)
+    private ChannelSession? JoinOrStartSession(string chKey, BroadcastScheduleService.SharedStreamTarget target)
     {
         ChannelSession session;
         lock (_sync)
@@ -388,7 +404,7 @@ public sealed class LiveChannelStreamService : IDisposable
             }
 
             var sessionId = Guid.NewGuid().ToString("N")[..12];
-            var useVaapi = allowVaapi && _vaapiDevicePresent && !target.IsH264CopySafe;
+            var useVaapi = _vaapiDevicePresent && !target.IsH264CopySafe && _vaapiHealth.CanUse(target.FilePath, now);
             session = new ChannelSession(sessionId, chKey, target, Path.Combine(_rootTempDir, sessionId), useVaapi, now);
             session.Join(now);
             _sessions[sessionId] = session;
@@ -449,8 +465,7 @@ public sealed class LiveChannelStreamService : IDisposable
 
             await process.WaitForExitAsync().ConfigureAwait(false);
             var exitCode = process.ExitCode;
-            session.MarkExited(exitCode);
-            if (session.HasFailed)
+            if (exitCode != 0 && !session.IsStopped)
             {
                 _logger.LogWarning(
                     "Shared Live TV FFmpeg exited with code {Code} for {Channel} ({File}): {Tail}",
@@ -458,11 +473,28 @@ public sealed class LiveChannelStreamService : IDisposable
                     session.Target.ChannelId,
                     Path.GetFileName(session.Target.FilePath),
                     string.Join(" | ", lastLines));
+                if (session.UsesVaapi)
+                {
+                    // Before MarkExited(): a request that sees the failure retries at once and must not pick VAAPI again
+                    ReportVaapiFailure(session);
+                }
             }
+
+            session.MarkExited(exitCode);
         }
         catch
         {
             session.MarkExited(-1);
+        }
+    }
+
+    private void ReportVaapiFailure(ChannelSession session)
+    {
+        if (_vaapiHealth.ReportFailure(session.Target.FilePath, UtcNow))
+        {
+            _logger.LogWarning(
+                "VAAPI encoding failed for several files in a row; shared Live TV streams use libx264 for the next {Minutes} minutes.",
+                VaapiHealth.PauseLength.TotalMinutes);
         }
     }
 
