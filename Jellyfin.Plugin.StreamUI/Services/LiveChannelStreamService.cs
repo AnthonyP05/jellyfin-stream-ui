@@ -166,8 +166,8 @@ public sealed class LiveChannelStreamService : IDisposable
     }
 
     /// <summary>
-    /// Returns the media offset (in seconds) of an already-running shared session for this channel &amp; segment,
-    /// so joining viewers can sync closed captions accurately without starting FFmpeg prematurely.
+    /// Returns the media offset (in seconds) at which the running shared session for this channel &amp; segment started,
+    /// or null when there is none.
     /// </summary>
     public double? GetActiveSessionBaseOffset(string channelId, bool commercialsEnabled, string segmentKey)
     {
@@ -366,8 +366,9 @@ public sealed class LiveChannelStreamService : IDisposable
         }
     }
 
-    // `onAirUtc` is the time `target` was resolved for. Returns null when no slot is free. The new session is registered before its process starts, so concurrent
-    // requests join it, the slot count stays right, and the orphan sweep knows its folder.
+    // `onAirUtc` is the time `target` was resolved for. Returns null when no slot is free. The new session is registered
+    // before its process starts, so concurrent requests join it, the slot count stays right, and the orphan sweep knows
+    // its folder.
     private ChannelSession? JoinOrStartSession(string chKey, BroadcastScheduleService.SharedStreamTarget target, DateTime onAirUtc)
     {
         ChannelSession session;
