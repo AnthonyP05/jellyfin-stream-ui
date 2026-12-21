@@ -12,16 +12,18 @@ using MediaBrowser.Model.Entities;
 namespace Jellyfin.Plugin.StreamUI.Services;
 
 /// <summary>
-/// Retro 2012-2016 Satellite TV Broadcast Scheduler.
+/// Retro satellite TV broadcast scheduler.
 /// Features:
-/// - Full themed retro satellite lineup (Broadcast, Entertainment, Comedy, Sci-Fi, Crime &amp; Docs,
-///   Kids &amp; Cartoons with daytime-to-nighttime flips, Premium commercial-free cinema, Seasonal Ch 239, and 24/7 Shows)
+/// - Themed satellite lineup (Broadcast, Entertainment, Comedy, Sci-Fi, Crime &amp; Docs,
+///   Kids &amp; Cartoons with daytime-to-nighttime flips, Premium cinema without mid-movie breaks, Seasonal Ch 239, and 24/7 Shows)
 /// - Optional JSON channel overrides in Dashboard settings so admins can customize callsigns, names, and studio affinities
-/// - Authentic 6:00 AM local broadcast-day rollover (never cuts off prime-time shows at 00:00 UTC)
-/// - Evenly distributed mid-episode &amp; mid-movie commercial breaks aligned to :00/:30 clocks
-/// - Strict cross-channel deduplication: no two channels air the same movie or exact episode simultaneously
-/// - Targeted Kids vs General commercial pools + instant Ads ON/OFF support
-/// - Daily spontaneous randomization &amp; seasonal/holiday programming boosts.
+/// - Broadcast days run from 6:00 AM to 6:00 AM server-local time; each day starts at 6:00 AM even when the
+///   previous day's last program runs past it
+/// - Evenly distributed mid-episode &amp; mid-movie commercial breaks, with program slots ending on :00/:30
+/// - Cross-channel de-duplication within a broadcast day: channels avoid airing the same movie or episode at the
+///   same time (the last-resort pick tier allows it when every pool item is busy)
+/// - Kids vs General commercial pools; ads on and ads off are separate day plans with different line-ups
+/// - Daily seeded randomization &amp; seasonal/holiday programming boosts.
 /// </summary>
 public class BroadcastScheduleService
 {
@@ -257,7 +259,7 @@ public class BroadcastScheduleService
         var isResumeAfterBreak = current.MediaStartOffsetSec > 0.5;
         var streams = item.GetMediaStreams() ?? [];
         // External sidecar subtitles (.srt/.ass) shift Jellyfin's MediaStream.Index values ahead of
-        // the container's embedded FFmpeg stream indexes! Always compute 0-based type-relative ordinals
+        // the container's embedded FFmpeg stream indexes. Always compute 0-based type-relative ordinals
         // over internal streams only so FFmpeg maps 0:v:{n} and 0:a:{n}? accurately.
         var internalVideos = streams
             .Where(s => s.Type == MediaStreamType.Video && !s.IsExternal)
@@ -510,8 +512,8 @@ public class BroadcastScheduleService
     }
 
     /// <summary>
-    /// Authentic US broadcast day anchor: runs 6:00 AM local time -> next day 6:00 AM local time.
-    /// Prevents shows and movies from ever being chopped off at 00:00 UTC (7-8 PM prime time!).
+    /// Broadcast day anchor: a day runs from 6:00 AM to the next day's 6:00 AM in the server's local time zone,
+    /// so the day boundary falls in the early morning instead of at midnight.
     /// </summary>
     private static DateTime GetBroadcastDayLocalDate(DateTime utc)
     {
@@ -581,7 +583,7 @@ public class BroadcastScheduleService
             || ((item.Genres ?? []).Concat(parentSeries?.Genres ?? []).Any(g => g.Equals("Animation", StringComparison.OrdinalIgnoreCase))
                 && audioStreams.Any(IsJapaneseStream));
 
-        // Always prefer English main audio; for anime, cleanly fall back to Japanese before any other language!
+        // Prefer English main audio; for anime, prefer Japanese over any other non-English track.
         var preferredAudio = audioStreams
             .OrderByDescending(s =>
             {
@@ -706,8 +708,8 @@ public class BroadcastScheduleService
             .GetMediaSources(false)?.FirstOrDefault();
         var mediaSourceId = primaryMediaSource?.Id ?? item.Id.ToString("N");
         var effectiveBitrate = video?.BitRate ?? primaryMediaSource?.Bitrate ?? 0;
-        // WAN-friendly remux threshold: normal 1080p episodes <= 5 Mbps stream-copy at 0% GPU/CPU;
-        // heavier shows/movies > 5 Mbps (e.g. 4K 29.5 Mbps / Blu-ray REMUX) transcode down to a 2.5 Mbps WAN ceiling!
+        // WAN-friendly remux threshold: files at or below 5 Mbps can be stream-copied without transcoding;
+        // heavier files (e.g. 4K or Blu-ray remuxes) are transcoded down to a 2.5 Mbps ceiling.
         var withinRemuxCap = effectiveBitrate <= RemuxBitrateCap;
 
         var webSafeContainer = ext is ".mp4" or ".m4v" or ".mov" or ".webm";
@@ -722,14 +724,14 @@ public class BroadcastScheduleService
         // On iOS fMP4 HLS (live.m3u8), FFmpeg stream-copying 'hev1'-tagged MP4s with
         // '-tag:v:0 hvc1' writes 0-byte global headers (empty hvcC box), which Apple AVPlayer silently refuses to play.
         // 10-bit H.264 (Hi10P), Dolby Vision Profile 7, and non-H.264/HEVC codecs also fail hardware decode on iOS.
-        // Force clean VAAPI H.264 transcode for these so every channel loads reliably on iPhone/iPad!
+        // Force an H.264 transcode for these on iPhone/iPad.
         var iosNeedsTranscode = (isHevcVideo && vCodecTag == "hev1")
             || ((vCodec is "h264" or "avc") && is10BitVideo)
             || isUnsupportedDv
             || (!is8BitH264 && !isHevcVideo);
 
         // If browser direct-play would exceed our 5 Mbps WAN remux threshold or play a non-English track 0,
-        // route through Jellyfin live.m3u8 1s HLS (0-CPU remux for <= 5 Mbps, 2.5 Mbps VAAPI transcode for > 5 Mbps).
+        // route through Jellyfin live.m3u8 HLS instead (remux at or below 5 Mbps, 2.5 Mbps transcode above).
         var directPlay = webSafeContainer && webSafeVideo && webSafeAudio && !needsAudioSelect && withinRemuxCap;
         var iosDirectPlay = iosSafeContainer && iosSafeVideo && iosSafeAudio && !needsAudioSelect && withinRemuxCap;
         var needsBitrateCap = effectiveBitrate > RemuxBitrateCap;
@@ -1066,7 +1068,7 @@ public class BroadcastScheduleService
         all.AddRange(movies);
         all.AddRange(episodes);
 
-        // Pre-index series episodes & seasons ONCE for fast zero-allocation sequential season arcs
+        // Index each series' episodes and seasons once for the sequential season arcs
         var seriesEpisodes = episodes
             .GroupBy(e => e.SeriesId)
             .ToDictionary(
@@ -1368,7 +1370,8 @@ public class BroadcastScheduleService
             FilterGenres(all, "Music", "Comedy", "Biography", "Documentary"), minItems: 3);
 
         // =====================================================================
-        // Premium Cinema Channels (501 - 560, Commercial-Free Mid-Movie!)
+        // Movie Channels (501 - 560): 501 - 545 are premium (no mid-movie breaks);
+        // 555, 557 and 560 are regular channels with mid-roll breaks
         // =====================================================================
         var primePool = all.Where(x => (x.CommunityRating ?? 0) >= 7.6f).ToList();
         AddCh(501, "CINE", "Cinema Prime HD", "Premium", "#ffffff",
@@ -1663,9 +1666,9 @@ public class BroadcastScheduleService
     }
 
     /// <summary>
-    /// Builds all channels for a local 6:00 AM -> 6:00 AM broadcast day collaboratively so NO two channels
-    /// simultaneously air the same movie or exact episode, while preserving authentic 2012-2016 evenly-spaced
-    /// commercial timing, targeted kids commercials, and daily spontaneity.
+    /// Builds all channels for one local 6:00 AM -> 6:00 AM broadcast day together. Channels share the
+    /// occupancy maps, so each one avoids movies, episodes and series that channels scheduled before it
+    /// air at the same time (see the pick tiers in PickUniqueSpontaneousItem).
     /// </summary>
     private DayBroadcastPlan BuildCoordinatedDayPlan(DateTime localBroadcastDate, PluginConfiguration cfg, bool enableCommercials)
     {
@@ -1674,7 +1677,7 @@ public class BroadcastScheduleService
         var occupiedSeries = new Dictionary<Guid, List<(DateTime Start, DateTime End)>>();
 
         // Schedule channels with smallest/most specific pools first so niche & 24/7 channels get priority
-        // and larger channels naturally route around them for 100% unique simultaneous programming!
+        // and larger channels route around them.
         var orderedChannels = _cachedChannels
             .OrderBy(c => c.Pool.Count)
             .ThenBy(c => c.Number)
@@ -1715,9 +1718,9 @@ public class BroadcastScheduleService
     }
 
     /// <summary>
-    /// Computes authentic 2012-2016 US cable/satellite act count, evenly distributed mid-episode
-    /// commercial break durations, and post-program transition break so shows align cleanly to
-    /// :00 / :30 clock boundaries without ever dumping 10+ minutes of ads at the end of a show.
+    /// Computes the cable-style act count, evenly distributed mid-program break durations and the slot end
+    /// (:00 / :30, or a quarter hour on premium channels), so shows end on the clock without piling
+    /// 10+ minutes of ads at the end. The caller fills the post-program break up to the slot end.
     /// </summary>
     private static (int ActCount, int[] MidBreakSecs, DateTime SlotEnd) ComputeBroadcastTiming(
         ProgramItem item,
@@ -1759,7 +1762,7 @@ public class BroadcastScheduleService
             return (1, [], rawEnd.AddSeconds(post));
         }
 
-        // Authentic 2012-2016 basic cable act counts:
+        // Basic cable act counts:
         // - ~22m sitcom/cartoon -> 3 acts (2 mid-episode breaks + 1 post-show break)
         // - ~44m hour drama -> 4-5 acts (3-4 mid-episode breaks + 1 post-show break)
         // - ~90m+ movie -> 1 break every ~17 min (5-7 acts + 1 post-movie break)
@@ -1773,7 +1776,7 @@ public class BroadcastScheduleService
 
         var midCount = Math.Max(1, actCount - 1);
 
-        // Compute authentic cable ad headroom (~22%-28% for TV episodes, ~18%-24% for movies), then snap to :00/:30
+        // Compute cable ad headroom (~22%-28% for TV episodes, ~18%-24% for movies), then snap to :00/:30
         var minTotalAds = Math.Max(midCount * 60 + 45, (int)Math.Round(item.DurationSec * (item.IsEpisode ? 0.24 : 0.18)));
         var desiredEnd = cursorUtc.AddSeconds(item.DurationSec + minTotalAds);
         var slotEnd = CeilToHalfHour(desiredEnd);
@@ -1821,7 +1824,8 @@ public class BroadcastScheduleService
         // AddCh never emits a channel with an empty pool (minItems >= 1), so every draw below has items.
         var segments = new List<ScheduleSegment>();
 
-        // Deterministic daily seed per channel -> fresh lineup each day, 100% identical across server restarts & all users!
+        // Deterministic daily seed per channel: a new lineup each day, the same across server restarts and for all
+        // users as long as the library, settings and server time zone are unchanged.
         var seed = StableSeed(localBroadcastDate.Year, localBroadcastDate.DayOfYear, ch.Number, 20130928);
         var rng = new Random(seed);
 
@@ -1847,9 +1851,9 @@ public class BroadcastScheduleService
             var isKidsNow = ch.IsKidsChannelNow(localTime);
             var picked = PickUniqueSpontaneousItem(ch, activePool, cursor, localTime, season, seasonalEnabled, rng, recentKeys, occupiedItems, occupiedSeries);
 
-            // Authentic 2012-2016 Sequential Season Cycles + Pivots:
+            // Sequential season cycles and pivots:
             // Each show on a channel tracks its own in-order episode cursor across the day & week,
-            // playing a run of episodes from one season in order before pivoting to another season!
+            // playing a run of episodes from one season in order before pivoting to another season.
             var blockItems = new List<ProgramItem>();
             if (picked.IsEpisode && _seriesSeasonsMap.TryGetValue(picked.SeriesId, out var seasons))
             {
@@ -1882,13 +1886,14 @@ public class BroadcastScheduleService
             {
                 if (cursor >= dayEndUtc) break;
 
-                // Compute exact slot timing BEFORE collision check so stacked follow-ups never collide across channels!
+                // Slot timing comes BEFORE the collision check so follow-up episodes are checked against their
+                // full slot. Its RNG draws happen even when the item is then skipped; keep this order.
                 var (actCount, midBreaks, slotEnd) = ComputeBroadcastTiming(
                     item, cursor, ch, enableCommercials, targetBreakSec, rng);
 
                 if (blockIndex > 0 && IsOccupied(occupiedItems, item.Id, cursor, slotEnd))
                 {
-                    // Skip colliding follow-up episode in a double-run and let the loop pick a fresh unique show!
+                    // Skip a colliding follow-up episode in a double-run and let the loop pick a new show.
                     break;
                 }
                 blockIndex++;
@@ -1903,7 +1908,7 @@ public class BroadcastScheduleService
                 var programStart = cursor;
                 var programEnd = enableCommercials ? slotEnd : cursor.AddSeconds(item.DurationSec);
 
-                // Register occupation so no other channel airs this exact movie/episode concurrently!
+                // Register occupation so channels scheduled later avoid this movie/episode and series in this slot
                 MarkOccupied(occupiedItems, item.Id, programStart, programEnd);
                 if (item.SeriesId != Guid.Empty)
                 {
@@ -1933,13 +1938,14 @@ public class BroadcastScheduleService
                         EndUtc = actEnd,
                         ProgramStartUtc = programStart,
                         ProgramEndUtc = programEnd,
-                        // ~2.5s natural post-commercial recap overlap (with frame-accurate resume seek so it's never 10-15s!)
+                        // Acts after the first seek back 2.5 s for a short recap. mediaOffset is not shifted, so only the
+                        // first resume overlaps the previous act; later acts continue where the previous one stopped.
                         MediaStartOffsetSec = act == 0 ? 0.0 : Math.Max(0.0, mediaOffset - 2.5)
                     });
                     cursor = actEnd;
                     mediaOffset += actDur;
 
-                    // Evenly distributed mid-episode / mid-movie commercial break (whole ads only, never truncated!)
+                    // Evenly distributed mid-episode / mid-movie commercial break
                     if (act < midBreaks.Length && midBreaks[act] >= 10 && cursor < dayEndUtc)
                     {
                         cursor = AppendCommercialBreak(
@@ -1948,7 +1954,7 @@ public class BroadcastScheduleService
                     }
                 }
 
-                // Post-program commercial / promo break landing cleanly on the exact :00/:30 clock!
+                // Post-program commercial / promo break filling the slot up to programEnd
                 if (enableCommercials && cursor < programEnd && cursor < dayEndUtc)
                 {
                     var exactPostSec = (programEnd - cursor).TotalSeconds;
@@ -1976,7 +1982,7 @@ public class BroadcastScheduleService
         var sum = 0.0;
         for (var i = 0; i < actCount; i++)
         {
-            // Authentic TV pacing: slightly shorter cold-open act 1 on 3+ act episodes, organic ±10% variation
+            // TV pacing: shorter first act on 3+ act programs, random ±10% variation per act
             var baseW = (actCount >= 3 && i == 0) ? 0.78 : 1.0;
             weights[i] = baseW * (1.0 + (rng.NextDouble() * 0.2 - 0.1));
             sum += weights[i];
@@ -2011,8 +2017,8 @@ public class BroadcastScheduleService
 
         if (useCommercialFiles)
         {
-            // Whole-ad subset bin-packing: select full commercials whose exact durations sum as closely as possible
-            // to totalBreakSec without EVER cutting an ad off mid-commercial!
+            // Whole-ad subset bin-packing: select full commercials whose durations sum as closely as possible
+            // to totalBreakSec without cutting an ad off.
             var primaryDeck = (isKidsNow && _kidsCommercials.Count > 0) ? kidsDeck : generalDeck;
             var secondaryDeck = (isKidsNow && _kidsCommercials.Count > 0) ? generalDeck : kidsDeck;
             var packed = primaryDeck.DrawWholePack(totalBreakSec, rng);
@@ -2050,8 +2056,8 @@ public class BroadcastScheduleService
                 cursor = segEnd;
             }
 
-            // For mid-roll breaks, return cleanly right after the last WHOLE commercial finishes (never insert
-            // a jarring bumper or cut a commercial — any 1-6s difference rolls seamlessly into the post-show break!).
+            // For mid-roll breaks, return right after the last whole commercial (no bumper); the difference
+            // to the planned break length moves into the post-show break.
             if (isMidRoll && packed.Count > 0)
             {
                 return cursor;
@@ -2094,7 +2100,7 @@ public class BroadcastScheduleService
             }
         }
 
-        // For post-show breaks (or when no files matched), pad any remaining tail to exact :00/:30 with a network Station ID card
+        // For post-show breaks (or when no files matched), pad the remaining tail with a station bumper card
         if ((targetEnd - cursor).TotalSeconds > 0.25)
         {
             var promoPick = ch.Pool[rng.Next(ch.Pool.Count)];
@@ -2154,7 +2160,7 @@ public class BroadcastScheduleService
             var windowLen = Math.Min(_deck.Count, 40);
             if (windowLen == 0) return chosen;
 
-            // Classic 0/1 subset-sum DP over candidate window: maximizes packed whole-ad seconds <= cap!
+            // Classic 0/1 subset-sum DP over candidate window: maximizes packed whole-ad seconds <= cap
             var dpReach = new bool[cap + 1];
             var dpPrevSum = new int[cap + 1];
             var dpUsedIdx = new int[cap + 1];
@@ -2196,7 +2202,7 @@ public class BroadcastScheduleService
                 cur = dpPrevSum[cur];
             }
 
-            // Remove chosen clips from _deck (descending index order) so unchosen clips stay in rotation!
+            // Remove chosen clips from _deck (descending index order) so unchosen clips stay in rotation
             pickedIndices.Sort((a, b) => b.CompareTo(a));
             foreach (var idx in pickedIndices)
             {
@@ -2279,9 +2285,9 @@ public class BroadcastScheduleService
             var baseSeed = StableSeed(channelNumber, StableGuidHash(sample.SeriesId), 20140519);
             var initRng = new Random(baseSeed);
 
-            // Different channels sharing a show deterministically start on different seasons!
+            // Each channel sharing a show gets its own deterministic start season
             var startSeason = seasons.Count > 1 ? initRng.Next(seasons.Count) : 0;
-            // Advance smoothly across calendar days (~4 episodes/day) so tomorrow picks up in order!
+            // Advance across calendar days (4 episodes/day, 12 on 24/7 channels) so the next day continues in order
             var totalAdvances = daysSinceEpoch * (channelNumber >= SeriesChannelsFrom ? 12 : 4);
             var curSeason = startSeason;
             var curEp = 0;
@@ -2351,7 +2357,7 @@ public class BroadcastScheduleService
                     }
                     else
                     {
-                        // Pivot to a different season for episodic shows!
+                        // Pivot to a different season for episodic shows
                         var nextSeason = _pivotRng.Next(_seasons.Count);
                         if (nextSeason == _seasonIdx) nextSeason = (_seasonIdx + 1) % _seasons.Count;
                         _seasonIdx = nextSeason;
@@ -2378,7 +2384,7 @@ public class BroadcastScheduleService
         Dictionary<Guid, List<(DateTime Start, DateTime End)>> occupiedItems,
         Dictionary<Guid, List<(DateTime Start, DateTime End)>> occupiedSeries)
     {
-        // Fast deterministic sampling for massive 10,000+ episode pools so schedule generation stays <30ms
+        // Pools over 260 items are sampled with the channel RNG to bound the cost per pick
         var workingPool = pool;
         if (pool.Count > 260)
         {
@@ -2400,7 +2406,7 @@ public class BroadcastScheduleService
                 && (p.SeriesId == Guid.Empty || !IsOccupied(occupiedSeries, p.SeriesId, cursorUtc, estEnd));
         }).ToList();
 
-        // Tier 2: Allow same SeriesId (e.g. 24/7 channel + AMC) ONLY if completely different episode (ItemId not occupied!)
+        // Tier 2: Allow the same SeriesId (e.g. a 24/7 channel and a genre channel) only for a different episode (ItemId not occupied)
         if (candidates.Count == 0)
         {
             candidates = workingPool.Where(p =>
@@ -2430,7 +2436,7 @@ public class BroadcastScheduleService
                 w *= 12.0;
             }
 
-            // Seasonal / holiday programming boost (Ch 239 / Family Nights / Cozy Cinema + library-wide!)
+            // Seasonal / holiday programming boost (strongest on Ch 239 / Family Nights / Cozy Cinema, weaker elsewhere)
             if (seasonalEnabled && (item.SeasonFlags & season.Flag) != 0)
             {
                 var isHolidayPush = season.Flag is SeasonFlags.Holiday or SeasonFlags.Halloween;
@@ -2438,10 +2444,10 @@ public class BroadcastScheduleService
                 w *= isHolidayHome ? 14.0 : (isHolidayPush ? 6.5 : 2.8);
             }
 
-            // Authentic 2012-2016 daypart programming mood (probabilistic, never rigid!)
+            // Daypart programming mood (probabilistic weights, not a fixed grid)
             if (localHour is >= 6 and < 12)
             {
-                // Morning cartoons / sitcom reruns / lighter fare (extra Saturday morning cartoon energy!)
+                // Morning cartoons / sitcom reruns / lighter fare (boosted more on weekend mornings)
                 if (item.IsKidsFriendly || HasGenre(item, "Animation", "Comedy", "Family")) w *= isWeekend ? 3.0 : 2.2;
                 if (HasGenre(item, "Horror")) w *= 0.15;
                 if (!item.IsEpisode && ch.Category is "Entertainment" or "Comedy") w *= 0.45;
@@ -2454,7 +2460,7 @@ public class BroadcastScheduleService
             }
             else if (localHour is >= 19 and < 23)
             {
-                // Prime Time (7 PM - 11 PM): marquee dramas, blockbuster movies, high-rated shows!
+                // Prime Time (7 PM - 11 PM): marquee dramas, blockbuster movies, high-rated shows
                 if ((item.CommunityRating ?? 0) >= 7.6f) w *= 2.4;
                 if (!item.IsEpisode && ch.Category is "Entertainment" or "Movies" or "Premium") w *= 1.7;
             }
@@ -2518,7 +2524,7 @@ public class BroadcastScheduleService
                 if (end <= start) continue;
             }
 
-            // Never stretch a tiny leftover tail at windowStart by +30m (which shifts the actual airing show off the NOW line!):
+            // Never stretch a tiny leftover tail at windowStart by +30m (which shifts the actual airing show off the NOW line):
             // if a finishing show has < 90 seconds left at the left edge of the guide, drop the sliver so the next show aligns cleanly.
             if (start == windowStart && (end - start).TotalSeconds < 90 && i + 1 < raw.Count)
             {
