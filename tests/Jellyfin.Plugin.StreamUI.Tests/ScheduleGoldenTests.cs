@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using Jellyfin.Plugin.StreamUI.Configuration;
 using Jellyfin.Plugin.StreamUI.Services;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.StreamUI.Tests;
 
@@ -24,8 +25,9 @@ public class ScheduleGoldenTests
     {
         var service = new BroadcastScheduleService(
             ScheduleTestLibrary.CreateDefault().Manager,
+            NullLogger<BroadcastScheduleService>.Instance,
             // Seasonal programming off, because the seasonal channel follows the real date
-            () => new PluginConfiguration { EnableSeasonalProgramming = false });
+            () => new PluginConfiguration { EnableSeasonalProgramming = false, LiveTvTimeZone = "UTC" });
 
         var days = PinnedDays.ToDictionary(d => d, d => Describe(service, d.ChannelId, d.Commercials));
         var lineups = new[] { true, false }.ToDictionary(ads => ads, ads => string.Join(

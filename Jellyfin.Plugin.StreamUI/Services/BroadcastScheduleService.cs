@@ -3,11 +3,13 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.StreamUI.Configuration;
+using Jellyfin.Plugin.StreamUI.Services.Scheduling;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.StreamUI.Services;
 
@@ -17,7 +19,7 @@ namespace Jellyfin.Plugin.StreamUI.Services;
 /// - Themed satellite lineup (Broadcast, Entertainment, Comedy, Sci-Fi, Crime &amp; Docs,
 ///   Kids &amp; Cartoons with daytime-to-nighttime flips, Premium cinema without mid-movie breaks, Seasonal Ch 239, and 24/7 Shows)
 /// - Optional JSON channel overrides in Dashboard settings so admins can customize callsigns, names, and studio affinities
-/// - Broadcast days run from 6:00 AM to 6:00 AM server-local time; each day starts at 6:00 AM even when the
+/// - Broadcast days run from 6:00 AM to 6:00 AM in the Live TV time zone; each day starts at 6:00 AM even when the
 ///   previous day's last program runs past it
 /// - Evenly distributed mid-episode &amp; mid-movie commercial breaks, with program slots ending on :00/:30
 /// - Cross-channel de-duplication within a broadcast day: channels avoid airing the same movie or episode at the
@@ -72,7 +74,9 @@ public class BroadcastScheduleService
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly ILibraryManager _libraryManager;
+    private readonly ILogger<BroadcastScheduleService> _logger;
     private readonly Func<PluginConfiguration> _config;
+    private volatile ZoneClock? _zoneClock;
     private readonly object _cacheLock = new();
     private DateTime _catalogCachedAt = DateTime.MinValue;
     private List<VirtualChannel> _cachedChannels = [];
@@ -85,14 +89,16 @@ public class BroadcastScheduleService
     private string _cachedChannelOverrides = string.Empty;
     private readonly ConcurrentDictionary<string, Lazy<DayBroadcastPlan>> _dayPlanCache = new();
 
-    public BroadcastScheduleService(ILibraryManager libraryManager)
-        : this(libraryManager, () => Plugin.Config)
+    public BroadcastScheduleService(ILibraryManager libraryManager, ILogger<BroadcastScheduleService> logger)
+        : this(libraryManager, logger, () => Plugin.Config)
     {
     }
 
-    internal BroadcastScheduleService(ILibraryManager libraryManager, Func<PluginConfiguration> config)
+    internal BroadcastScheduleService(
+        ILibraryManager libraryManager, ILogger<BroadcastScheduleService> logger, Func<PluginConfiguration> config)
     {
         _libraryManager = libraryManager;
+        _logger = logger;
         _config = config;
     }
 
@@ -122,9 +128,10 @@ public class BroadcastScheduleService
         {
             channels = _cachedChannels;
         }
-        var windowStart = FloorToHalfHour(utcNow);
+        var clock = GetClock(cfg);
+        var windowStart = clock.Floor(utcNow, 30);
         var windowEnd = windowStart.AddHours(Math.Clamp(windowHours, 2, 8));
-        var localNow = ToLocalBroadcastTime(utcNow);
+        var localNow = clock.ToLocal(utcNow);
         var season = GetCurrentSeasonInfo(localNow);
 
         var guideChannels = new List<object>(channels.Count);
@@ -376,7 +383,7 @@ public class BroadcastScheduleService
             return null;
         }
 
-        var localNow = ToLocalBroadcastTime(utcNow);
+        var localNow = GetClock(cfg).ToLocal(utcNow);
         var (dynCall, dynName) = ResolveDynamicIdentity(ch, localNow);
 
         var currentIdx = segments.IndexOf(current);
@@ -469,42 +476,24 @@ public class BroadcastScheduleService
         };
     }
 
-    private static DateTime ToLocalBroadcastTime(DateTime utc)
+    // Resolving a zone id is slow enough to keep, and an unknown id should be logged once, not per request
+    private ScheduleClock GetClock(PluginConfiguration cfg)
     {
-        try
+        var zoneId = (cfg.LiveTvTimeZone ?? string.Empty).Trim();
+        var cached = _zoneClock;
+        if (cached?.ZoneId != zoneId)
         {
-            return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), TimeZoneInfo.Local);
+            _zoneClock = cached = new ZoneClock(zoneId, ScheduleClock.ForZone(zoneId, ex => _logger.LogWarning(
+                ex,
+                "Unknown Live TV time zone \"{ZoneId}\"; using the server's time zone {ServerZone} instead.",
+                zoneId,
+                TimeZoneInfo.Local.Id)));
         }
-        catch
-        {
-            return utc.AddHours(-5);
-        }
+
+        return cached.Clock;
     }
 
-    /// <summary>
-    /// Broadcast day anchor: a day runs from 6:00 AM to the next day's 6:00 AM in the server's local time zone,
-    /// so the day boundary falls in the early morning instead of at midnight.
-    /// </summary>
-    private static DateTime GetBroadcastDayLocalDate(DateTime utc)
-    {
-        var local = ToLocalBroadcastTime(utc);
-        return local.Hour < 6 ? local.Date.AddDays(-1) : local.Date;
-    }
-
-    private static DateTime BroadcastDayStartUtc(DateTime localBroadcastDate)
-    {
-        try
-        {
-            var local6Am = DateTime.SpecifyKind(localBroadcastDate.Date.AddHours(6), DateTimeKind.Unspecified);
-            var tz = TimeZoneInfo.Local;
-            if (tz.IsInvalidTime(local6Am)) local6Am = local6Am.AddHours(1);
-            return TimeZoneInfo.ConvertTimeToUtc(local6Am, tz);
-        }
-        catch
-        {
-            return DateTime.SpecifyKind(localBroadcastDate.Date.AddHours(11), DateTimeKind.Utc);
-        }
-    }
+    private sealed record ZoneClock(string ZoneId, ScheduleClock Clock);
 
     private static (string CallSign, string Name) ResolveDynamicIdentity(VirtualChannel ch, DateTime localNow)
     {
@@ -531,7 +520,7 @@ public class BroadcastScheduleService
         return (ch.CallSign, ch.Name);
     }
 
-    // Night half of the daypart-flip channels (296, 299): 8 PM to 6 AM server-local time
+    // Night half of the daypart-flip channels (296, 299): 8 PM to 6 AM local time
     private static bool IsNightHour(int localHour) => localHour >= 20 || localHour < 6;
 
     private MediaStream? SelectPreferredAudioStream(BaseItem item, IReadOnlyList<MediaStream> streams)
@@ -1157,7 +1146,7 @@ public class BroadcastScheduleService
         // =====================================================================
         if (cfg.EnableSeasonalProgramming)
         {
-            var season = GetCurrentSeasonInfo(ToLocalBroadcastTime(DateTime.UtcNow));
+            var season = GetCurrentSeasonInfo(GetClock(cfg).ToLocal(DateTime.UtcNow));
             var seasonalExact = all.Where(x => (x.SeasonFlags & season.Flag) != 0).ToList();
             var seasonalPool = seasonalExact.Count >= 3
                 ? seasonalExact
@@ -1569,8 +1558,9 @@ public class BroadcastScheduleService
     private List<ScheduleSegment> GetSegmentsInRange(VirtualChannel ch, DateTime startUtc, DateTime endUtc, bool enableCommercials)
     {
         var result = new List<ScheduleSegment>();
-        var firstLocalDay = GetBroadcastDayLocalDate(startUtc);
-        var lastLocalDay = GetBroadcastDayLocalDate(endUtc);
+        var clock = GetClock(_config());
+        var firstLocalDay = clock.BroadcastDate(startUtc);
+        var lastLocalDay = clock.BroadcastDate(endUtc);
 
         var day = firstLocalDay;
         while (day <= lastLocalDay)
@@ -1595,7 +1585,8 @@ public class BroadcastScheduleService
     private DayBroadcastPlan GetOrBuildDayPlan(DateTime localBroadcastDate, bool enableCommercials)
     {
         var cfg = _config();
-        var key = $"{localBroadcastDate:yyyyMMdd}:{_cachedChannels.Count}:{enableCommercials}:{cfg.CommercialBreakSeconds}:{_allCommercials.Count}:{cfg.EnableSeasonalProgramming}";
+        var clock = GetClock(cfg);
+        var key = $"{localBroadcastDate:yyyyMMdd}:{clock.ZoneId}:{_cachedChannels.Count}:{enableCommercials}:{cfg.CommercialBreakSeconds}:{_allCommercials.Count}:{cfg.EnableSeasonalProgramming}";
 
         // Prune stale past-day schedules so RAM stays flat on 24/7 servers
         if (_dayPlanCache.Count > 6)
@@ -1612,7 +1603,7 @@ public class BroadcastScheduleService
 
         // Lazy makes concurrent first requests (guide, tune and stream arrive together on a zap) share one
         // build instead of each building every channel. Plans are deterministic, so the result is the same.
-        var lazyPlan = _dayPlanCache.GetOrAdd(key, _ => new Lazy<DayBroadcastPlan>(() => BuildCoordinatedDayPlan(localBroadcastDate, cfg, enableCommercials)));
+        var lazyPlan = _dayPlanCache.GetOrAdd(key, _ => new Lazy<DayBroadcastPlan>(() => BuildCoordinatedDayPlan(localBroadcastDate, cfg, clock, enableCommercials)));
         try
         {
             return lazyPlan.Value;
@@ -1630,7 +1621,7 @@ public class BroadcastScheduleService
     /// occupancy maps, so each one avoids movies, episodes and series that channels scheduled before it
     /// air at the same time (see the pick tiers in PickUniqueSpontaneousItem).
     /// </summary>
-    private DayBroadcastPlan BuildCoordinatedDayPlan(DateTime localBroadcastDate, PluginConfiguration cfg, bool enableCommercials)
+    private DayBroadcastPlan BuildCoordinatedDayPlan(DateTime localBroadcastDate, PluginConfiguration cfg, ScheduleClock clock, bool enableCommercials)
     {
         var plan = new DayBroadcastPlan();
         var occupiedItems = new Dictionary<Guid, List<(DateTime Start, DateTime End)>>();
@@ -1645,7 +1636,7 @@ public class BroadcastScheduleService
 
         foreach (var ch in orderedChannels)
         {
-            var segments = BuildChannelDaySchedule(ch, localBroadcastDate, cfg, enableCommercials, occupiedItems, occupiedSeries);
+            var segments = BuildChannelDaySchedule(ch, localBroadcastDate, cfg, clock, enableCommercials, occupiedItems, occupiedSeries);
             plan.ChannelSchedules[ch.Id] = segments;
         }
 
@@ -1685,6 +1676,7 @@ public class BroadcastScheduleService
     private static (int ActCount, int[] MidBreakSecs, DateTime SlotEnd) ComputeBroadcastTiming(
         ProgramItem item,
         DateTime cursorUtc,
+        ScheduleClock clock,
         VirtualChannel ch,
         bool enableCommercials,
         int targetBreakSec,
@@ -1715,7 +1707,7 @@ public class BroadcastScheduleService
         {
             // Premium cinema channels: zero mid-rolls, brief trailer/bumper to next :15/:30/:45/:00
             var rawEnd = cursorUtc.AddSeconds(item.DurationSec);
-            var quarterEnd = CeilToQuarterHour(rawEnd.AddSeconds(25));
+            var quarterEnd = clock.Ceiling(rawEnd.AddSeconds(25), 15);
             var gap = (int)Math.Round((quarterEnd - rawEnd).TotalSeconds);
             // quarterEnd is at least 25 s after rawEnd, so only the upper bound can fail
             var post = gap <= 360 ? gap : Math.Clamp(targetBreakSec, 30, 120);
@@ -1739,7 +1731,7 @@ public class BroadcastScheduleService
         // Compute cable ad headroom (~22%-28% for TV episodes, ~18%-24% for movies), then snap to :00/:30
         var minTotalAds = Math.Max(midCount * 60 + 45, (int)Math.Round(item.DurationSec * (item.IsEpisode ? 0.24 : 0.18)));
         var desiredEnd = cursorUtc.AddSeconds(item.DurationSec + minTotalAds);
-        var slotEnd = CeilToHalfHour(desiredEnd);
+        var slotEnd = clock.Ceiling(desiredEnd, 30);
         var totalAdBudget = (int)Math.Round((slotEnd - cursorUtc).TotalSeconds - item.DurationSec);
 
         // Guardrail: if budget somehow exceeds reasonable cable load, keep realistic breaks.
@@ -1777,6 +1769,7 @@ public class BroadcastScheduleService
         VirtualChannel ch,
         DateTime localBroadcastDate,
         PluginConfiguration cfg,
+        ScheduleClock clock,
         bool enableCommercials,
         Dictionary<Guid, List<(DateTime Start, DateTime End)>> occupiedItems,
         Dictionary<Guid, List<(DateTime Start, DateTime End)>> occupiedSeries)
@@ -1785,12 +1778,12 @@ public class BroadcastScheduleService
         var segments = new List<ScheduleSegment>();
 
         // Deterministic daily seed per channel: a new lineup each day, the same across server restarts and for all
-        // users as long as the library, settings and server time zone are unchanged.
+        // users as long as the library, settings and time zone are unchanged.
         var seed = StableSeed(localBroadcastDate.Year, localBroadcastDate.DayOfYear, ch.Number, 20130928);
         var rng = new Random(seed);
 
-        var dayStartUtc = BroadcastDayStartUtc(localBroadcastDate);
-        var dayEndUtc = BroadcastDayStartUtc(localBroadcastDate.AddDays(1));
+        var dayStartUtc = clock.DayStartUtc(localBroadcastDate);
+        var dayEndUtc = clock.DayStartUtc(localBroadcastDate.AddDays(1));
         var cursor = dayStartUtc;
 
         var recentKeys = new Queue<Guid>();
@@ -1806,7 +1799,7 @@ public class BroadcastScheduleService
 
         while (cursor < dayEndUtc)
         {
-            var localTime = ToLocalBroadcastTime(cursor);
+            var localTime = clock.ToLocal(cursor);
             var activePool = ch.GetActivePool(localTime);
             var isKidsNow = ch.IsKidsChannelNow(localTime);
             var picked = PickUniqueSpontaneousItem(ch, activePool, cursor, localTime, season, seasonalEnabled, rng, recentKeys, occupiedItems, occupiedSeries);
@@ -1849,7 +1842,7 @@ public class BroadcastScheduleService
                 // Slot timing comes BEFORE the collision check so follow-up episodes are checked against their
                 // full slot. Its RNG draws happen even when the item is then skipped; keep this order.
                 var (actCount, midBreaks, slotEnd) = ComputeBroadcastTiming(
-                    item, cursor, ch, enableCommercials, targetBreakSec, rng);
+                    item, cursor, clock, ch, enableCommercials, targetBreakSec, rng);
 
                 if (blockIndex > 0 && IsOccupied(occupiedItems, item.Id, cursor, slotEnd))
                 {
@@ -2517,22 +2510,6 @@ public class BroadcastScheduleService
             endUtc = seg.ProgramEndUtc.ToString("O"),
             progressPct = Math.Round(pct, 1)
         };
-    }
-
-    private static DateTime FloorToHalfHour(DateTime dt)
-        => new(dt.Year, dt.Month, dt.Day, dt.Hour, dt.Minute < 30 ? 0 : 30, 0, DateTimeKind.Utc);
-
-    private static DateTime CeilToHalfHour(DateTime dt)
-    {
-        var floored = FloorToHalfHour(dt);
-        return dt > floored ? floored.AddMinutes(30) : floored;
-    }
-
-    private static DateTime CeilToQuarterHour(DateTime dt)
-    {
-        var q = (dt.Minute / 15) * 15;
-        var floored = new DateTime(dt.Year, dt.Month, dt.Day, dt.Hour, q, 0, DateTimeKind.Utc);
-        return dt > floored ? floored.AddMinutes(15) : floored;
     }
 
     [Flags]
