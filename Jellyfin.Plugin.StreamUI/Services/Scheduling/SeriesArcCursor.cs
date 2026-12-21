@@ -31,8 +31,7 @@ internal sealed class SeriesArcCursor
 
     public static SeriesArcCursor Create(ProgramItem sample, List<List<ProgramItem>> seasons, int channelNumber, bool isSeriesChannel, int daysSinceEpoch)
     {
-        var isEpisodic = sample.IsKidsFriendly
-            || HasGenre(sample, "Comedy", "Animation", "Family", "Reality")
+        var isEpisodic = (sample.IsKidsFriendly || HasGenre(sample, "Comedy", "Animation", "Family", "Reality"))
             && !sample.IsAnime
             && !HasGenre(sample, "Drama", "Crime", "Mystery", "Thriller");
         var isSerialized = !isEpisodic;
