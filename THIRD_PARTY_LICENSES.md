@@ -1,7 +1,8 @@
 # Third-party notices
 
 Stream UI is licensed under the GNU General Public License v3.0 (see [LICENSE](LICENSE)). The plugin also
-ships one third-party component, listed below. This file and `LICENSE` are included in every release zip.
+ships hls.js, which itself contains two smaller libraries. All three are listed below. The packaging scripts
+in `scripts/` put this file and `LICENSE` in the release zip.
 
 ## hls.js 1.5.18 (light build)
 
@@ -10,7 +11,11 @@ ships one third-party component, listed below. This file and `LICENSE` are inclu
 - **File:** `Jellyfin.Plugin.StreamUI/Web/hls.light.min.js`. It is embedded in `Jellyfin.Plugin.StreamUI.dll`
   and served by the plugin at `/StreamUI/assets/hls.light.min.js`.
 - **Project:** https://github.com/video-dev/hls.js
-- **Copyright notice** (from the header of the file): Copyright (c) 2015-present video-dev contributors
+- **Copyright:**
+  - Copyright (c) 2015-present video-dev contributors (from the header of the file)
+  - Copyright (c) 2017 Dailymotion (http://www.dailymotion.com) (from the project's LICENSE)
+  - Parts (`mp4-generator` and `exp-golomb`) are derived from the HLS library for video.js
+    (https://github.com/videojs/videojs-contrib-hls), Copyright (c) 2013-2015 Brightcove, also Apache-2.0.
 - **License:** Apache License, Version 2.0. The full text follows.
 
 ```text
@@ -216,6 +221,40 @@ ships one third-party component, listed below. This file and `LICENSE` are inclu
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+```
+
+## url-toolkit 2.2.5 (inside hls.js)
+
+- **Project:** https://github.com/tjenkinson/url-toolkit
+- **License:** Apache License, Version 2.0. The full text is above.
+
+## eventemitter3 5.0.1 (inside hls.js)
+
+- **Project:** https://github.com/primus/eventemitter3
+- **License:** MIT
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2014 Arnout Kazemier
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Build-time dependencies (not shipped)
