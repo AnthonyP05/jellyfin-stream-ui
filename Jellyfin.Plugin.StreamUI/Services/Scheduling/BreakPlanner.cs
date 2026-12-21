@@ -42,8 +42,11 @@ internal sealed class BreakPlanner
     /// <summary>After a break the show resumes this much before the point it stopped at.</summary>
     public const int RecapSeconds = 2;
 
-    private const int MinCardSeconds = 5;
-    private const int MinMidBreakSeconds = 15;
+    /// <summary>A card shorter than this would only flash.</summary>
+    public const int MinCardSeconds = 5;
+
+    public const int MinMidBreakSeconds = 15;
+
     private const int MaxMidBreaks = 25;
 
     // Without clip-sized steps to respect, act lengths aim for these when the slot ends unaligned
@@ -68,6 +71,9 @@ internal sealed class BreakPlanner
         _fewestMids = breaks ? FindFewestMids() : [0];
     }
 
+    /// <summary>What plays in the breaks.</summary>
+    public BreakSupply Supply => _supply;
+
     /// <summary>Shows run back to back.</summary>
     public static BreakPlanner WithoutBreaks { get; } = new(new BreakSupply([], 0), breaks: false, allowMidBreaks: false, 30);
 
@@ -86,51 +92,55 @@ internal sealed class BreakPlanner
 
     /// <summary>The preferred slot for an item that starts at a given moment.</summary>
     public SlotPlan Plan(long runtimeTicks, DateTime startUtc, ScheduleClock clock)
+        => PlanAligned(runtimeTicks, startUtc, clock) ?? PlanUsual(runtimeTicks);
+
+    /// <summary>The shortest slot that ends on a clock mark, or null if the rules rule out every one.</summary>
+    public SlotPlan? PlanAligned(long runtimeTicks, DateTime startUtc, ScheduleClock clock)
     {
-        if (!_breaks)
-        {
-            return ToPlan(runtimeTicks, 0, 0)!;
-        }
+        if (!_breaks) return null;
 
         var showEnd = startUtc.AddSeconds(AirSeconds(runtimeTicks));
         var toMark = (int)((clock.Ceiling(showEnd, _markMinutes) - showEnd).Ticks / TimeSpan.TicksPerSecond);
         var allowed = MaxExtraSeconds(runtimeTicks);
-
-        // Without clips only the next mark is worth a longer card
         for (var extra = toMark; extra <= allowed; extra += _markMinutes * 60)
         {
-            if (Plan(runtimeTicks, extra) is { } aligned)
-            {
-                return aligned;
-            }
+            if (Plan(runtimeTicks, extra) is { } aligned) return aligned;
         }
 
-        return PlanUsual(runtimeTicks);
+        return null;
+    }
+
+    /// <summary>How many breaks <see cref="PlanUsual"/> goes for, with the one after the show.</summary>
+    public int UsualBreaks(long runtimeTicks)
+    {
+        var usualAct = runtimeTicks < LongItem.Ticks ? UsualActShort : UsualActLong;
+        var acts = Math.Max(2, (int)Math.Round((double)runtimeTicks / usualAct.Ticks, MidpointRounding.AwayFromZero));
+        return Math.Min(acts, MidBreakLimit(runtimeTicks) + 1);
     }
 
     /// <summary>
     /// The slot an item gets when it can't end on a clock mark: modest breaks, the same whatever the time is.
     /// </summary>
-    public SlotPlan PlanUsual(long runtimeTicks)
+    /// <param name="breakSeconds">Lengths to use for the breaks, which clips must be able to fill.</param>
+    public SlotPlan PlanUsual(long runtimeTicks, IReadOnlyList<int>? breakSeconds = null)
     {
-        if (!_breaks)
-        {
-            return ToPlan(runtimeTicks, 0, 0)!;
-        }
+        if (!_breaks) return ToPlan(runtimeTicks, 0, 0)!;
 
         var allowed = MaxExtraSeconds(runtimeTicks);
-        if (_supply.IsEmpty)
-        {
-            return ToPlan(runtimeTicks, Math.Min(UsualCardSeconds, allowed), 0)!;
-        }
+        if (_supply.IsEmpty) return ToPlan(runtimeTicks, Math.Min(UsualCardSeconds, allowed), 0)!;
 
-        var length = _supply.NearestFill(UsualBreakSeconds);
-        for (var mids = Math.Min(UsualMidBreaks(runtimeTicks), MidBreakLimit(runtimeTicks)); mids >= 0; mids--)
+        breakSeconds ??= Enumerable.Repeat(_supply.NearestFill(UsualBreakSeconds), UsualBreaks(runtimeTicks)).ToArray();
+        for (var mids = breakSeconds.Count - 1; mids >= 0; mids--)
         {
-            var extra = ((mids + 1) * length) + (mids * RecapSeconds);
-            if (extra <= allowed && ToPlan(runtimeTicks, extra, mids) is { } plan)
+            var extra = breakSeconds.Take(mids + 1).Sum() + (mids * RecapSeconds);
+            if (extra <= allowed
+                && breakSeconds.Take(mids).All(s => s >= MinMidBreakSeconds)
+                && Plan(runtimeTicks, extra) is not null)
             {
-                return plan;
+                return new SlotPlan(
+                    (AirSeconds(runtimeTicks) + extra) * TimeSpan.TicksPerSecond,
+                    [.. breakSeconds.Take(mids).Select(s => new PlannedBreak(s * TimeSpan.TicksPerSecond, 0))],
+                    new PlannedBreak(breakSeconds[mids] * TimeSpan.TicksPerSecond, 0));
             }
         }
 
@@ -149,6 +159,12 @@ internal sealed class BreakPlanner
         var mids = _fewestMids[extraSeconds];
         return mids < 0 || mids > MidBreakLimit(runtimeTicks) ? null : ToPlan(runtimeTicks, extraSeconds, mids);
     }
+
+    /// <summary>Whether this much break time can be shared by some mid-show breaks and one after the show.</summary>
+    public bool CanSplit(int seconds, int midBreaks) => TrySplit(seconds, stackalloc int[midBreaks], out _);
+
+    /// <summary>How much of a break after the show is clips; a card covers the rest.</summary>
+    public int EndClipSeconds(int seconds) => TrySplit(seconds, [], out var end) ? end.Clips : 0;
 
     /// <summary>Every slot length this planner can give an item.</summary>
     public SlotLengths Lengths(long runtimeTicks)
@@ -230,12 +246,6 @@ internal sealed class BreakPlanner
 
     private int MidBreakLimit(long runtimeTicks)
         => _allowMidBreaks ? (int)Math.Clamp((runtimeTicks / MinAct(runtimeTicks).Ticks) - 1, 0, MaxMidBreaks) : 0;
-
-    private static int UsualMidBreaks(long runtimeTicks)
-    {
-        var usualAct = runtimeTicks < LongItem.Ticks ? UsualActShort : UsualActLong;
-        return Math.Max(2, (int)Math.Round((double)runtimeTicks / usualAct.Ticks, MidpointRounding.AwayFromZero)) - 1;
-    }
 
     private int[] FindFewestMids()
     {
@@ -319,4 +329,35 @@ internal sealed class BreakPlanner
 internal sealed record SlotLengths(int AirSeconds, (int From, int To)[] Ranges)
 {
     public int Longest => Ranges[^1].To;
+
+    public bool Contains(int seconds)
+    {
+        foreach (var (from, to) in Ranges)
+        {
+            if (seconds >= from && seconds <= to) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The same lengths, each with up to this much more time after the show.</summary>
+    public SlotLengths WithSlack(int seconds)
+    {
+        if (seconds == 0) return this;
+
+        var merged = new List<(int From, int To)>();
+        foreach (var (from, to) in Ranges)
+        {
+            if (merged.Count > 0 && from <= merged[^1].To + 1)
+            {
+                merged[^1] = (merged[^1].From, to + seconds);
+            }
+            else
+            {
+                merged.Add((from, to + seconds));
+            }
+        }
+
+        return new SlotLengths(AirSeconds, [.. merged]);
+    }
 }
