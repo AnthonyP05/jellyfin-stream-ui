@@ -42,8 +42,9 @@ try {
 }
 
 $md5 = (Get-FileHash -Algorithm MD5 $zipPath).Hash.ToLowerInvariant()
-$manifest = @(
-    @{
+$repoReleaseUrl = "https://github.com/AnthonyP05/jellyfin-stream-ui/releases/download/v${version}/jellyfin-plugin-stream-ui_${version}.zip"
+$manifestObj = @(
+    [ordered]@{
         guid = '8c4d2e91-7a5f-4b3e-9c12-6f8a0d3b5e14'
         name = 'Stream UI'
         description = 'Transforms Jellyfin Web, iOS Mobile, and Android Mobile into a modern streaming interface with auto-playing trailers, ratings, hover previews, Top 10, retro Satellite Live TV, and responsive layouts.'
@@ -51,17 +52,19 @@ $manifest = @(
         owner = 'AnthonyP05'
         category = 'General'
         versions = @(
-            @{
+            [ordered]@{
                 version = $version
                 changelog = $changelog
                 targetAbi = '12.4.0.0'
-                sourceUrl = "jellyfin-plugin-stream-ui_$version.zip"
+                sourceUrl = $repoReleaseUrl
                 checksum = $md5
                 timestamp = $timestamp
             }
         )
     }
-) | ConvertTo-Json -Depth 6
+)
+$manifest = ConvertTo-Json -InputObject $manifestObj -Depth 6
 
 [System.IO.File]::WriteAllText((Join-Path $distDir 'manifest.json'), $manifest, $utf8NoBom)
+[System.IO.File]::WriteAllText((Join-Path $projRoot 'manifest.json'), $manifest, $utf8NoBom)
 Write-Host "Packaged plugin: $zipPath (MD5: $md5)"

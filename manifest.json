@@ -1,0 +1,20 @@
+[
+    {
+        "guid":  "8c4d2e91-7a5f-4b3e-9c12-6f8a0d3b5e14",
+        "name":  "Stream UI",
+        "description":  "Transforms Jellyfin Web, iOS Mobile, and Android Mobile into a modern streaming interface with auto-playing trailers, ratings, hover previews, Top 10, retro Satellite Live TV, and responsive layouts.",
+        "overview":  "All-inclusive cinema streaming UI, trailers, and retro Satellite Live TV for Jellyfin.",
+        "owner":  "AnthonyP05",
+        "category":  "General",
+        "versions":  [
+                         {
+                             "version":  "2.0.0.0",
+                             "changelog":  "v2.0.0.0: Rebranded as Stream UI with original retro Satellite Live TV channel lineup, Dashboard JSON channel overrides, shared on-demand HLS streams with broadcast audio EQ, GPU optimizations, and smooth hover/scroll polish.",
+                             "targetAbi":  "12.4.0.0",
+                             "sourceUrl":  "https://github.com/AnthonyP05/jellyfin-stream-ui/releases/download/v2.0.0.0/jellyfin-plugin-stream-ui_2.0.0.0.zip",
+                             "checksum":  "e98158ce72c0c2cd13c723be9e36dfc1",
+                             "timestamp":  "2026-12-21T02:00:59Z"
+                         }
+                     ]
+    }
+]

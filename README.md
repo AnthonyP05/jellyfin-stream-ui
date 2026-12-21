@@ -22,13 +22,22 @@ An all-in-one **Jellyfin 12.4 (.NET 10)** server plugin that transforms **Jellyf
 
 ## Installing on Your Jellyfin 12.4 Server
 
-1. Build or use the packaged release in `dist\jellyfin-plugin-stream-ui_2.0.0.0.zip`.
+### Option 1: Jellyfin Plugin Repository (Recommended)
+1. In Jellyfin, go to **Dashboard → Plugins → Repositories** and click **+**.
+2. Set **Repository Name** to `Stream UI` and **Repository URL** to:
+   ```
+   https://raw.githubusercontent.com/AnthonyP05/jellyfin-stream-ui/main/manifest.json
+   ```
+3. Go to **Catalog → General → Stream UI**, click **Install**, and restart Jellyfin.
+4. Open Jellyfin Web (or official Jellyfin iOS / Android Mobile app) and hard-refresh once.
+5. Customize branding, trailers, and Live TV channels anytime under **Dashboard → Plugins → Stream UI**.
+
+### Option 2: Manual Install
+1. Download `jellyfin-plugin-stream-ui_2.0.0.0.zip` from [GitHub Releases](https://github.com/AnthonyP05/jellyfin-stream-ui/releases) (or build from source).
 2. Extract `Jellyfin.Plugin.StreamUI.dll` and `meta.json` into a new folder inside your Jellyfin server's `plugins` directory:
    - **Linux / Docker:** `<jellyfin-config>/plugins/StreamUI_2.0.0.0/`
    - **Windows:** `%ProgramData%\Jellyfin\Server\plugins\StreamUI_2.0.0.0\`
 3. Restart Jellyfin.
-4. Open Jellyfin Web (or official Jellyfin iOS / Android Mobile app) and hard-refresh once.
-5. Customize branding, trailers, and Live TV channels anytime under **Dashboard → Plugins → Stream UI**.
 
 ## Building from Source
 
