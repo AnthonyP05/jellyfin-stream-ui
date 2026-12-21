@@ -102,7 +102,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool EnableCommercialBreaks { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the target commercial break duration in seconds (default 75s).
+    /// Gets or sets the break length used by version 2.0. Nothing reads it any more; it is kept so that going back to
+    /// 2.0 finds the saved value.
     /// </summary>
     public int CommercialBreakSeconds { get; set; } = 75;
 
