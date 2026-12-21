@@ -380,8 +380,7 @@
         if (token) {
             headers['Authorization'] = `MediaBrowser Token="${token}"`;
         }
-        const url = path.startsWith('http') ? path : `${base}${path.startsWith('/') ? '' : '/'}${path}`;
-        const res = await fetch(url, Object.assign({}, options, { headers }));
+        const res = await fetch(`${base}${path}`, Object.assign({}, options, { headers }));
         if (!res.ok) {
             throw new Error(`HTTP ${res.status} for ${path}`);
         }
@@ -399,20 +398,19 @@
         if (token) {
             headers['Authorization'] = `MediaBrowser Token="${token}"`;
         }
-        const url = path.startsWith('http') ? path : `${base}${path.startsWith('/') ? '' : '/'}${path}`;
-        const res = await fetch(url, Object.assign({}, options, { headers }));
+        const res = await fetch(`${base}${path}`, Object.assign({}, options, { headers }));
         if (!res.ok) {
             throw new Error(`HTTP ${res.status} for ${path}`);
         }
         return res.text();
     }
 
-    function brandRibbonSvg(size = 18) {
+    function brandRibbonSvg(size) {
         const letter = ((state.config.brandName || 'S').trim()[0] || 'S').toUpperCase();
         return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="20" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-weight="900" font-size="22" fill="var(--nf-accent)">${esc(letter)}</text></svg>`;
     }
 
-    function imgUrl(item, type, maxWidth = 800, quality = 90) {
+    function imgUrl(item, type, maxWidth, quality = 90) {
         if (!item) return '';
         const base = getServerBase();
         const id = item.Id;
@@ -710,11 +708,11 @@
         }
     }
 
-    function buildTrailerElement(trailer, muted, extraClass = '') {
+    function buildTrailerElement(trailer, muted) {
         if (!trailer) return null;
         if (trailer.source === 'local') {
             const video = document.createElement('video');
-            video.className = extraClass || 'nf-hero-trailer-video';
+            video.className = 'nf-hero-trailer-video';
             video.autoplay = true;
             video.muted = muted;
             video.playsInline = true;
@@ -728,7 +726,7 @@
 
         if (trailer.source === 'youtube' && trailer.videoId) {
             const iframe = document.createElement('iframe');
-            iframe.className = extraClass || 'nf-hero-trailer-iframe';
+            iframe.className = 'nf-hero-trailer-iframe';
             const params = new URLSearchParams({
                 autoplay: '1',
                 mute: muted ? '1' : '0',
@@ -818,7 +816,7 @@
         if (status) status.style.display = 'none';
     }
 
-    async function scheduleHeroTrailer(item, immediate = false) {
+    async function scheduleHeroTrailer(item, immediate) {
         clearHeroTrailer();
         if (!item || !state.config.enableHeroTrailers || state.modalItem || state.exploreState || document.hidden) return;
         // Skip auto-playing hero trailers on phones, foldables, and touch tablets to prevent WebView flashes
@@ -881,7 +879,7 @@
         if (state.modalItem && state.modalItem.Id) {
             state.returnModalState = {
                 itemId: state.modalItem.Id,
-                seasonId: state.modalSelectedSeasonId || (item && item.SeasonId) || null
+                seasonId: state.modalSelectedSeasonId || item.SeasonId || null
             };
         } else {
             state.returnModalState = null;
@@ -939,7 +937,7 @@
         state.nextEpDismissedForId = null;
 
         // Preload Next Episode metadata immediately if playing an Episode
-        if (targetItem && targetItem.Type === 'Episode') {
+        if (targetItem.Type === 'Episode') {
             preloadNextEpisode(targetId);
         }
 
@@ -1145,15 +1143,14 @@
                 return;
             }
 
-            const video = activeVideo;
-            if (!video || !video.duration || !isFinite(video.duration)) return;
+            if (!activeVideo || !activeVideo.duration || !isFinite(activeVideo.duration)) return;
 
-            const remaining = video.duration - video.currentTime;
-            const pct = video.currentTime / video.duration;
+            const remaining = activeVideo.duration - activeVideo.currentTime;
+            const pct = activeVideo.currentTime / activeVideo.duration;
 
             // Trigger in last 25s for full episodes (>=90s), or >=72% for short clips (<90s), or on ended
-            const shouldShow = video.ended
-                || (video.duration >= 90 ? remaining <= 25 : pct >= 0.72);
+            const shouldShow = activeVideo.ended
+                || (activeVideo.duration >= 90 ? remaining <= 25 : pct >= 0.72);
 
             if (shouldShow) {
                 showNextEpisodeOverlay(state.nextEpData);
@@ -1236,7 +1233,9 @@
         state.nextEpCloseTimer = null;
         state.nextEpShowing = false;
         const el = document.getElementById('nf-nextep-overlay');
-        if (!el) return;
+        // Neither mounted nor visible (never shown or already unmounted): nothing to hide.
+        // Skips arming a no-op timer on every route sync.
+        if (!el || !(el.classList.contains('mounted') || el.classList.contains('visible'))) return;
         el.classList.remove('visible');
         state.nextEpCloseTimer = setTimeout(() => {
             state.nextEpCloseTimer = null;
@@ -1254,8 +1253,7 @@
     }
 
     function navigateNative(route) {
-        clearHeroTrailer();
-        hideHoverPortal(true);
+        // deactivateShellForNativeNavigation() below also stops the hero trailer and the hover portal
         closeModal(true);
         closeExploreModal(true);
         deactivateShellForNativeNavigation();
@@ -1296,7 +1294,7 @@
         if (el) el.textContent = `My List (${state.favoriteIds.size})`;
     }
 
-    async function toggleMyList(itemId, btnEl = null) {
+    async function toggleMyList(itemId, btnEl) {
         const uid = getUserId();
         if (!uid || !itemId) return;
         // If called on an Episode, favorite its parent Series so it appears cleanly in My List
@@ -1329,14 +1327,11 @@
             syncUserDataField(targetId, 'IsFavorite', !isFav);
             updateAllFavoriteButtons(targetId);
             if (itemId !== targetId) updateAllFavoriteButtons(itemId);
-            updateModalActionButtons();
             updateProfileMyListCount();
 
-            if (btnEl) {
-                btnEl.classList.remove('pop');
-                void btnEl.offsetWidth;
-                btnEl.classList.add('pop');
-            }
+            btnEl.classList.remove('pop');
+            void btnEl.offsetWidth;
+            btnEl.classList.add('pop');
             if (state.section === 'mylist') {
                 renderMainContent();
             } else if (state.section === 'home' && !state.selectedGenre && !state.modalItem) {
@@ -1414,7 +1409,7 @@
         }
     }
 
-    async function toggleLike(itemId, btnEl = null) {
+    async function toggleLike(itemId, btnEl) {
         const uid = getUserId();
         if (!uid || !itemId) return;
         const known = state.itemMap.get(itemId) || state.continueItems.find(c => c.Id === itemId);
@@ -1436,41 +1431,33 @@
             saveLikedIds(state.likedIds);
             updateAllLikeButtons(targetId);
             if (itemId !== targetId) updateAllLikeButtons(itemId);
-            if (btnEl) {
-                btnEl.classList.remove('pop');
-                void btnEl.offsetWidth;
-                btnEl.classList.add('pop');
-            }
+            btnEl.classList.remove('pop');
+            void btnEl.offsetWidth;
+            btnEl.classList.add('pop');
         } catch {
             showToast('Could not save like rating');
         }
     }
 
-    async function toggleWatched(itemOrId, btnEl = null) {
+    async function toggleWatched(item, btnEl) {
         const uid = getUserId();
-        if (!uid || !itemOrId) return;
-        const itemId = typeof itemOrId === 'string' ? itemOrId : itemOrId.Id;
-        const item = (typeof itemOrId === 'object' && itemOrId)
-            ? itemOrId
-            : (state.modalEpisodes.find(e => e.Id === itemId) || state.itemMap.get(itemId) || state.continueItems.find(c => c.Id === itemId));
+        if (!uid || !item) return;
+        const itemId = item.Id;
         if (!itemId) return;
 
-        const isPlayed = !!(item && item.UserData && item.UserData.Played);
+        const isPlayed = !!(item.UserData && item.UserData.Played);
         try {
             await apiFetch(`/Users/${uid}/PlayedItems/${itemId}`, {
                 method: isPlayed ? 'DELETE' : 'POST'
             });
             const nextPlayed = !isPlayed;
-            if (item) {
-                if (!item.UserData) item.UserData = {};
-                item.UserData.Played = nextPlayed;
-                if (nextPlayed) item.UserData.PlaybackPositionTicks = 0;
-            }
+            if (!item.UserData) item.UserData = {};
+            item.UserData.Played = nextPlayed;
+            if (nextPlayed) item.UserData.PlaybackPositionTicks = 0;
             syncUserDataField(itemId, 'Played', nextPlayed);
             if (nextPlayed) syncUserDataField(itemId, 'PlaybackPositionTicks', 0);
 
             updateAllWatchedButtons(itemId, nextPlayed);
-            updateModalActionButtons();
 
             // If marking an entire Series watched/unwatched while its modal is open, refresh visible season episodes too!
             if (state.modalItem && state.modalItem.Id === itemId && state.modalItem.Type === 'Series' && state.modalSelectedSeasonId) {
@@ -1486,11 +1473,9 @@
                 }
             }
 
-            if (btnEl) {
-                btnEl.classList.remove('pop');
-                void btnEl.offsetWidth;
-                btnEl.classList.add('pop');
-            }
+            btnEl.classList.remove('pop');
+            void btnEl.offsetWidth;
+            btnEl.classList.add('pop');
 
             showToast(nextPlayed ? 'Marked as watched' : 'Marked as unwatched');
 
@@ -1504,9 +1489,7 @@
                         playBtn.innerHTML = `${ICONS.play} <span>${esc(cta.label)}</span>`;
                     }
                 }
-                if (state.section === 'home' && !state.selectedGenre) {
-                    refreshHomeContinueWatchingRow();
-                }
+                refreshHomeContinueWatchingRow();
             });
         } catch {
             showToast('Could not update watched state');
@@ -1573,10 +1556,9 @@
         try {
             const cfg = await apiFetch('/StreamUI/config');
             if (cfg) {
-                state.config = Object.assign(state.config, cfg);
+                Object.assign(state.config, cfg);
                 state.heroMuted = state.config.autoMuteTrailers !== false;
                 state.modalMuted = state.config.autoMuteTrailers !== false;
-                state.hoverMuted = true;
                 if (state.config.accentColor) {
                     document.documentElement.style.setProperty('--nf-accent', state.config.accentColor);
                 }
@@ -1616,7 +1598,7 @@
         const uid = getUserId();
         if (!uid) return false;
         const token = ++state.cwRefreshToken;
-        const fields = 'Overview,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,RunTimeTicks,ChildCount,PrimaryImageAspectRatio';
+        const fields = 'Overview,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,RunTimeTicks,ChildCount';
         const ts = Date.now();
         try {
             const [resumeRes, nextUpRes] = await Promise.all([
@@ -1645,7 +1627,7 @@
             const fields = [
                 'Overview', 'Genres', 'Tags', 'OfficialRating', 'CommunityRating',
                 'CriticRating', 'ProductionYear', 'RunTimeTicks', 'ChildCount',
-                'DateCreated', 'PrimaryImageAspectRatio'
+                'DateCreated'
             ].join(',');
 
             const [user, fullCatalogRes, resumeRes, nextUpRes, latestRes] = await Promise.all([
@@ -1750,8 +1732,7 @@
             return;
         }
         state.heroPoolKey = key;
-        const pool = getFilteredCatalog().slice();
-        const scored = pool.map(x => {
+        const scored = getFilteredCatalog().map(x => {
             const rating = Math.min(8.8, Math.max(5.5, Number(x.CommunityRating || 6.8)));
             const isPlayed = !!(x.UserData && x.UserData.Played);
             const jitter = hashDiscovery(`hero:${state.section}:${x.Id}`, state.discoverySeed);
@@ -1986,7 +1967,7 @@
                     <li><button class="nf-nav-link ${state.section === 'movies' ? 'active' : ''}" data-section="movies">Movies</button></li>
                     <li><button class="nf-nav-link ${state.section === 'new' ? 'active' : ''}" data-section="new">New &amp; Popular</button></li>
                     <li><button class="nf-nav-link ${state.section === 'mylist' ? 'active' : ''}" data-section="mylist">My List</button></li>
-                    ${cfg.enableLiveTvMode !== false ? `<li><button class="nf-nav-link nf-nav-livetv" id="nf-open-livetv" type="button"><span class="nf-sat-nav-dot"></span>Live TV</button></li>` : ''}
+                    ${cfg.enableLiveTvMode !== false ? `<li><button class="nf-nav-link" id="nf-open-livetv" type="button"><span class="nf-sat-nav-dot"></span>Live TV</button></li>` : ''}
                     <li class="nf-dropdown-wrap" id="nf-cat-wrap">
                         <button class="nf-nav-link ${state.selectedGenre ? 'active' : ''}" id="nf-cat-btn" type="button">
                             ${state.selectedGenre ? esc(state.selectedGenre) : 'Categories'} <span class="nf-caret" style="margin-left:3px;"></span>
@@ -2271,7 +2252,7 @@
             if (!searchWrap.classList.contains('open')) {
                 searchWrap.classList.add('open');
                 if (state.section !== 'search') {
-                    state.preSearchSection = state.section || 'home';
+                    state.preSearchSection = state.section;
                     state.preSearchGenre = state.selectedGenre || '';
                     const root = document.getElementById('nf-root');
                     if (root && state.section) state.tabScrollTop[state.section] = root.scrollTop;
@@ -2365,25 +2346,23 @@
     }
 
     function switchSection(section, options = {}) {
-        const fromHistoryPop = !!(options && options.fromHistoryPop);
-        const preserveGenre = !!(options && options.preserveGenre);
+        const fromHistoryPop = !!options.fromHistoryPop;
+        const preserveGenre = !!options.preserveGenre;
         const root = document.getElementById('nf-root');
         const wasSearch = state.section === 'search' || !!state.searchQuery;
         const hadGenre = !!state.selectedGenre && !preserveGenre;
         const prevSection = state.section;
 
-        // Always close the search bar UI cleanly when navigating to Home or any non-search tab!
-        if (section !== 'search') {
-            clearTimeout(state.searchDebounceTimer);
-            state.searchDebounceTimer = null;
-            state.searchQuery = '';
-            state.searchResults = [];
-            state.searchTypeFilter = 'all';
-            const searchWrap = document.getElementById('nf-search-wrap');
-            const searchInput = document.getElementById('nf-search-input');
-            if (searchWrap) searchWrap.classList.remove('open', 'has-query');
-            if (searchInput) searchInput.value = '';
-        }
+        // Always close the search bar UI cleanly (callers never switch to 'search' through here)
+        clearTimeout(state.searchDebounceTimer);
+        state.searchDebounceTimer = null;
+        state.searchQuery = '';
+        state.searchResults = [];
+        state.searchTypeFilter = 'all';
+        const searchWrap = document.getElementById('nf-search-wrap');
+        const searchInput = document.getElementById('nf-search-input');
+        if (searchWrap) searchWrap.classList.remove('open', 'has-query');
+        if (searchInput) searchInput.value = '';
 
         // Clicking the ALREADY-ACTIVE tab again (e.g. tapping Home while on Home, with no search/genre filter)
         // smoothly scrolls back to the top instead of resetting mid-scroll!
@@ -2405,7 +2384,7 @@
 
         if (section === 'home' && !preserveGenre) state.selectedGenre = '';
         state.section = section;
-        refreshHeroPool(false);
+        refreshHeroPool();
         clearHeroTrailer();
         clearTimeout(state.heroAutoTimer);
         hideHoverPortal(true);
@@ -2414,7 +2393,7 @@
         syncBackSentinel();
 
         // Restore saved scroll offset for this tab (or 0 if never visited / coming from genre filter)
-        const targetScroll = (section === 'search' || hadGenre) ? 0 : (state.tabScrollTop[section] || 0);
+        const targetScroll = hadGenre ? 0 : (state.tabScrollTop[section] || 0);
         if (root) {
             requestAnimationFrame(() => {
                 root.scrollTop = targetScroll;
@@ -2430,15 +2409,14 @@
                 if (isMobileViewport()) {
                     renderMainContent();
                 } else {
-                    const targetSec = (state.preSearchSection && state.preSearchSection !== 'search') ? state.preSearchSection : 'home';
-                    switchSection(targetSec);
+                    switchSection(state.preSearchSection);
                 }
             }
             return;
         }
         const enteredSearchNow = state.section !== 'search';
         if (enteredSearchNow) {
-            state.preSearchSection = state.section || 'home';
+            state.preSearchSection = state.section;
             state.preSearchGenre = state.selectedGenre || '';
             const root = document.getElementById('nf-root');
             if (root && state.section) state.tabScrollTop[state.section] = root.scrollTop;
@@ -2476,10 +2454,9 @@
     function clearSearch() {
         state.searchQuery = '';
         state.searchResults = [];
-        const targetSec = (state.preSearchSection && state.preSearchSection !== 'search') ? state.preSearchSection : 'home';
         const restoreGenre = state.preSearchGenre || '';
         state.selectedGenre = restoreGenre;
-        switchSection(targetSec, { preserveGenre: !!restoreGenre });
+        switchSection(state.preSearchSection, { preserveGenre: !!restoreGenre });
     }
 
     function openCategorySheet() {
@@ -2544,7 +2521,7 @@
     function renderMainContent(options = {}) {
         const main = document.getElementById('nf-main');
         if (!main) return;
-        const animate = !!(options && options.animate);
+        const animate = !!options.animate;
         const triggerEnterAnim = () => {
             if (!animate) return;
             main.classList.remove('nf-view-enter');
@@ -2663,7 +2640,7 @@
             return `
                 <section class="nf-hero" id="nf-hero">
                     <div class="nf-hero-mobile-glow" style="background-image:url('${esc(poster || backdrop)}')"></div>
-                    <div class="nf-hero-mobile-card" data-open-modal="${item.Id}">
+                    <div class="nf-hero-mobile-card">
                         <div class="nf-hero-media">
                             <img class="nf-hero-backdrop" src="${esc(poster || backdrop)}" alt="${esc(item.Name)}">
                             <div class="nf-hero-trailer-layer"></div>
@@ -2698,7 +2675,7 @@
         return `
             <section class="nf-hero" id="nf-hero">
                 <div class="nf-hero-media">
-                    <img class="nf-hero-backdrop ken-burns" src="${esc(backdrop || poster)}" alt="${esc(item.Name)}">
+                    <img class="nf-hero-backdrop" src="${esc(backdrop || poster)}" alt="${esc(item.Name)}">
                     <div class="nf-hero-trailer-layer"></div>
                     <div class="nf-hero-vignette-left"></div>
                     <div class="nf-hero-vignette-bottom"></div>
@@ -2932,7 +2909,7 @@
         return (h >>> 0) / 4294967296;
     }
 
-    function pickDiscoveryCarousel(matches, rowId, usedIds, limit = 30, balanceTypes = false) {
+    function pickDiscoveryCarousel(matches, rowId, usedIds, limit, balanceTypes) {
         if (!matches || !matches.length) return [];
 
         const scoreItem = (item) => {
@@ -3099,7 +3076,7 @@
                     30,
                     balanceHome && cat.id !== 'binge-tv'
                 );
-                rows.push(renderRowHtml(cat.title, matches, { carouselItems, carouselLimit: 30 }));
+                rows.push(renderRowHtml(cat.title, matches, { carouselItems }));
             }
         });
 
@@ -3110,7 +3087,7 @@
         if (hiddenGemsPool.length >= 4) {
             const gemPicks = pickDiscoveryCarousel(hiddenGemsPool, 'hidden-gems', usedCarouselIds, 30, balanceHome);
             if (gemPicks.length >= 3) {
-                rows.push(renderRowHtml('Hidden Gems to Discover', hiddenGemsPool, { carouselItems: gemPicks, carouselLimit: 30 }));
+                rows.push(renderRowHtml('Hidden Gems to Discover', hiddenGemsPool, { carouselItems: gemPicks }));
             }
         }
 
@@ -3120,7 +3097,7 @@
             .sort((a, b) => (b.CommunityRating || 0) - (a.CommunityRating || 0));
         if (acclaimed.length >= 3) {
             const acclaimedPicks = pickDiscoveryCarousel(acclaimed, 'critically-acclaimed', usedCarouselIds, 30, balanceHome);
-            rows.push(renderRowHtml('Critically Acclaimed', acclaimed, { carouselItems: acclaimedPicks, carouselLimit: 30 }));
+            rows.push(renderRowHtml('Critically Acclaimed', acclaimed, { carouselItems: acclaimedPicks }));
         }
 
         // 10. Browse All in Movies / TV Shows tab so 100% of library is reachable in 1 click!
@@ -3167,7 +3144,7 @@
         ` : '';
 
         return `
-            <section class="nf-row" data-row-key="${rowKey}" ${options.isMyListRow ? 'data-mylist-row="1"' : ''} ${options.isTop10Row ? 'data-top10-row="1"' : ''} ${options.variant === 'continue' ? 'data-cw-row="1"' : ''}>
+            <section class="nf-row" ${options.isMyListRow ? 'data-mylist-row="1"' : ''} ${options.isTop10Row ? 'data-top10-row="1"' : ''} ${options.variant === 'continue' ? 'data-cw-row="1"' : ''}>
                 <div class="nf-row-header">
                     ${explorable
                         ? `<button class="nf-row-title-btn" data-explore-row="${rowKey}" type="button">
@@ -3300,7 +3277,7 @@
 
     function renderSearchPage(main) {
         const hasQuery = !!(state.searchQuery && state.searchQuery.trim());
-        const basePool = hasQuery ? (state.searchResults || []) : state.items;
+        const basePool = hasQuery ? state.searchResults : state.items;
         const movieCount = basePool.filter(i => i.Type === 'Movie').length;
         const showCount = basePool.filter(i => i.Type === 'Series').length;
         const filtered = state.searchTypeFilter === 'all'
@@ -3539,7 +3516,7 @@
     // ----------------------------------------------------------------------
     // Desktop Floating Hover Mini-Modal (Smooth Expand & Shrink)
     // ----------------------------------------------------------------------
-    function scheduleHoverPortal(cardEl, itemId, isContinueCard = false) {
+    function scheduleHoverPortal(cardEl, itemId, isContinueCard) {
         clearTimeout(state.hoverTimer);
         if (state.modalItem || state.exploreState) return;
 
@@ -3556,7 +3533,7 @@
         }
 
         // Moving directly from one hovered card to a different card: smoothly shrink the old card first
-        if (state.hoverItemId && state.hoverItemId !== catalogItem.Id) {
+        if (state.hoverItemId) {
             hideHoverPortal(false);
         } else {
             clearTimeout(state.hoverLeaveTimer);
@@ -3576,7 +3553,7 @@
 
     function positionHoverPortalForCard(portal, cardEl) {
         const root = document.getElementById('nf-root');
-        if (!portal || !cardEl || !cardEl.isConnected || !root) return false;
+        if (!portal || !cardEl || !cardEl.isConnected || !root) return;
         const rect = cardEl.getBoundingClientRect();
         const rootRect = root.getBoundingClientRect();
         const portalW = 344;
@@ -3601,7 +3578,6 @@
         portal.style.left = `${Math.round(left)}px`;
         portal.style.top = `${Math.round(top)}px`;
         portal.style.transformOrigin = `${originX} center`;
-        return true;
     }
 
     function checkHoverPortalOffscreen() {
@@ -3639,7 +3615,7 @@
         }
     }
 
-    async function showHoverPortal(cardEl, item, cwItem = null) {
+    async function showHoverPortal(cardEl, item, cwItem) {
         clearTimeout(state.hoverCloseTimer);
         state.hoverCloseTimer = null;
         const portal = document.getElementById('nf-hover-portal');
@@ -3781,9 +3757,8 @@
         if (!itemId) return;
         clearTimeout(state.modalCloseTimer);
         state.modalCloseTimer = null;
-        const preferredSeasonId = (options && options.preferredSeasonId) || null;
-        const skipHistory = !!(options && options.skipHistory);
-        const immediate = !!(options && options.immediate);
+        const preferredSeasonId = options.preferredSeasonId || null;
+        const immediate = !!options.immediate;
         clearHeroTrailer();
         clearTimeout(state.heroAutoTimer);
         hideHoverPortal(true);
@@ -3809,7 +3784,7 @@
         backdrop.classList.add('mounted');
         backdrop.scrollTop = 0;
         document.body.classList.add('nf-modal-open');
-        if (!alreadyOpen && !skipHistory) pushUiHistory('modal');
+        if (!alreadyOpen) pushUiHistory('modal');
         else syncBackSentinel();
         if (immediate) {
             backdrop.classList.add('nf-instant-open', 'open');
@@ -3932,7 +3907,7 @@
                 <div class="nf-modal-trailer-layer" id="nf-modal-trailer-layer"></div>
                 <div class="nf-modal-hero-gradient"></div>
                 <div class="nf-modal-hero-overlay">
-                    <div id="nf-modal-hero-left">
+                    <div>
                         ${logo ? `<img class="nf-modal-logo" src="${esc(logo)}" alt="${esc(item.Name)}">` : `<h2 class="nf-modal-title">${esc(item.Name)}</h2>`}
                         <div id="nf-modal-hero-actions"></div>
                     </div>
@@ -4063,7 +4038,7 @@
                     <div class="nf-modal-trailer-layer" id="nf-modal-trailer-layer"></div>
                     <div class="nf-modal-hero-gradient"></div>
                     <div class="nf-modal-hero-overlay">
-                        <div id="nf-modal-hero-left">
+                        <div>
                             ${logo ? `<img class="nf-modal-logo" src="${esc(logo)}" alt="${esc(item.Name)}">` : `<h2 class="nf-modal-title">${esc(item.Name)}</h2>`}
                             <div id="nf-modal-hero-actions">${actionsHtml}</div>
                         </div>
@@ -4074,6 +4049,8 @@
                 <div class="nf-modal-body" id="nf-modal-body">${bodyHtml}</div>
             `;
             wireModalHeroFallback(modal, item);
+            // The in-place patch above keeps the skeleton's close button and its listener
+            document.getElementById('nf-modal-close')?.addEventListener('click', () => closeModal());
         }
 
         wireModalEvents();
@@ -4304,29 +4281,8 @@
         }
     }
 
-    function updateModalActionButtons() {
-        const item = state.modalItem;
-        if (!item) return;
-        const favBtn = document.getElementById('nf-modal-fav');
-        if (favBtn) {
-            const isFav = state.favoriteIds.has(item.Id);
-            favBtn.classList.toggle('active', isFav);
-            favBtn.innerHTML = isFav ? ICONS.check : ICONS.plus;
-            favBtn.setAttribute('data-tooltip', isFav ? 'Remove from My List' : 'Add to My List');
-        }
-        const watchedBtn = document.getElementById('nf-modal-watched');
-        if (watchedBtn) {
-            const isPlayed = !!(item.UserData && item.UserData.Played);
-            watchedBtn.classList.toggle('active', isPlayed);
-            watchedBtn.classList.toggle('watched-active', isPlayed);
-            watchedBtn.innerHTML = isPlayed ? ICONS.eyeCheck : ICONS.eye;
-            watchedBtn.setAttribute('data-tooltip', isPlayed ? 'Watched (click to undo)' : 'Mark watched');
-        }
-    }
-
     function wireModalEvents() {
         const item = state.modalItem;
-        document.getElementById('nf-modal-close')?.addEventListener('click', () => closeModal());
         document.getElementById('nf-modal-play')?.addEventListener('click', () => {
             const cta = getPlayCtaInfo(item);
             playItem(cta.targetItem, { resume: cta.resume });
@@ -4424,7 +4380,7 @@
             row.addEventListener('click', (e) => {
                 if (e.target.closest('[data-ep-watched]')) return;
                 const epId = row.dataset.playEpisode;
-                const ep = state.modalEpisodes.find(e => e.Id === epId) || { Id: epId, Type: 'Episode' };
+                const ep = state.modalEpisodes.find(x => x.Id === epId) || { Id: epId, Type: 'Episode' };
                 playItem(ep, { resume: getProgressPercent(ep) > 0 });
             });
         });
@@ -4461,12 +4417,7 @@
     // ----------------------------------------------------------------------
     // Route Synchronization & Bootstrap Loop
     // ----------------------------------------------------------------------
-    async function evaluateRouteAndSync(forceReload = false) {
-        if (!state.config.enabled) {
-            deactivateShellForNativeNavigation();
-            return;
-        }
-
+    async function evaluateRouteAndSync(forceReload) {
         const route = getCurrentRoute();
         if (state.pendingAutoPlay) return;
 
@@ -4475,9 +4426,8 @@
             deactivateShellForNativeNavigation();
             startPlaybackMonitor();
             return;
-        } else {
-            stopPlaybackMonitor();
         }
+        stopPlaybackMonitor();
 
         const authed = isAuthenticated();
         const restricted = isRestrictedJellyfinRoute();
@@ -4496,8 +4446,7 @@
             return;
         }
 
-        const cameBackFromVideo = state.wasOnVideo;
-        const returningFromPlayback = cameBackFromVideo || (state.playedFromShell && !state.pendingAutoPlay && route.includes('/details'));
+        const returningFromPlayback = state.wasOnVideo || (state.playedFromShell && route.includes('/details'));
         const curtain = document.getElementById('nf-play-curtain');
         if (returningFromPlayback) {
             state.wasOnVideo = false;
@@ -4618,7 +4567,7 @@
             if (document.hidden) return;
             const href = window.location.href;
             const authed = isAuthenticated();
-            const shouldBeActive = authed && !isRestrictedJellyfinRoute() && !isClassicModePreferred() && !state.pendingAutoPlay && state.config.enabled;
+            const shouldBeActive = authed && !isRestrictedJellyfinRoute() && !isClassicModePreferred() && !state.pendingAutoPlay;
             if (href !== lastHref || authed !== lastAuthed || (shouldBeActive && !state.active)) {
                 lastHref = href;
                 lastAuthed = authed;
