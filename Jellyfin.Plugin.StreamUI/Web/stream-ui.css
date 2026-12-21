@@ -153,7 +153,6 @@ body.nf-active::-webkit-scrollbar {
     height: calc(var(--nf-nav-height) + env(safe-area-inset-top, 0px));
     padding: env(safe-area-inset-top, 0px) var(--nf-side-pad) 0;
     background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 10%, rgba(0, 0, 0, 0));
-    background-color: transparent;
     transition: background-color 0.4s ease, box-shadow 0.4s ease;
 }
 
@@ -246,7 +245,6 @@ body.nf-active::-webkit-scrollbar {
 /* 3-Column Categories Popover */
 .nf-categories-menu {
     left: 0;
-    right: auto;
     width: 620px;
     max-width: 92vw;
     padding: 16px 20px;
@@ -591,7 +589,6 @@ body.nf-active::-webkit-scrollbar {
     object-fit: cover;
     object-position: center 20%;
     transition: opacity 0.85s ease;
-    transform-origin: center center;
 }
 
 .nf-hero-trailer-layer {
@@ -684,8 +681,6 @@ body.nf-active::-webkit-scrollbar {
 .nf-hero-logo {
     max-width: 440px;
     max-height: 145px;
-    width: auto;
-    height: auto;
     object-fit: contain;
     display: block;
     margin-bottom: 14px;
@@ -704,7 +699,6 @@ body.nf-active::-webkit-scrollbar {
 
 .nf-hero-collapsible {
     max-height: 170px;
-    opacity: 1;
     overflow: hidden;
     transition: max-height 0.72s var(--nf-ease-smooth), opacity 0.55s ease, margin-bottom 0.72s ease;
     margin-bottom: 20px;
@@ -1183,7 +1177,6 @@ body.nf-active::-webkit-scrollbar {
     gap: 8px;
     padding: 4px var(--nf-side-pad) 10px;
     overflow-x: auto;
-    overflow-y: visible;
     scroll-behavior: smooth;
     scrollbar-width: none;
 }
@@ -1542,13 +1535,11 @@ body.nf-active::-webkit-scrollbar {
     z-index: var(--nf-z-hover);
     width: 344px;
     border-radius: var(--nf-modal-radius);
-    overflow: visible;
     background: var(--nf-bg-elevated);
     box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85), 0 2px 10px rgba(0, 0, 0, 0.55);
     pointer-events: none;
     opacity: 0;
     transform: translate3d(0, 0, 0) scale(0.78);
-    transform-origin: center center;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
     transition: opacity 0.18s ease-out, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2889,14 +2880,12 @@ body.nf-from-shell .backgroundContainer {
     }
 
     .nf-explore-all {
-        display: inline-flex;
         opacity: 0.9;
         max-width: none;
         transform: none;
         font-size: 12px;
         margin-left: auto;
         color: #54b9c5;
-        white-space: nowrap;
     }
 
     .nf-explore-chevron {
@@ -2931,9 +2920,6 @@ body.nf-from-shell .backgroundContainer {
         padding: 0;
         opacity: 1;
         background-color: rgba(0, 0, 0, 0);
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-        overscroll-behavior: contain;
         pointer-events: none;
         transition: background-color 0.4s ease;
     }
@@ -2954,13 +2940,7 @@ body.nf-from-shell .backgroundContainer {
         opacity: 1;
         contain: layout style;
         will-change: transform;
-        backface-visibility: hidden;
-        -webkit-backface-visibility: hidden;
         transition: transform 0.42s cubic-bezier(0.25, 0.8, 0.25, 1);
-    }
-
-    #nf-modal-backdrop.open .nf-modal {
-        transform: translate3d(0, 0, 0);
     }
 
     .nf-modal-close {
@@ -2974,8 +2954,6 @@ body.nf-from-shell .backgroundContainer {
         left: 14px;
         right: 14px;
         bottom: 14px;
-        flex-direction: row;
-        align-items: flex-end;
         flex-wrap: wrap;
         gap: 10px;
     }
@@ -3175,7 +3153,6 @@ body.nf-sat-open #nf-root {
     width: 100vh;
     height: 100vw;
     transform: translate(-50%, -50%) rotate(90deg);
-    transform-origin: center center;
 }
 
 .nf-sat-shell.is-fullscreen.is-ios-rotated .nf-sat-osd {
@@ -3510,7 +3487,6 @@ body.nf-sat-open #nf-root {
     object-fit: contain;
     background: #000;
     display: block;
-    opacity: 1;
     transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -4224,27 +4200,19 @@ body.nf-sat-open #nf-root {
 /* Responsive Satellite Guide & Mobile Channel Surfing (Phones & Foldables) */
 @media (max-width: 860px) {
     .nf-sat-guide-layer {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
         overflow: hidden;
     }
 
     .nf-sat-topbar {
-        flex-wrap: nowrap;
         flex-direction: column;
         align-items: stretch;
         padding: 8px 10px 6px;
         gap: 6px;
-        flex-shrink: 0;
     }
 
     .nf-sat-brand-group {
-        display: flex;
-        align-items: center;
         justify-content: space-between;
         gap: 6px;
-        flex-wrap: nowrap;
         min-width: 0;
     }
 
@@ -4267,30 +4235,19 @@ body.nf-sat-open #nf-root {
     }
 
     .nf-sat-cat-tabs {
-        display: flex;
-        flex-wrap: nowrap;
-        overflow-x: auto;
         -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-        gap: 6px;
         padding-bottom: 2px;
-    }
-
-    .nf-sat-cat-tabs::-webkit-scrollbar {
-        display: none;
     }
 
     .nf-sat-cat-tab {
         flex: 0 0 auto;
         padding: 5px 11px;
         font-size: 12px;
-        white-space: nowrap;
     }
 
     .nf-sat-preview-row {
         display: block;
         padding: 0 10px 6px;
-        flex-shrink: 0;
     }
 
     .nf-sat-info-panel {
@@ -4622,16 +4579,13 @@ body.nf-sat-open #nf-root {
     }
 
     .nf-sat-osd-left {
-        min-width: 0;
         width: 100%;
         gap: 10px;
-        align-items: center;
     }
 
     .nf-sat-osd-ch-badge {
         padding: 4px 10px;
         min-width: 58px;
-        flex-shrink: 0;
     }
 
     .nf-sat-osd-num {
@@ -4639,7 +4593,6 @@ body.nf-sat-open #nf-root {
     }
 
     .nf-sat-osd-meta {
-        min-width: 0;
         flex: 1 1 auto;
     }
 
@@ -4650,9 +4603,6 @@ body.nf-sat-open #nf-root {
 
     .nf-sat-osd-title {
         font-size: 15px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 
     .nf-sat-osd-ep,
@@ -4664,7 +4614,6 @@ body.nf-sat-open #nf-root {
     }
 
     .nf-sat-osd-controls {
-        display: flex;
         flex-wrap: nowrap;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
