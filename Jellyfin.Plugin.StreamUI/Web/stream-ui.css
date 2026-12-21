@@ -4387,7 +4387,8 @@ body.sui-sat-open #sui-root {
         bottom: 0;
         z-index: 30;
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr); /* four or five buttons: Ads is not always there */
         padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
         background: rgba(8, 17, 32, 0.97);
         border-top: 1px solid rgba(56, 189, 248, 0.25);

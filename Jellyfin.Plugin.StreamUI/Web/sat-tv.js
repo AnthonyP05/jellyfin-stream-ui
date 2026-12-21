@@ -400,6 +400,8 @@
 
     async function refreshGuideAndRender() {
         await refreshGuide();
+        if (!sat.open) return;
+        syncCommercialToggleButtons();
         renderEpgGrid();
         renderInfoPanel();
         if (sat.tuneData) syncTunedCardFromTuneData(sat.tuneData);
@@ -427,10 +429,20 @@
         });
     }
 
+    // The server decides whether there are ad breaks. Only a viewer who turned them off asks for a schedule without them.
+    function tuneUrl(channelId) {
+        return `/StreamUI/tv/tune/${encodeURIComponent(channelId)}${sat.commercialsEnabled ? '' : '?commercials=false'}`;
+    }
+
+    function canToggleAds() {
+        const breaks = sat.guideData && sat.guideData.breaks;
+        return !!breaks && breaks.viewerToggle === true;
+    }
+
     async function refreshGuide() {
         sat.guideFetchedAt = Date.now();
         try {
-            const data = await sat.deps.apiFetch(`/StreamUI/tv/guide?hours=4&commercials=${sat.commercialsEnabled ? 'true' : 'false'}`, { cache: 'no-store' });
+            const data = await sat.deps.apiFetch(`/StreamUI/tv/guide?hours=4${sat.commercialsEnabled ? '' : '&commercials=false'}`, { cache: 'no-store' });
             if (data && Array.isArray(data.channels)) {
                 sat.guideData = data;
                 sat.channels = data.channels;
@@ -441,7 +453,8 @@
         }
     }
 
-    async function toggleCommercials() {
+    function toggleCommercials() {
+        if (!canToggleAds()) return;
         resumeAudioContextFromGesture();
         sat.commercialsEnabled = !sat.commercialsEnabled;
         try {
@@ -452,14 +465,10 @@
             const adPill = document.getElementById('sui-sat-ad-pill');
             if (adPill) adPill.style.display = 'none';
         }
-        stopActiveVideo();
-        await refreshGuide();
-        if (!sat.open) return;
-        renderEpgGrid();
-        renderInfoPanel();
-        if (sat.tunedChannelId) {
-            await tuneChannel(sat.tunedChannelId, sat.mode === 'fullscreen');
-        }
+        // The schedule without ads is a different one, so both the guide and the channel change
+        sat.lastMismatchSyncAt = Date.now();
+        refreshGuideAndRender();
+        if (sat.tunedChannelId) tuneChannel(sat.tunedChannelId, sat.mode === 'fullscreen');
     }
 
     function resumeAudioContextFromGesture() {
@@ -488,6 +497,7 @@
         ['sui-sat-ads-toggle', 'sui-sat-fs-ads-toggle', 'sui-sat-mob-ads'].forEach(id => {
             const btn = document.getElementById(id);
             if (!btn) return;
+            btn.style.display = canToggleAds() ? '' : 'none';
             setButtonLabel(btn, label);
             btn.classList.toggle('ads-on', sat.commercialsEnabled);
             btn.classList.toggle('ads-off', !sat.commercialsEnabled);
@@ -1769,7 +1779,7 @@
                 }
             }
             if (!data) {
-                data = await sat.deps.apiFetch(`/StreamUI/tv/tune/${encodeURIComponent(channelId)}?commercials=${sat.commercialsEnabled ? 'true' : 'false'}`, { signal: controller.signal, cache: 'no-store' });
+                data = await sat.deps.apiFetch(tuneUrl(channelId), { signal: controller.signal, cache: 'no-store' });
             }
             if (!sat.open || sat.tunedChannelId !== channelId || controller.signal.aborted) return;
             sat.tuneData = data;
@@ -2325,7 +2335,7 @@
             if (!nextCh || nextCh.id === sat.tunedChannelId) return;
             try {
                 const commercials = sat.commercialsEnabled;
-                const data = await sat.deps.apiFetch(`/StreamUI/tv/tune/${encodeURIComponent(nextCh.id)}?commercials=${commercials ? 'true' : 'false'}`, { cache: 'no-store' });
+                const data = await sat.deps.apiFetch(tuneUrl(nextCh.id), { cache: 'no-store' });
                 if (sat.open && data && data.current) {
                     sat.prefetchedTune = { channelId: nextCh.id, commercials, fetchedAt: Date.now(), data };
                 }
