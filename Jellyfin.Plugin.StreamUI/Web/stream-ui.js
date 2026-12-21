@@ -913,8 +913,7 @@
             state.trailerCache.set(itemId, list);
             return list;
         } catch {
-            state.trailerCache.set(itemId, []);
-            return [];
+            return []; // not remembered, so the next look at the title tries again
         }
     }
 
@@ -3152,7 +3151,7 @@
 
         document.getElementById('sui-mobile-trailer-btn')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            openModal(item.Id);
+            openModal(item.Id, { playTrailer: true });
         });
 
         let heroSwiped = false;
@@ -4368,6 +4367,10 @@
             if (!isCurrent()) return;
 
             renderFullModal();
+            if (options.playTrailer) {
+                if (!state.modalTrailers.length) showToast('No trailer available for this title');
+                else if (isTouchOrMobileUi()) playModalTrailer(0); // elsewhere renderFullModal() has started it
+            }
         } catch (err) {
             if (!isCurrent()) return;
             console.warn('[StreamUI] Could not load the details:', err);
