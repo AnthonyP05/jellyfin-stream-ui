@@ -894,6 +894,29 @@
         return cues;
     }
 
+    // When the picture on screen is on air, according to the stream's playlist (NaN when it doesn't say)
+    function streamDateMs(video) {
+        if (sat.hlsInstance) {
+            const date = sat.hlsInstance.playingDate;
+            return date ? date.getTime() : NaN;
+        }
+        return typeof video.getStartDate === 'function' ? video.getStartDate().getTime() + video.currentTime * 1000 : NaN;
+    }
+
+    // The position in the programme's file, which the cues are timed to
+    function captionPositionSec(video) {
+        const playerSec = video.currentTime || 0;
+        if (sat.captionDirectPlay) return playerSec;
+        const { cur, pb } = currentSegment();
+        if (sat.usingServerEq && cur && pb) {
+            // The player's clock starts wherever this viewer joined the shared stream, so it takes the time on air:
+            // when the segment ends, the programme is at offsetSec + remainingSec
+            const sec = pb.offsetSec + cur.remainingSec + (streamDateMs(video) - new Date(cur.endUtc).getTime()) / 1000;
+            if (!isNaN(sec)) return sec;
+        }
+        return sat.captionBaseOffsetSec + playerSec;
+    }
+
     function renderCaptionCueForTime() {
         // Runs on every timeupdate: nothing to show and nothing shown means nothing to do
         if ((!sat.captionsEnabled || !sat.captionCues.length) && sat.captionLastHtml === '') return;
@@ -909,9 +932,7 @@
             return;
         }
 
-        const t = sat.captionDirectPlay
-            ? (video.currentTime || 0)
-            : (sat.captionBaseOffsetSec + (video.currentTime || 0));
+        const t = captionPositionSec(video);
 
         const active = [];
         for (let i = 0; i < sat.captionCues.length; i++) {
@@ -2281,7 +2302,6 @@
         // Later viewers on the same channel join the stream that is already running, and iOS gets the same loudness EQ.
         if (shared && !burnInSubs) {
             sat.captionDirectPlay = false;
-            sat.captionBaseOffsetSec = Number(shared.baseOffsetSec ?? pb.offsetSec ?? 0);
             resetAudioAgcForNewChannel();
             if (attachSharedHlsStream(video, `${base}${shared.url}`)) {
                 scheduleCaptionLoad(data, false);
