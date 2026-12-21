@@ -1,0 +1,12 @@
+test-server/
+dist/
+**/bin/
+**/obj/
+.vs/
+*.user
+.claude/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db

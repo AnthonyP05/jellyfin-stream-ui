@@ -1,0 +1,4915 @@
+/* ==========================================================================
+   Jellyfin Stream UI Plugin - Modern Cinema Streaming Stylesheet
+   Supports Desktop Web, iOS Mobile WebView, Android Mobile WebView,
+   and Foldable / Tablet Layouts + In-Player Next Episode Overlay.
+   ========================================================================== */
+
+:root {
+    --nf-bg: #141414;
+    --nf-bg-elevated: #181818;
+    --nf-bg-card: #1f1f1f;
+    --nf-bg-hover: #2a2a2a;
+    --nf-accent: #e50914;
+    --nf-accent-hover: #f6121d;
+    --nf-explore: #54b9c5;
+    --nf-green: #46d369;
+    --nf-gold: #f5c518;
+    --nf-text: #ffffff;
+    --nf-text-secondary: #d2d2d2;
+    --nf-text-muted: #999999;
+    --nf-border: rgba(255, 255, 255, 0.14);
+    --nf-nav-height: 68px;
+    --nf-side-pad: 4%;
+    --nf-card-radius: 4px;
+    --nf-modal-radius: 6px;
+    --nf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --nf-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
+    --nf-font: 'Helvetica Neue', 'Segoe UI', Roboto, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+    --nf-z-shell: 9000;
+    --nf-z-nav: 9100;
+    --nf-z-hover: 9220;
+    --nf-z-modal: 9400;
+    --nf-z-curtain: 9600;
+    --nf-z-nextep: 9700;
+}
+
+/* Lock Jellyfin chrome cleanly ONLY while Stream UI shell is active */
+html.nf-active,
+body.nf-active {
+    background-color: var(--nf-bg) !important;
+    overflow: hidden !important;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+body.nf-active #reactRoot {
+    visibility: hidden !important;
+    pointer-events: none !important;
+    height: 0 !important;
+    overflow: hidden !important;
+}
+
+body.nf-modal-open {
+    overflow: hidden !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    body.nf-modal-open #nf-root {
+        overflow-y: hidden !important;
+    }
+}
+
+body.nf-modal-open #nf-main,
+body.nf-modal-open #nf-navbar,
+body.nf-modal-open #nf-bottom-nav {
+    pointer-events: none !important;
+}
+
+/* Floating return pill when user temporarily switches to Classic Jellyfin */
+#nf-classic-return-btn {
+    position: fixed;
+    right: 18px;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    z-index: 9500;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    background: rgba(20, 20, 20, 0.92);
+    color: #fff;
+    font-family: var(--nf-font);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    transition: transform 0.2s var(--nf-ease-out), background-color 0.2s ease, border-color 0.2s ease;
+}
+
+#nf-classic-return-btn:hover {
+    background: var(--nf-accent);
+    border-color: var(--nf-accent);
+    transform: translateY(-2px);
+}
+
+/* Main Shell Container */
+#nf-root {
+    position: fixed;
+    inset: 0;
+    z-index: var(--nf-z-shell);
+    background-color: var(--nf-bg);
+    color: var(--nf-text);
+    font-family: var(--nf-font);
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    box-sizing: border-box;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+#nf-root::-webkit-scrollbar,
+#nf-modal-backdrop::-webkit-scrollbar,
+#nf-explore-backdrop::-webkit-scrollbar,
+html.nf-active::-webkit-scrollbar,
+body.nf-active::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+#nf-modal-backdrop,
+#nf-explore-backdrop {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+#nf-root *,
+#nf-root *::before,
+#nf-root *::after {
+    box-sizing: border-box;
+}
+
+#nf-root button {
+    font-family: inherit;
+    color: inherit;
+}
+
+#nf-root img {
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+/* ==========================================================================
+   Top Navigation Bar (Fade-to-Solid Behavior)
+   ========================================================================== */
+.nf-navbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: var(--nf-z-nav);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: calc(var(--nf-nav-height) + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) var(--nf-side-pad) 0;
+    background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 10%, rgba(0, 0, 0, 0));
+    background-color: transparent;
+    transition: background-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+.nf-navbar.scrolled {
+    background-color: rgb(20, 20, 20);
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+}
+
+.nf-nav-left {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    min-width: 0;
+}
+
+.nf-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: none;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity 0.2s ease;
+}
+
+.nf-brand:hover {
+    opacity: 0.9;
+}
+
+.nf-brand-wordmark {
+    font-size: 25px;
+    font-weight: 900;
+    letter-spacing: 1.4px;
+    color: var(--nf-accent);
+    text-transform: uppercase;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+    line-height: 1;
+}
+
+.nf-brand-logo-img {
+    height: 28px;
+    max-width: 155px;
+    object-fit: contain;
+    display: block;
+}
+
+.nf-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.nf-nav-link {
+    background: none;
+    border: none;
+    padding: 6px 2px;
+    font-size: 13.5px;
+    font-weight: 400;
+    color: #e5e5e5;
+    cursor: pointer;
+    transition: color 0.3s ease;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.nf-nav-link:hover {
+    color: #b3b3b3;
+}
+
+.nf-nav-link.active {
+    color: #ffffff;
+    font-weight: 700;
+    cursor: default;
+}
+
+.nf-nav-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+}
+
+/* 3-Column Categories Popover */
+.nf-categories-menu {
+    left: 0;
+    right: auto;
+    width: 620px;
+    max-width: 92vw;
+    padding: 16px 20px;
+    background: rgba(0, 0, 0, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 3px;
+}
+
+.nf-categories-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 18px;
+}
+
+.nf-cat-pop-btn {
+    background: none;
+    border: none;
+    padding: 5px 4px;
+    text-align: left;
+    font-size: 13px;
+    color: #d8d8d8;
+    cursor: pointer;
+    border-radius: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.nf-cat-pop-btn:hover {
+    color: #fff;
+    text-decoration: underline;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.nf-cat-pop-btn.active {
+    color: #fff;
+    font-weight: 700;
+}
+
+/* Expandable Search Box */
+.nf-search-wrap {
+    display: flex;
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    background: transparent;
+    transition: width 0.28s var(--nf-ease-out), background-color 0.22s ease, border-color 0.22s ease;
+    height: 34px;
+    overflow: hidden;
+}
+
+.nf-search-wrap.open {
+    width: 265px;
+    background: rgba(0, 0, 0, 0.85);
+    border-color: rgba(255, 255, 255, 0.85);
+    padding-right: 6px;
+}
+
+.nf-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.18s ease, transform 0.15s ease;
+}
+
+.nf-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.nf-search-input {
+    width: 0;
+    opacity: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: #fff;
+    font-size: 13.5px;
+    transition: width 0.25s ease, opacity 0.2s ease;
+}
+
+.nf-search-wrap.open .nf-search-input {
+    width: 100%;
+    opacity: 1;
+    padding: 0 6px;
+}
+
+.nf-search-clear {
+    display: none;
+    background: none;
+    border: none;
+    color: #b3b3b3;
+    cursor: pointer;
+    padding: 4px;
+    font-size: 16px;
+    line-height: 1;
+}
+
+.nf-search-wrap.open.has-query .nf-search-clear {
+    display: inline-flex;
+}
+
+/* Notifications & Profile Dropdowns */
+.nf-dropdown-wrap {
+    position: relative;
+}
+
+.nf-notif-badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--nf-accent);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.nf-avatar-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+}
+
+.nf-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: linear-gradient(135deg, #e50914 0%, #b0060f 100%);
+    color: #fff;
+    font-weight: 800;
+    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.nf-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nf-caret {
+    width: 0;
+    height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 5px solid #fff;
+    transition: transform 0.25s var(--nf-ease-out);
+}
+
+.nf-dropdown-wrap.open .nf-caret {
+    transform: rotate(180deg);
+}
+
+.nf-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 12px);
+    right: 0;
+    min-width: 224px;
+    background: rgba(14, 14, 14, 0.97);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+    padding: 6px 0;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.82);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-6px);
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s var(--nf-ease-out), visibility 0s linear 0.18s;
+    z-index: 9300;
+}
+
+.nf-dropdown-wrap.open .nf-dropdown-menu {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+    transition: opacity 0.18s ease, transform 0.18s var(--nf-ease-out), visibility 0s linear 0s;
+}
+
+.nf-dropdown-header {
+    padding: 10px 15px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 12px;
+    color: var(--nf-text-muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.nf-dropdown-header strong {
+    color: #fff;
+    display: block;
+    font-size: 13.5px;
+}
+
+.nf-dropdown-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 15px;
+    border: none;
+    background: none;
+    color: #e5e5e5;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.nf-dropdown-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    text-decoration: underline;
+}
+
+.nf-dropdown-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.12);
+    margin: 5px 0;
+}
+
+/* Notifications Panel */
+.nf-notif-menu {
+    width: 356px;
+    max-width: 92vw;
+    max-height: 430px;
+    overflow-y: auto;
+    padding: 0;
+    border-top: 2px solid #e5e5e5;
+}
+
+.nf-notif-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    background: none;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.16s ease;
+}
+
+.nf-notif-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.nf-notif-thumb {
+    width: 100px;
+    height: 56px;
+    border-radius: 4px;
+    object-fit: cover;
+    background: #222;
+    flex-shrink: 0;
+}
+
+.nf-notif-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.nf-notif-label {
+    font-size: 11px;
+    color: #b3b3b3;
+    font-weight: 500;
+}
+
+.nf-notif-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-notif-meta {
+    font-size: 12px;
+    color: var(--nf-text-muted);
+    margin-top: 2px;
+}
+
+.nf-bottom-nav {
+    display: none;
+}
+
+/* ==========================================================================
+   Hero Billboard (Trailer Collapse & Logo Scale Animation)
+   ========================================================================== */
+.nf-hero {
+    position: relative;
+    width: 100%;
+    height: 82vh;
+    min-height: 540px;
+    max-height: 860px;
+    background: #0a0a0a;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+    animation: nfHeroFade 0.45s ease;
+}
+
+.nf-hero-media {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+}
+
+.nf-hero-backdrop {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 20%;
+    transition: opacity 0.85s ease;
+    transform-origin: center center;
+}
+
+.nf-hero-trailer-layer {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.9s ease;
+    pointer-events: none;
+    overflow: hidden;
+    background: #000;
+}
+
+.nf-hero-trailer-layer.playing {
+    opacity: 1;
+}
+
+.nf-hero-trailer-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nf-hero-trailer-iframe {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 118%;
+    height: 132%;
+    transform: translate(-50%, -50%) scale(1.12);
+    border: 0;
+    pointer-events: none;
+}
+
+/* Multi-Layer Hero Vignette */
+.nf-hero-vignette-left {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(77deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.35) 36%, rgba(0, 0, 0, 0) 68%);
+    pointer-events: none;
+}
+
+.nf-hero-vignette-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 36%;
+    background: linear-gradient(180deg, rgba(20, 20, 20, 0) 0%, rgba(20, 20, 20, 0.25) 28%, rgba(20, 20, 20, 0.68) 64%, #141414 96%, #141414 100%);
+    pointer-events: none;
+}
+
+.nf-hero-content {
+    position: relative;
+    z-index: 5;
+    width: 100%;
+    padding: 0 var(--nf-side-pad) 128px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+}
+
+.nf-hero-info {
+    max-width: 560px;
+}
+
+.nf-hero-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.88);
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+}
+
+.nf-hero-logo-wrap {
+    transform-origin: left bottom;
+    transition: transform 0.85s var(--nf-ease-smooth);
+}
+
+/* Trailer Mode: Logo smoothly scales down & synopsis collapses! */
+.nf-hero.trailer-playing .nf-hero-logo-wrap {
+    transform: scale(0.76);
+}
+
+.nf-hero-logo {
+    max-width: 440px;
+    max-height: 145px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+    margin-bottom: 14px;
+    filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.82));
+}
+
+.nf-hero-title {
+    margin: 0 0 14px;
+    font-size: clamp(32px, 4.4vw, 56px);
+    font-weight: 900;
+    line-height: 1.04;
+    letter-spacing: -0.02em;
+    color: #fff;
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.85);
+}
+
+.nf-hero-collapsible {
+    max-height: 170px;
+    opacity: 1;
+    overflow: hidden;
+    transition: max-height 0.72s var(--nf-ease-smooth), opacity 0.55s ease, margin-bottom 0.72s ease;
+    margin-bottom: 20px;
+}
+
+.nf-hero.trailer-playing .nf-hero-collapsible {
+    max-height: 0;
+    opacity: 0;
+    margin-bottom: 6px;
+}
+
+.nf-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #e5e5e5;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.nf-match {
+    color: var(--nf-green);
+    font-weight: 700;
+}
+
+.nf-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 6px;
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: #f0f0f0;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.nf-badge-hd {
+    font-size: 10.5px;
+    padding: 0 5px;
+    border-color: rgba(255, 255, 255, 0.48);
+    letter-spacing: 0.4px;
+}
+
+.nf-rating-star {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--nf-gold);
+    font-weight: 700;
+}
+
+.nf-rating-critic {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: #ff6b6b;
+    font-weight: 700;
+}
+
+.nf-hero-overview {
+    margin: 0;
+    font-size: 15.5px;
+    line-height: 1.44;
+    color: rgba(255, 255, 255, 0.94);
+    text-shadow: 2px 2px 6px rgba(0, 0, 0, 0.65);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.nf-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 11px;
+}
+
+.nf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    height: 44px;
+    padding: 0 24px;
+    border: none;
+    border-radius: 4px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.16s ease, transform 0.14s ease, opacity 0.16s ease;
+    white-space: nowrap;
+}
+
+.nf-btn:active {
+    transform: scale(0.96);
+}
+
+.nf-btn-play {
+    background: #ffffff;
+    color: #000000 !important;
+}
+
+.nf-btn-play:hover {
+    background: rgba(255, 255, 255, 0.78);
+}
+
+.nf-btn-info {
+    background: rgba(109, 109, 110, 0.78);
+    color: #ffffff;
+}
+
+.nf-btn-info:hover {
+    background: rgba(109, 109, 110, 0.52);
+}
+
+.nf-btn-circle {
+    position: relative;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.55);
+    background: rgba(32, 32, 32, 0.78);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.15s var(--nf-ease-out);
+}
+
+.nf-btn-circle:hover {
+    border-color: #ffffff;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.nf-btn-circle:active {
+    transform: scale(0.92);
+}
+
+.nf-btn-circle.active {
+    border-color: #ffffff;
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.nf-btn-circle.watched-active {
+    border-color: #46d369;
+    background: rgba(70, 211, 105, 0.18);
+    color: #46d369 !important;
+}
+
+.nf-btn-circle.pop {
+    animation: nfSpringPop 0.34s var(--nf-ease-out);
+}
+
+/* Floating Tooltip above Action Circles */
+.nf-tooltip-btn:hover {
+    z-index: 30;
+}
+
+.nf-tooltip-btn::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 11px);
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    padding: 6px 11px;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #141414;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
+    transition: opacity 0.15s ease, transform 0.15s var(--nf-ease-out);
+    z-index: 60;
+}
+
+.nf-tooltip-btn::before {
+    content: '';
+    position: absolute;
+    bottom: calc(100% + 5px);
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-top: 6px solid #ffffff;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.15s var(--nf-ease-out);
+    z-index: 60;
+}
+
+.nf-tooltip-btn:hover::after,
+.nf-tooltip-btn:hover::before {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+.nf-hero-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-right: calc(-1 * var(--nf-side-pad));
+}
+
+.nf-hero-trailer-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: #fff;
+}
+
+.nf-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--nf-accent);
+    box-shadow: 0 0 6px rgba(229, 9, 20, 0.85);
+}
+
+.nf-maturity-flag {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 42px 0 14px;
+    background: rgba(38, 38, 38, 0.78);
+    border-left: 3px solid #dcdcdc;
+    font-size: 15px;
+    font-weight: 500;
+    color: #fff;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* Hero Carousel Switcher */
+.nf-hero-nav-btn {
+    position: absolute;
+    top: 46%;
+    transform: translateY(-50%);
+    z-index: 8;
+    width: 44px;
+    height: 68px;
+    border: none;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.28);
+    color: rgba(255, 255, 255, 0.85);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.25s ease, background-color 0.2s ease;
+}
+
+.nf-hero:hover .nf-hero-nav-btn {
+    opacity: 1;
+}
+
+.nf-hero-nav-btn:hover {
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+}
+
+.nf-hero-nav-btn.prev { left: 10px; }
+.nf-hero-nav-btn.next { right: 10px; }
+
+.nf-hero-dots {
+    position: absolute;
+    right: var(--nf-side-pad);
+    bottom: 92px;
+    z-index: 8;
+    display: flex;
+    gap: 5px;
+}
+
+.nf-hero-dot {
+    width: 14px;
+    height: 2.5px;
+    border: none;
+    padding: 0;
+    background: rgba(255, 255, 255, 0.34);
+    cursor: pointer;
+    transition: background-color 0.22s ease, width 0.22s ease;
+}
+
+.nf-hero-dot.active {
+    background: #ffffff;
+    width: 24px;
+}
+
+/* ==========================================================================
+   Main Rows Area (Row Header, Explore All & Page Indicators)
+   ========================================================================== */
+.nf-rows-container {
+    position: relative;
+    z-index: 10;
+    margin-top: -92px;
+    padding-bottom: 88px;
+}
+
+.nf-rows-container.no-hero {
+    margin-top: calc(var(--nf-nav-height) + 26px + env(safe-area-inset-top, 0px));
+}
+
+.nf-subpage-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 var(--nf-side-pad) 22px;
+}
+
+.nf-subpage-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 18px;
+}
+
+.nf-subpage-title {
+    margin: 0;
+    font-size: clamp(24px, 2.8vw, 34px);
+    font-weight: 700;
+    color: #fff;
+}
+
+.nf-genre-select {
+    background: #000000;
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    border-radius: 2px;
+    padding: 6px 28px 6px 11px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+    transition: background-color 0.16s ease;
+}
+
+.nf-genre-select:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.nf-genre-select option {
+    background: #141414;
+    color: #fff;
+}
+
+.nf-row {
+    position: relative;
+    margin-bottom: 36px;
+}
+
+.nf-row-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 0 var(--nf-side-pad);
+    margin-bottom: 10px;
+}
+
+.nf-row-title-btn {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    text-align: left;
+}
+
+.nf-row-title {
+    margin: 0;
+    font-size: 19.5px;
+    font-weight: 700;
+    color: #e5e5e5;
+    letter-spacing: 0.1px;
+    transition: color 0.2s ease;
+}
+
+.nf-row-title-btn:hover .nf-row-title {
+    color: #ffffff;
+}
+
+/* Cyan "Explore All >" Reveal on Row Hover */
+.nf-explore-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--nf-explore);
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    transform: translateX(-8px);
+    transition: max-width 0.36s var(--nf-ease-out), opacity 0.28s ease, transform 0.32s var(--nf-ease-out);
+}
+
+.nf-row:hover .nf-explore-all,
+.nf-row-title-btn:hover .nf-explore-all {
+    max-width: 120px;
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.nf-explore-chevron {
+    font-size: 16px;
+    line-height: 1;
+    color: var(--nf-explore);
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.nf-row:hover .nf-explore-chevron {
+    opacity: 1;
+}
+
+/* Top-Right Row Page Indicator Dashes */
+.nf-row-pager {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.22s ease;
+    padding-bottom: 4px;
+}
+
+.nf-row:hover .nf-row-pager {
+    opacity: 1;
+}
+
+.nf-row-pager-dash {
+    width: 12px;
+    height: 2px;
+    background: #4d4d4d;
+    transition: background-color 0.2s ease;
+}
+
+.nf-row-pager-dash.active {
+    background: #aaaaaa;
+}
+
+.nf-row-count {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--nf-text-muted);
+}
+
+.nf-carousel-wrap {
+    position: relative;
+}
+
+.nf-carousel-track {
+    display: flex;
+    gap: 8px;
+    padding: 4px var(--nf-side-pad) 10px;
+    overflow-x: auto;
+    overflow-y: visible;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.nf-carousel-track::-webkit-scrollbar {
+    display: none;
+}
+
+.nf-paddle {
+    position: absolute;
+    top: 4px;
+    bottom: 10px;
+    z-index: 15;
+    width: 4%;
+    min-width: 42px;
+    max-width: 58px;
+    border: none;
+    background: rgba(20, 20, 20, 0.55);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.22s ease, background-color 0.2s ease;
+}
+
+.nf-carousel-wrap:hover .nf-paddle {
+    opacity: 1;
+}
+
+.nf-paddle:hover {
+    background: rgba(20, 20, 20, 0.8);
+}
+
+.nf-paddle svg {
+    transition: transform 0.18s var(--nf-ease-out);
+}
+
+.nf-paddle:hover svg {
+    transform: scale(1.22);
+}
+
+.nf-paddle.left { left: 0; border-radius: 0 4px 4px 0; }
+.nf-paddle.right { right: 0; border-radius: 4px 0 0 4px; }
+
+/* Standard Landscape Card (4px corners, clean art) */
+.nf-card {
+    position: relative;
+    flex: 0 0 auto;
+    width: 244px;
+    border-radius: var(--nf-card-radius);
+    overflow: hidden;
+    background: var(--nf-bg-card);
+    cursor: pointer;
+    transition: transform 0.24s var(--nf-ease-out), box-shadow 0.24s ease;
+}
+
+.nf-card:hover {
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.58);
+}
+
+.nf-card:active {
+    transform: scale(0.97);
+}
+
+.nf-card-thumb-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #1a1a1a;
+    overflow: hidden;
+}
+
+.nf-card-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.nf-card-gradient {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 48%, rgba(0, 0, 0, 0.72) 100%);
+    pointer-events: none;
+}
+
+/* Crisp Stylized Monogram Emblem */
+.nf-card-ribbon {
+    position: absolute;
+    top: 7px;
+    left: 8px;
+    width: 16px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
+    pointer-events: none;
+}
+
+.nf-card-recent-badge {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    padding: 3px 9px 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--nf-accent);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.6);
+}
+
+.nf-card-overlay-title {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 9px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #fff;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-card-overlay-logo {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    max-width: 68%;
+    max-height: 36px;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.92));
+}
+
+.nf-card.has-recent-badge .nf-card-overlay-logo {
+    bottom: 28px;
+}
+
+.nf-card.has-recent-badge .nf-card-overlay-title {
+    bottom: 28px;
+}
+
+/* Continue Watching Cards (Progress Bar + Up Next + Remove) */
+.nf-cw-card {
+    background: transparent;
+    overflow: visible;
+}
+
+.nf-cw-card .nf-card-thumb-wrap {
+    border-radius: var(--nf-card-radius);
+    overflow: hidden;
+}
+
+.nf-cw-upnext-pill {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 2px 7px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+}
+
+.nf-cw-progress-bar-outer {
+    width: 78%;
+    height: 3px;
+    margin: 9px auto 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.28);
+    overflow: hidden;
+}
+
+.nf-progress-track {
+    position: relative;
+    width: 100%;
+    height: 3px;
+    background: rgba(255, 255, 255, 0.25);
+}
+
+.nf-progress-fill {
+    height: 100%;
+    background: var(--nf-accent);
+    transition: width 0.3s ease;
+}
+
+.nf-cw-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 4px 2px;
+    font-size: 12px;
+    color: var(--nf-text-muted);
+}
+
+.nf-cw-meta {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #bcbcbc;
+}
+
+.nf-cw-mini-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.nf-cw-mini-btn {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #9e9e9e;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.nf-cw-mini-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.nf-cw-play-badge {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.92);
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.62);
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 5;
+    padding: 0;
+    transition: opacity 0.2s ease, transform 0.22s var(--nf-ease-out), background-color 0.2s ease;
+}
+
+@media (hover: none), (max-width: 860px) {
+    .nf-cw-play-badge {
+        opacity: 0.92;
+        width: 40px;
+        height: 40px;
+        transform: translate(-50%, -50%) scale(1);
+    }
+}
+
+.nf-cw-card:hover .nf-cw-play-badge {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+}
+
+.nf-cw-card .nf-cw-play-badge:hover {
+    background: rgba(229, 9, 20, 0.92);
+    border-color: var(--nf-accent);
+}
+
+/* Top 10 Ranked Cards (Outlined SVG Numbers + 4px Poster) */
+.nf-top10-card {
+    position: relative;
+    flex: 0 0 auto;
+    width: 222px;
+    height: 196px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    transition: transform 0.24s var(--nf-ease-out);
+}
+
+.nf-top10-card:hover {
+    transform: scale(1.04);
+    z-index: 4;
+}
+
+.nf-top10-rank-svg {
+    width: 96px;
+    height: 196px;
+    flex-shrink: 0;
+    margin-right: -18px;
+    z-index: 1;
+    overflow: visible;
+}
+
+.nf-top10-poster-wrap {
+    position: relative;
+    width: 134px;
+    height: 196px;
+    border-radius: var(--nf-card-radius);
+    overflow: hidden;
+    background: #202020;
+    z-index: 2;
+    box-shadow: -6px 6px 18px rgba(0, 0, 0, 0.65);
+    flex-shrink: 0;
+}
+
+.nf-top10-poster {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* Grid View (My List, Search, Explore All Category) */
+.nf-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 24px 10px;
+    padding: 0 var(--nf-side-pad);
+}
+
+.nf-grid .nf-card {
+    width: 100%;
+}
+
+.nf-empty-state {
+    padding: 72px var(--nf-side-pad);
+    text-align: center;
+    color: var(--nf-text-muted);
+}
+
+.nf-empty-state h3 {
+    margin: 0 0 8px;
+    font-size: 22px;
+    color: #fff;
+}
+
+/* ==========================================================================
+   Floating Hover Mini-Modal (Smooth Expand & Collapse)
+   ========================================================================== */
+#nf-hover-portal {
+    position: absolute;
+    z-index: var(--nf-z-hover);
+    width: 344px;
+    border-radius: var(--nf-modal-radius);
+    overflow: visible;
+    background: var(--nf-bg-elevated);
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85), 0 2px 10px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.78);
+    transform-origin: center center;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    transition: opacity 0.18s ease-out, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    display: none;
+}
+
+#nf-hover-portal.mounted {
+    display: block;
+    contain: layout style;
+    will-change: transform, opacity;
+}
+
+#nf-hover-portal.visible {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    pointer-events: auto;
+}
+
+.nf-hover-media {
+    position: relative;
+    z-index: 1;
+    isolation: isolate;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    overflow: hidden;
+    border-radius: var(--nf-modal-radius) var(--nf-modal-radius) 0 0;
+    cursor: pointer;
+}
+
+.nf-hover-media img.nf-hover-still {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.nf-hover-media-gradient {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 52%, rgba(24, 24, 24, 0.92) 100%);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.nf-hover-media-logo {
+    position: absolute;
+    left: 14px;
+    bottom: 10px;
+    z-index: 3;
+    max-width: 62%;
+    max-height: 44px;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.9));
+    pointer-events: none;
+}
+
+.nf-hover-media-title {
+    position: absolute;
+    left: 14px;
+    right: 52px;
+    bottom: 10px;
+    z-index: 3;
+    font-size: 16px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+
+.nf-hover-trailer {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.5s ease;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 1;
+}
+
+.nf-hover-trailer.playing {
+    opacity: 1;
+}
+
+.nf-hover-trailer video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nf-hover-trailer iframe {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 125%;
+    height: 145%;
+    transform: translate(-50%, -50%) scale(1.12);
+    border: 0;
+    pointer-events: none;
+}
+
+.nf-hover-mute {
+    position: absolute;
+    right: 12px;
+    bottom: 10px;
+    z-index: 4;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.6);
+    background: rgba(20, 20, 20, 0.55);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.nf-hover-mute:hover {
+    border-color: #fff;
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.nf-hover-body {
+    position: relative;
+    z-index: 20;
+    padding: 14px 16px 16px;
+}
+
+.nf-hover-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.nf-hover-actions .nf-btn-circle {
+    width: 34px;
+    height: 34px;
+    border-width: 1.8px;
+}
+
+.nf-hover-play-circle {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: none;
+    background: #fff;
+    color: #000 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.nf-hover-play-circle:hover {
+    background: #e6e6e6;
+    transform: scale(1.06);
+}
+
+.nf-hover-more-circle {
+    margin-left: auto;
+}
+
+.nf-hover-progress-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+    color: #bcbcbc;
+}
+
+.nf-hover-progress-wrap .nf-progress-track {
+    flex: 1;
+    border-radius: 2px;
+    overflow: hidden;
+}
+
+.nf-hover-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #fff;
+    margin: 0 0 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-hover-ep-sub {
+    font-size: 12px;
+    font-weight: 600;
+    color: #e5e5e5;
+    margin-bottom: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-hover-desc {
+    margin: 0 0 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #c2c2c2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.nf-hover-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    margin-bottom: 8px;
+    color: var(--nf-text-secondary);
+}
+
+.nf-hover-genres {
+    font-size: 12px;
+    color: #e5e5e5;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.nf-genre-dot {
+    color: #646464;
+}
+
+/* ==========================================================================
+   Rich Details Modal (Smooth Enter + Smooth Exit + Shimmer Skeleton)
+   ========================================================================== */
+#nf-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--nf-z-modal);
+    background: rgba(0, 0, 0, 0.78);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 32px 16px 64px;
+    display: none;
+    justify-content: center;
+    align-items: flex-start;
+    opacity: 0;
+    transition: opacity 0.22s ease;
+}
+
+#nf-modal-backdrop.mounted {
+    display: flex;
+}
+
+#nf-modal-backdrop.open {
+    opacity: 1;
+}
+
+#nf-modal-backdrop.nf-instant-open,
+#nf-modal-backdrop.nf-instant-open .nf-modal,
+#nf-modal-backdrop.nf-instant-open .nf-modal-close {
+    transition: none !important;
+}
+
+.nf-modal {
+    position: relative;
+    width: 100%;
+    max-width: 868px;
+    border-radius: var(--nf-modal-radius);
+    overflow: hidden;
+    background: var(--nf-bg-elevated);
+    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.92);
+    color: #fff;
+    transform: scale(0.95) translate3d(0, 20px, 0);
+    opacity: 0;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    transition: transform 0.26s var(--nf-ease-smooth), opacity 0.22s ease;
+}
+
+#nf-modal-backdrop.open .nf-modal {
+    transform: scale(1) translate3d(0, 0, 0);
+    opacity: 1;
+}
+
+/* Touch / Foldable Unfolded / Tablet: avoid scale() texture reallocation flash on Android WebView */
+@media (hover: none), (pointer: coarse), (max-width: 900px) {
+    .nf-modal {
+        transform: translate3d(0, 20px, 0);
+        will-change: transform, opacity;
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+
+    #nf-modal-backdrop.open .nf-modal {
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+.nf-modal-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 12;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background: #181818;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+    transform: translateZ(0);
+    will-change: opacity;
+    opacity: 0;
+    transition: opacity 0.2s ease, background-color 0.16s ease, transform 0.15s ease;
+}
+
+#nf-modal-backdrop.open .nf-modal-close {
+    opacity: 1;
+}
+
+#nf-modal-hero-actions {
+    min-height: 44px;
+}
+
+.nf-modal-close:hover {
+    background: #2f2f2f;
+    transform: scale(1.06);
+}
+
+.nf-modal-hero {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #0c0c0c;
+    overflow: hidden;
+}
+
+.nf-modal-hero-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    opacity: 0;
+    transition: opacity 0.28s ease;
+}
+
+.nf-modal-hero-img.loaded {
+    opacity: 1;
+}
+
+.nf-modal-fade-in {
+    animation: nfViewEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#nf-main.nf-view-enter {
+    animation: nfViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Keep Jellyfin's intermediate /details page, header & backdrop invisible on launch & Hardware Back out of /video so classic UI never flashes! */
+body.nf-from-shell {
+    background-color: #0c0c0c !important;
+}
+
+body.nf-from-shell #reactRoot .itemDetailPage,
+body.nf-from-shell #reactRoot [data-type="itemdetails"],
+body.nf-from-shell .skinHeader,
+body.nf-from-shell .backdropContainer,
+body.nf-from-shell .backgroundContainer {
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+.nf-modal-trailer-layer {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.65s ease;
+    background: #000;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.nf-modal-trailer-layer.playing {
+    opacity: 1;
+}
+
+.nf-modal-trailer-layer video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nf-modal-trailer-layer iframe {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 118%;
+    height: 136%;
+    transform: translate(-50%, -50%) scale(1.1);
+    border: 0;
+    pointer-events: none;
+}
+
+.nf-modal-hero-gradient {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(0deg, #181818 0%, rgba(24, 24, 24, 0.72) 22%, rgba(24, 24, 24, 0) 56%);
+    pointer-events: none;
+}
+
+.nf-modal-hero-overlay {
+    position: absolute;
+    left: 40px;
+    right: 40px;
+    bottom: 24px;
+    z-index: 6;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.nf-modal-logo {
+    max-width: 340px;
+    max-height: 98px;
+    object-fit: contain;
+    display: block;
+    margin-bottom: 14px;
+    filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.85));
+}
+
+.nf-modal-title {
+    margin: 0 0 14px;
+    font-size: clamp(24px, 3vw, 38px);
+    font-weight: 900;
+    text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
+}
+
+.nf-modal-body {
+    padding: 8px 40px 42px;
+}
+
+.nf-modal-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+    gap: 30px;
+    margin-bottom: 30px;
+}
+
+.nf-modal-tagline {
+    font-size: 14px;
+    font-style: italic;
+    color: var(--nf-text-muted);
+    margin: 0 0 8px;
+}
+
+.nf-modal-overview {
+    margin: 10px 0 0;
+    font-size: 14.5px;
+    line-height: 1.56;
+    color: #ececec;
+}
+
+.nf-modal-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 13.5px;
+    line-height: 1.48;
+}
+
+/* Audio & Subtitle Track Selector inside Show / Movie View */
+.nf-track-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 14px 0 8px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.nf-track-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.nf-track-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: #9e9e9e;
+}
+
+.nf-track-select {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: #141414;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-overflow: ellipsis;
+}
+
+.nf-track-select:focus {
+    outline: none;
+    border-color: var(--nf-accent);
+}
+
+@media (max-width: 599px) {
+    .nf-track-bar {
+        grid-template-columns: 1fr;
+        gap: 9px;
+        padding: 10px 12px;
+    }
+}
+
+.nf-fact-label {
+    color: #777777;
+}
+
+.nf-fact-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #e5e5e5;
+    cursor: pointer;
+    font-size: inherit;
+}
+
+.nf-fact-link:hover {
+    text-decoration: underline;
+    color: #fff;
+}
+
+/* Shimmer Skeleton inside Modal */
+.nf-shimmer-block {
+    border-radius: 4px;
+    background: linear-gradient(90deg, #222 25%, #2e2e2e 50%, #222 75%);
+    background-size: 200% 100%;
+    animation: nfShimmer 1.3s ease-in-out infinite;
+}
+
+/* Modal Sections: Episodes, Trailers & More, More Like This */
+.nf-modal-section {
+    margin-top: 28px;
+    padding-top: 24px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.nf-modal-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.nf-modal-section-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.nf-episode-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.nf-episode-row {
+    display: grid;
+    grid-template-columns: 34px 144px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    padding: 16px 14px;
+    border-radius: 4px;
+    border-bottom: 1px solid #333333;
+    cursor: pointer;
+    transition: background-color 0.16s ease;
+}
+
+.nf-episode-row:hover {
+    background: #2b2b2b;
+}
+
+.nf-episode-row.current-upnext {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.nf-episode-num {
+    font-size: 20px;
+    font-weight: 500;
+    color: #d2d2d2;
+    text-align: center;
+}
+
+.nf-episode-thumb-wrap {
+    position: relative;
+    width: 144px;
+    aspect-ratio: 16 / 9;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #252525;
+}
+
+.nf-episode-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nf-episode-play-icon {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+.nf-episode-play-ring {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1.5px solid #fff;
+    background: rgba(20, 20, 20, 0.65);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.nf-episode-row:hover .nf-episode-play-icon {
+    opacity: 1;
+}
+
+.nf-episode-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.nf-episode-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.nf-ep-watched-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.06);
+    color: #d2d2d2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.nf-ep-watched-btn:hover {
+    border-color: #fff;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.nf-ep-watched-btn.watched-active {
+    border-color: #46d369;
+    background: rgba(70, 211, 105, 0.18);
+    color: #46d369;
+}
+
+.nf-episode-submeta {
+    font-size: 11.5px;
+    color: #9f9f9f;
+    margin-bottom: 4px;
+}
+
+.nf-episode-row.is-watched .nf-episode-num {
+    color: #46d369;
+}
+
+.nf-episode-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+}
+
+.nf-episode-runtime {
+    font-size: 13px;
+    color: #b3b3b3;
+    flex-shrink: 0;
+}
+
+.nf-episode-desc {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.44;
+    color: #b8b8b8;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* Trailers Strip inside Modal */
+.nf-trailers-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+}
+
+.nf-trailer-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: #242424;
+    color: #fff;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.nf-trailer-chip:hover,
+.nf-trailer-chip.active {
+    background: #2f2f2f;
+    border-color: var(--nf-accent);
+}
+
+.nf-trailer-chip-badge {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: var(--nf-accent);
+    color: #fff;
+    flex-shrink: 0;
+}
+
+.nf-trailer-chip-badge.yt {
+    background: #c4302b;
+}
+
+.nf-trailer-chip-name {
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* More Like This Grid */
+.nf-similar-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.nf-similar-card {
+    border-radius: 4px;
+    overflow: hidden;
+    background: #2f2f2f;
+    cursor: pointer;
+    transition: transform 0.2s var(--nf-ease-out), background-color 0.18s ease;
+}
+
+.nf-similar-card:hover {
+    transform: translateY(-2px);
+    background: #383838;
+}
+
+.nf-similar-thumb-wrap {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #1a1a1a;
+    overflow: hidden;
+}
+
+.nf-similar-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nf-similar-body {
+    padding: 12px 13px 15px;
+}
+
+.nf-similar-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 7px;
+    font-size: 12px;
+    color: var(--nf-text-secondary);
+}
+
+.nf-similar-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    margin: 0 0 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-similar-desc {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.44;
+    color: #c2c2c2;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* ==========================================================================
+   Explore All Category Overlay Modal
+   ========================================================================== */
+#nf-explore-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9380;
+    background: rgba(0, 0, 0, 0.82);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 36px 20px 64px;
+    display: none;
+    justify-content: center;
+    align-items: flex-start;
+    opacity: 0;
+    transition: opacity 0.22s ease;
+}
+
+#nf-explore-backdrop.mounted { display: flex; }
+#nf-explore-backdrop.open { opacity: 1; }
+
+.nf-explore-modal {
+    position: relative;
+    width: 100%;
+    max-width: 1080px;
+    border-radius: var(--nf-modal-radius);
+    background: var(--nf-bg-elevated);
+    padding: 36px 36px 44px;
+    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.92);
+    transform: scale(0.95) translateY(18px);
+    opacity: 0;
+    transition: transform 0.25s var(--nf-ease-smooth), opacity 0.22s ease;
+}
+
+#nf-explore-backdrop.open .nf-explore-modal {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+}
+
+.nf-explore-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding-right: 48px;
+    margin-bottom: 24px;
+}
+
+.nf-explore-title {
+    margin: 0;
+    font-size: clamp(22px, 3vw, 32px);
+    font-weight: 800;
+}
+
+.nf-explore-modal .nf-grid {
+    padding: 0;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+
+/* ==========================================================================
+   In-Player "Next Episode" Countdown Overlay (Renders over #/video!)
+   ========================================================================== */
+#nf-nextep-overlay {
+    position: fixed;
+    right: 32px;
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    z-index: var(--nf-z-nextep);
+    width: 390px;
+    max-width: calc(100vw - 32px);
+    border-radius: 6px;
+    background: rgba(20, 20, 20, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 20px 54px rgba(0, 0, 0, 0.88);
+    overflow: hidden;
+    color: #fff;
+    font-family: var(--nf-font);
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+    pointer-events: none;
+    transition: opacity 0.3s ease, transform 0.32s var(--nf-ease-out);
+    display: none;
+}
+
+#nf-nextep-overlay.mounted {
+    display: block;
+}
+
+#nf-nextep-overlay.visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+}
+
+.nf-nextep-top {
+    display: flex;
+    gap: 12px;
+    padding: 14px 14px 10px;
+}
+
+.nf-nextep-thumb {
+    width: 128px;
+    aspect-ratio: 16 / 9;
+    border-radius: 4px;
+    object-fit: cover;
+    background: #242424;
+    flex-shrink: 0;
+}
+
+.nf-nextep-meta {
+    min-width: 0;
+    flex: 1;
+}
+
+.nf-nextep-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--nf-accent);
+    margin-bottom: 3px;
+}
+
+.nf-nextep-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+    margin: 0 0 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-nextep-desc {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #c2c2c2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.nf-nextep-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 8px 14px 14px;
+}
+
+.nf-nextep-credits-btn {
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.nf-nextep-credits-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    border-color: #fff;
+}
+
+.nf-nextep-play-btn {
+    position: relative;
+    overflow: hidden;
+    height: 38px;
+    padding: 0 18px;
+    border-radius: 4px;
+    border: none;
+    background: #b8b8b8;
+    color: #000 !important;
+    font-size: 13.5px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+}
+
+.nf-nextep-play-fill {
+    position: absolute;
+    inset: 0;
+    width: 0%;
+    background: #ffffff;
+    z-index: 0;
+    transition: width 0.1s linear;
+}
+
+.nf-nextep-play-label {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* ==========================================================================
+   Mobile Category Sheet Overlay
+   ========================================================================== */
+#nf-category-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 9450;
+    background: rgba(10, 10, 10, 0.96);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    padding: calc(36px + env(safe-area-inset-top, 0px)) 24px calc(32px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    opacity: 0;
+    transition: opacity 0.22s ease;
+}
+
+#nf-category-sheet.mounted { display: flex; }
+#nf-category-sheet.open { opacity: 1; }
+
+.nf-cat-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    margin: auto 0;
+}
+
+.nf-cat-item {
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 19px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 4px 12px;
+    transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.nf-cat-item.active,
+.nf-cat-item:hover {
+    color: #fff;
+    font-weight: 800;
+    transform: scale(1.04);
+}
+
+.nf-cat-close {
+    margin-top: 24px;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: none;
+    background: #fff;
+    color: #000 !important;
+    font-size: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Loading Skeleton, Playback Curtain & Toast
+   ========================================================================== */
+.nf-loading-screen {
+    min-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+}
+
+.nf-spinner {
+    width: 44px;
+    height: 44px;
+    border: 4px solid rgba(229, 9, 20, 0.24);
+    border-top-color: var(--nf-accent);
+    border-radius: 50%;
+    animation: nfSpin 0.8s linear infinite;
+}
+
+#nf-play-curtain {
+    position: fixed;
+    inset: 0;
+    z-index: var(--nf-z-curtain);
+    background: #0c0c0c;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    color: #fff;
+    font-family: var(--nf-font);
+}
+
+#nf-play-curtain.visible {
+    display: flex;
+}
+
+#nf-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%) translateY(16px);
+    z-index: 9550;
+    padding: 10px 18px;
+    border-radius: 4px;
+    background: rgba(28, 28, 28, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 600;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.22s var(--nf-ease-out);
+}
+
+#nf-toast.visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* ==========================================================================
+   Tablet / Foldable Unfolded (600px - 1023px)
+   ========================================================================== */
+@media (max-width: 1023px) {
+    :root {
+        --nf-nav-height: 60px;
+        --nf-side-pad: 20px;
+    }
+
+    .nf-nav-left { gap: 14px; }
+    .nf-brand-wordmark { font-size: 21px; }
+    .nf-nav-links { gap: 11px; }
+    .nf-nav-link { font-size: 12.5px; }
+    .nf-search-wrap.open { width: 185px; }
+
+    .nf-hero {
+        height: 64vh;
+        min-height: 440px;
+    }
+
+    .nf-hero-content { padding-bottom: 94px; }
+    .nf-hero-logo { max-width: 290px; max-height: 98px; }
+    .nf-hero-overview { font-size: 14.5px; }
+    .nf-maturity-flag { padding: 0 20px 0 12px; font-size: 13.5px; }
+    .nf-hero-dots { bottom: 58px; }
+
+    .nf-rows-container { margin-top: -50px; }
+    .nf-card { width: 208px; }
+    .nf-paddle,
+    .nf-row-pager { display: none; }
+
+    .nf-modal-grid { grid-template-columns: 1fr; gap: 18px; }
+    .nf-modal-hero-overlay { left: 22px; right: 22px; bottom: 16px; }
+    .nf-modal-body { padding: 8px 22px 32px; }
+    .nf-similar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nf-explore-modal { padding: 24px 20px 32px; }
+}
+
+/* ==========================================================================
+   Phone / Foldable Folded (< 600px) - Mobile App UI
+   ========================================================================== */
+@media (max-width: 599px) {
+    :root {
+        --nf-nav-height: 54px;
+        --nf-side-pad: 14px;
+    }
+
+    .nf-nav-links { display: none; }
+    .nf-brand-wordmark { font-size: 20px; letter-spacing: 1px; }
+    .nf-nav-right { gap: 8px; }
+
+    .nf-search-wrap.open {
+        position: fixed;
+        top: calc(9px + env(safe-area-inset-top, 0px));
+        left: 12px;
+        right: 12px;
+        width: auto;
+        z-index: 9350;
+        background: #141414;
+    }
+
+    .nf-hero {
+        height: auto;
+        min-height: 0;
+        max-height: none;
+        padding: calc(var(--nf-nav-height) + env(safe-area-inset-top, 0px) + 6px) var(--nf-side-pad) 14px;
+        background: transparent;
+        display: block;
+    }
+
+    .nf-hero-mobile-card {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 2 / 2.72;
+        max-height: 520px;
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72);
+        background: #181818;
+        display: flex;
+        align-items: flex-end;
+        transition: transform 0.16s ease;
+    }
+
+    .nf-hero-mobile-glow {
+        position: absolute;
+        top: -100px;
+        left: -20%;
+        right: -20%;
+        height: 480px;
+        background-size: cover;
+        background-position: center;
+        filter: blur(58px) saturate(1.45);
+        opacity: 0.44;
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    .nf-hero-mobile-card .nf-hero-media { border-radius: 14px; }
+    .nf-hero-mobile-card .nf-hero-backdrop { object-position: center top; }
+    .nf-hero-mobile-card .nf-hero-vignette-left { display: none; }
+    .nf-hero-mobile-card .nf-hero-vignette-bottom {
+        height: 62%;
+        background: linear-gradient(180deg, transparent 0%, rgba(12, 12, 12, 0.76) 56%, rgba(12, 12, 12, 0.96) 100%);
+    }
+
+    .nf-hero-mobile-card .nf-hero-content {
+        padding: 18px 14px 14px;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 8px;
+    }
+
+    .nf-hero-mobile-card .nf-hero-info {
+        width: 100%;
+        max-width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .nf-hero-mobile-card .nf-hero-logo { max-width: 72%; max-height: 66px; margin-bottom: 8px; }
+    .nf-hero-mobile-card .nf-hero-title { font-size: 25px; margin-bottom: 6px; }
+    .nf-hero-mobile-card .nf-meta-row { justify-content: center; font-size: 12px; gap: 7px; margin-bottom: 7px; }
+    .nf-hero-mobile-card .nf-hero-overview { display: none; }
+    .nf-hero-mobile-genres { font-size: 12px; color: #e2e2e2; margin-bottom: 12px; font-weight: 500; }
+
+    .nf-hero-mobile-card .nf-hero-actions {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+
+    .nf-hero-mobile-card .nf-btn { height: 40px; padding: 0 10px; font-size: 14px; width: 100%; }
+
+    .nf-hero-mobile-trailer-btn {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        z-index: 9;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 11px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.34);
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+        font-size: 11.5px;
+        font-weight: 700;
+        backdrop-filter: blur(8px);
+        cursor: pointer;
+    }
+
+    .nf-hero-right,
+    .nf-hero-nav-btn,
+    .nf-hero-dots {
+        display: none;
+    }
+
+    .nf-row-title-btn {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .nf-explore-all {
+        display: inline-flex;
+        opacity: 0.9;
+        max-width: none;
+        transform: none;
+        font-size: 12px;
+        margin-left: auto;
+        color: #54b9c5;
+        white-space: nowrap;
+    }
+
+    .nf-explore-chevron {
+        display: inline-flex;
+        opacity: 0.9;
+        color: #54b9c5;
+    }
+
+    .nf-rows-container {
+        margin-top: 8px;
+        padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .nf-rows-container.no-hero {
+        margin-top: 0;
+        padding-top: calc(var(--nf-nav-height) + env(safe-area-inset-top, 0px) + 12px);
+    }
+    .nf-row { margin-bottom: 22px; }
+    .nf-row-title { font-size: 16.5px; }
+    .nf-card { width: 152px; }
+    .nf-cw-card { width: 184px; }
+    .nf-card.nf-card-poster-mobile .nf-card-thumb-wrap { aspect-ratio: 2 / 3; }
+
+    .nf-top10-card { width: 168px; height: 150px; }
+    .nf-top10-rank-svg { width: 70px; height: 150px; margin-right: -14px; }
+    .nf-top10-poster-wrap { width: 104px; height: 150px; }
+
+    .nf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
+    /* Full-Screen Slide-Up Mobile Detail Sheet (Keep modal opaque during full 420ms slide-in & slide-out!) */
+    #nf-modal-backdrop {
+        padding: 0;
+        opacity: 1;
+        background-color: rgba(0, 0, 0, 0);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        overscroll-behavior: contain;
+        pointer-events: none;
+        transition: background-color 0.4s ease;
+    }
+
+    #nf-modal-backdrop.open {
+        background-color: rgba(0, 0, 0, 0.72);
+        pointer-events: auto;
+    }
+
+    .nf-modal {
+        max-width: 100%;
+        min-height: 100vh;
+        min-height: 100dvh;
+        border-radius: 0;
+        padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+        transform: translate3d(0, 100vh, 0);
+        transform: translate3d(0, 100dvh, 0);
+        opacity: 1;
+        contain: layout style;
+        will-change: transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        transition: transform 0.42s cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+
+    #nf-modal-backdrop.open .nf-modal {
+        transform: translate3d(0, 0, 0);
+    }
+
+    .nf-modal-close {
+        top: calc(10px + env(safe-area-inset-top, 0px));
+        right: 10px;
+    }
+
+    .nf-modal-hero { min-height: 255px; }
+
+    .nf-modal-hero-overlay {
+        left: 14px;
+        right: 14px;
+        bottom: 14px;
+        flex-direction: row;
+        align-items: flex-end;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .nf-modal-hero-overlay .nf-btn { height: 38px; padding: 0 16px; font-size: 14px; }
+    .nf-modal-hero-overlay .nf-btn-circle { width: 38px; height: 38px; }
+    .nf-modal-logo { max-width: 210px; max-height: 58px; margin-bottom: 8px; }
+    .nf-modal-title { font-size: 22px; margin-bottom: 8px; }
+    .nf-modal-body { padding: 10px 14px 24px; }
+
+    .nf-episode-row { grid-template-columns: 22px 104px minmax(0, 1fr); gap: 10px; padding: 10px 4px; }
+    .nf-episode-thumb-wrap { width: 104px; }
+    .nf-episode-num { font-size: 14px; }
+    .nf-episode-name { font-size: 13.5px; }
+
+    .nf-bottom-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: var(--nf-z-nav);
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+        background: rgba(16, 16, 16, 0.96);
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        backdrop-filter: blur(14px);
+    }
+
+    .nf-bnav-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 4px 2px;
+        min-width: 0;
+        border: none;
+        background: none;
+        color: #8c8c8c;
+        font-size: 10px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    .nf-bnav-btn.active { color: #ffffff; }
+    #nf-toast { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
+    #nf-nextep-overlay { right: 12px; left: 12px; width: auto; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ==========================================================================
+   Keyframes
+   ========================================================================== */
+@keyframes nfSpin { to { transform: rotate(360deg); } }
+@keyframes nfHeroFade { from { opacity: 0.45; } to { opacity: 1; } }
+@keyframes nfViewEnter {
+    from { opacity: 0; transform: translate3d(0, 8px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes nfSpringPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.24); }
+    100% { transform: scale(1); }
+}
+@keyframes nfShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+
+/* ==========================================================================
+   2012-2016 Retro Satellite Live TV Guide & Channel Surfing Mode
+   ========================================================================== */
+.nf-sat-nav-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #38bdf8;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
+    display: inline-block;
+    margin-right: 4px;
+}
+
+body.nf-sat-open,
+html:has(body.nf-sat-open) {
+    overflow: hidden !important;
+    overscroll-behavior: none;
+}
+
+body.nf-sat-open #nf-root {
+    visibility: hidden !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+    touch-action: none !important;
+}
+
+#nf-sat-root {
+    position: fixed;
+    inset: 0;
+    z-index: 9520;
+    display: none;
+    background: linear-gradient(180deg, #071426 0%, #0b1f3b 48%, #06101e 100%);
+    color: #f1f5f9;
+    font-family: var(--nf-font);
+    opacity: 0;
+    transform: scale(0.985);
+    overscroll-behavior: contain;
+    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#nf-sat-root.mounted { display: block; }
+#nf-sat-root.open { opacity: 1; transform: scale(1); }
+#nf-sat-root *, #nf-sat-root *::before, #nf-sat-root *::after { box-sizing: border-box; }
+
+.nf-sat-loading {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+}
+
+.nf-sat-spinner {
+    width: 46px;
+    height: 46px;
+    border: 4px solid rgba(56, 189, 248, 0.22);
+    border-top-color: #38bdf8;
+    border-radius: 50%;
+    animation: nfSpin 0.8s linear infinite;
+}
+
+.nf-sat-loading-text {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #93c5fd;
+}
+
+.nf-sat-shell {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.nf-sat-shell.is-fullscreen {
+    touch-action: none;
+    overscroll-behavior: none;
+}
+
+.nf-sat-shell.is-fullscreen .nf-sat-guide-layer {
+    display: none;
+}
+
+.nf-sat-shell.is-fullscreen .nf-sat-stage {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    z-index: 10;
+    touch-action: none;
+    overscroll-behavior: none;
+}
+
+.nf-sat-shell.is-fullscreen .nf-sat-video-box {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    border: none;
+    touch-action: none;
+}
+
+.nf-sat-shell.is-fullscreen .nf-sat-pip-bar {
+    display: none;
+}
+
+.nf-sat-ios-only {
+    display: none !important;
+}
+
+.nf-sat-shell.is-ios .nf-sat-ios-only {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+}
+
+/* 1-tap CSS Landscape Rotation inside portrait-locked Jellyfin iOS app */
+.nf-sat-shell.is-fullscreen.is-ios-rotated .nf-sat-stage {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    width: 100vh;
+    height: 100vw;
+    transform: translate(-50%, -50%) rotate(90deg);
+    transform-origin: center center;
+}
+
+.nf-sat-shell.is-fullscreen.is-ios-rotated .nf-sat-osd {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 10px;
+}
+
+.nf-sat-shell.is-guide .nf-sat-osd {
+    display: none;
+}
+
+/* Guide Top Header Bar */
+.nf-sat-guide-layer {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+}
+
+.nf-sat-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 22px;
+    background: linear-gradient(180deg, rgba(16, 44, 84, 0.96) 0%, rgba(9, 25, 48, 0.96) 100%);
+    border-bottom: 1px solid rgba(96, 165, 250, 0.28);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+    flex-shrink: 0;
+}
+
+.nf-sat-brand-group {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+}
+
+.nf-sat-guide-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    color: #e0f2fe;
+    text-shadow: 0 2px 8px rgba(14, 165, 233, 0.45);
+}
+
+.nf-sat-clock {
+    font-size: 14px;
+    font-weight: 700;
+    color: #7dd3fc;
+    font-variant-numeric: tabular-nums;
+}
+
+.nf-sat-season-pill {
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid #22c55e;
+    background: rgba(8, 28, 52, 0.85);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: filter 0.16s ease, transform 0.14s ease;
+}
+
+.nf-sat-season-pill:hover {
+    filter: brightness(1.22);
+    transform: translateY(-1px);
+}
+
+.nf-sat-cat-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.nf-sat-cat-tabs::-webkit-scrollbar { display: none; }
+
+.nf-sat-cat-tab {
+    padding: 6px 13px;
+    border-radius: 3px;
+    border: 1px solid rgba(147, 197, 253, 0.25);
+    background: rgba(15, 38, 70, 0.72);
+    color: #cbd5e1;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.nf-sat-cat-tab:hover {
+    background: rgba(30, 64, 118, 0.85);
+    color: #fff;
+}
+
+.nf-sat-cat-tab.active {
+    background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+    border-color: #7dd3fc;
+    color: #04111f;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+}
+
+.nf-sat-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.nf-sat-btn {
+    padding: 7px 14px;
+    border-radius: 4px;
+    border: 1px solid rgba(147, 197, 253, 0.34);
+    background: linear-gradient(180deg, rgba(24, 58, 106, 0.9) 0%, rgba(12, 34, 66, 0.95) 100%);
+    color: #f1f5f9;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: filter 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+}
+
+.nf-sat-btn:hover {
+    filter: brightness(1.18);
+    border-color: #7dd3fc;
+}
+
+.nf-sat-btn:active { transform: scale(0.96); }
+
+.nf-sat-btn.primary {
+    background: linear-gradient(180deg, #0ea5e9 0%, #1d4ed8 100%);
+    border-color: #7dd3fc;
+    color: #ffffff;
+}
+
+.nf-sat-btn.danger {
+    background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
+    border-color: rgba(248, 113, 113, 0.45);
+}
+
+.nf-sat-btn.ads-on {
+    background: linear-gradient(180deg, #d97706 0%, #92400e 100%);
+    border-color: #fbbf24;
+    color: #fffbeb;
+}
+
+.nf-sat-btn.ads-off {
+    background: linear-gradient(180deg, rgba(30, 41, 59, 0.92) 0%, rgba(15, 23, 42, 0.96) 100%);
+    border-color: rgba(148, 163, 184, 0.4);
+    color: #cbd5e1;
+}
+
+.nf-sat-btn.cc-on,
+.nf-sat-btn.eq-on {
+    background: linear-gradient(180deg, rgba(14, 116, 144, 0.9) 0%, rgba(12, 74, 110, 0.96) 100%);
+    border-color: rgba(56, 189, 248, 0.72);
+    color: #e0f2fe;
+}
+
+/* Split Preview Panel: Left Info + Right Live PiP */
+.nf-sat-preview-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.95fr);
+    gap: 18px;
+    padding: 14px 22px;
+    background: linear-gradient(180deg, rgba(11, 31, 60, 0.94) 0%, rgba(7, 20, 40, 0.96) 100%);
+    border-bottom: 1px solid rgba(96, 165, 250, 0.25);
+    flex-shrink: 0;
+}
+
+.nf-sat-info-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.nf-sat-ch-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 3px;
+    border-left: 3px solid #38bdf8;
+    background: rgba(15, 38, 72, 0.95);
+    font-size: 13px;
+    color: #e0f2fe;
+}
+
+.nf-sat-ch-full {
+    font-size: 13px;
+    color: #93c5fd;
+    font-weight: 600;
+}
+
+.nf-sat-hd-tag {
+    display: inline-flex;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+    color: #1c1002;
+    font-size: 10.5px;
+    font-weight: 900;
+    letter-spacing: 0.4px;
+}
+
+.nf-sat-ad-tag {
+    display: inline-flex;
+    padding: 1px 7px;
+    border-radius: 3px;
+    background: #dc2626;
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+}
+
+.nf-sat-meta-tag {
+    padding: 1px 6px;
+    border-radius: 3px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    font-size: 11px;
+    font-weight: 700;
+    color: #e2e8f0;
+}
+
+.nf-sat-star {
+    color: #facc15;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.nf-sat-info-title {
+    margin: 0 0 3px;
+    font-size: 22px;
+    font-weight: 800;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-sat-info-sub {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #7dd3fc;
+    margin-bottom: 6px;
+}
+
+.nf-sat-info-time {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    color: #cbd5e1;
+    margin-bottom: 8px;
+}
+
+.nf-sat-progress {
+    flex: 1;
+    max-width: 240px;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.25);
+    overflow: hidden;
+}
+
+.nf-sat-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #38bdf8, #60a5fa);
+}
+
+.nf-sat-info-desc {
+    margin: 0 0 10px;
+    font-size: 13px;
+    line-height: 1.44;
+    color: #cbd5e1;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.nf-sat-info-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* PiP Video Stage */
+.nf-sat-pip-slot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.nf-sat-stage {
+    width: 100%;
+}
+
+.nf-sat-video-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 205px;
+    border-radius: 5px;
+    overflow: hidden;
+    background: #000;
+    border: 2px solid rgba(56, 189, 248, 0.55);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+    cursor: pointer;
+}
+
+.nf-sat-shell.is-fullscreen .nf-sat-video-box {
+    max-height: none;
+    aspect-ratio: auto;
+}
+
+.nf-sat-video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    display: block;
+    opacity: 1;
+    transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Suppress iOS / WebKit default white-and-black center play button during channel surfs */
+.nf-sat-video::-webkit-media-controls,
+.nf-sat-video::-webkit-media-controls-enclosure,
+.nf-sat-video::-webkit-media-controls-panel,
+.nf-sat-video::-webkit-media-controls-play-button,
+.nf-sat-video::-webkit-media-controls-start-playback-button,
+.nf-sat-video::-webkit-media-controls-overlay-play-button {
+    display: none !important;
+    -webkit-appearance: none !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+/* Pure black curtain while switching channels (never show semi-transparent video or native play icon!) */
+.nf-sat-video-box.switching .nf-sat-video {
+    opacity: 0;
+    transition: none;
+}
+
+.nf-sat-video-box.ad-fade .nf-sat-video {
+    opacity: 0;
+    transition: opacity 550ms ease;
+}
+
+.nf-sat-osd-left {
+    animation: nfOsdSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nf-sat-pip-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.85));
+    z-index: 6;
+}
+
+.nf-sat-live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: #dc2626;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.nf-sat-live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #fff;
+}
+
+.nf-sat-pip-ch {
+    font-size: 12px;
+    font-weight: 700;
+    color: #e0f2fe;
+}
+
+.nf-sat-pip-expand {
+    margin-left: auto;
+    padding: 3px 9px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    background: rgba(15, 23, 42, 0.78);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+/* Corner Network Bug Watermark & Channel Lock Flash */
+.nf-sat-bug {
+    position: absolute;
+    right: 18px;
+    bottom: 20px;
+    z-index: 4;
+    padding: 4px 10px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.32);
+    font-size: 14px;
+    font-weight: 900;
+    letter-spacing: 1.4px;
+    opacity: 0.52;
+    pointer-events: none;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+}
+
+.nf-sat-shell.is-guide .nf-sat-bug {
+    bottom: 34px;
+    right: 8px;
+    font-size: 10px;
+    padding: 2px 6px;
+}
+
+.nf-sat-shell.is-guide .nf-sat-digit-hud {
+    top: 8px;
+    right: 8px;
+    padding: 4px 10px;
+    font-size: 15px;
+    letter-spacing: 1px;
+}
+
+.nf-sat-bug-hd {
+    font-size: 0.75em;
+    color: #fff;
+    opacity: 0.85;
+}
+
+.nf-sat-ad-pill {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border-radius: 5px;
+    background: rgba(8, 17, 32, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    max-width: calc(100% - 110px);
+    pointer-events: none;
+}
+
+.nf-sat-ad-pill-tag {
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: rgba(220, 38, 38, 0.92);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    flex-shrink: 0;
+}
+
+.nf-sat-ad-pill-show {
+    color: #e2e8f0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-sat-unmute-pill {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 12;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(56, 189, 248, 0.72);
+    background: rgba(7, 22, 44, 0.92);
+    color: #f8fafc;
+    font-size: 13px;
+    font-weight: 800;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.nf-sat-unmute-pill:active {
+    transform: scale(0.95);
+    background: rgba(14, 116, 144, 0.95);
+}
+
+.nf-sat-osd-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.nf-sat-osd-nextch {
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 12px;
+    border-radius: 7px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    background: rgba(15, 36, 68, 0.78);
+    color: #e2e8f0;
+    text-align: left;
+    cursor: pointer;
+    flex: 0 1 250px;
+    min-width: 170px;
+    max-width: 280px;
+    overflow: hidden;
+}
+
+.nf-sat-osd-nextch:active {
+    background: rgba(56, 189, 248, 0.24);
+}
+
+.nf-sat-nextch-kicker {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    color: #94a3b8;
+    white-space: nowrap;
+}
+
+.nf-sat-nextch-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    width: 100%;
+}
+
+.nf-sat-digit-hud {
+    position: absolute;
+    top: 22px;
+    right: 26px;
+    z-index: 8;
+    padding: 8px 18px;
+    border-radius: 4px;
+    background: rgba(7, 22, 44, 0.88);
+    border: 1px solid rgba(56, 189, 248, 0.7);
+    color: #7dd3fc;
+    font-size: 26px;
+    font-weight: 900;
+    letter-spacing: 2px;
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    transform: translateY(-6px);
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+}
+
+.nf-sat-digit-hud.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.nf-sat-tune-flash {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle, rgba(180, 220, 255, 0.28), rgba(0, 0, 0, 0.92));
+    opacity: 0;
+    pointer-events: none;
+    z-index: 7;
+}
+
+.nf-sat-tune-flash.active {
+    animation: nfSatTuneFlash 0.2s ease-out;
+}
+
+/* 2012 Cable Station Bumper Card */
+.nf-sat-bumper-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: #061224;
+}
+
+.nf-sat-bumper-layer.active { display: flex; }
+
+.nf-sat-bumper-bg {
+    position: absolute;
+    inset: -15%;
+    background-size: cover;
+    background-position: center;
+    filter: blur(28px) brightness(0.35) saturate(1.3);
+}
+
+.nf-sat-bumper-card {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+    padding: 20px 28px;
+    border-radius: 8px;
+    background: rgba(7, 20, 42, 0.82);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.7);
+    max-width: 88%;
+}
+
+.nf-sat-bumper-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #93c5fd;
+    margin-bottom: 4px;
+}
+
+.nf-sat-bumper-call {
+    font-size: clamp(22px, 4vw, 44px);
+    font-weight: 900;
+    letter-spacing: 2px;
+    line-height: 1.1;
+}
+
+.nf-sat-bumper-sub {
+    font-size: 13px;
+    color: #cbd5e1;
+    margin-bottom: 14px;
+}
+
+.nf-sat-bumper-next {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 14px;
+    border-radius: 4px;
+    background: rgba(14, 165, 233, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    margin-bottom: 10px;
+}
+
+.nf-sat-bumper-next span {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: #7dd3fc;
+}
+
+.nf-sat-bumper-next strong {
+    font-size: 15px;
+    color: #fff;
+}
+
+.nf-sat-bumper-timer {
+    font-size: 12.5px;
+    color: #94a3b8;
+}
+
+.nf-sat-bumper-timer strong {
+    color: #facc15;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Full-Screen 2012 Satellite OSD Info Banner */
+.nf-sat-osd {
+    position: fixed;
+    left: 24px;
+    right: 24px;
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 14px 20px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(11, 31, 62, 0.96) 0%, rgba(6, 18, 38, 0.98) 100%);
+    border: 1px solid rgba(96, 165, 250, 0.45);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.82);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(16px);
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.25s var(--nf-ease-out), visibility 0s linear 0.25s;
+}
+
+.nf-sat-osd.visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+    transition: opacity 0.25s ease, transform 0.25s var(--nf-ease-out), visibility 0s linear 0s;
+}
+
+.nf-sat-osd-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+    flex: 1;
+}
+
+.nf-sat-osd-ch-badge {
+    min-width: 78px;
+    padding: 8px 10px;
+    border-radius: 4px;
+    border-left: 4px solid #38bdf8;
+    background: rgba(15, 42, 82, 0.92);
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.nf-sat-osd-num {
+    font-size: 24px;
+    font-weight: 900;
+    line-height: 1;
+    color: #fff;
+}
+
+.nf-sat-osd-call {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    margin-top: 2px;
+}
+
+.nf-sat-osd-meta {
+    min-width: 0;
+    flex: 1;
+}
+
+.nf-sat-osd-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+
+.nf-sat-osd-title {
+    font-size: 19px;
+    font-weight: 800;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-sat-osd-ep {
+    font-size: 13px;
+    font-weight: 600;
+    color: #7dd3fc;
+    margin-bottom: 5px;
+}
+
+.nf-sat-osd-progress-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11.5px;
+    color: #cbd5e1;
+    margin-bottom: 4px;
+}
+
+.nf-sat-osd-next {
+    font-size: 12px;
+    color: #93c5fd;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-sat-osd-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+}
+
+/* Retro Satellite Scrollable EPG Time Grid */
+.nf-sat-grid-wrap {
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 22px 24px;
+}
+
+.nf-sat-grid-inner {
+    min-width: 780px;
+    position: relative;
+}
+
+.nf-sat-time-header {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    display: grid;
+    grid-template-columns: 168px 1fr;
+    background: linear-gradient(180deg, #102a52 0%, #0b1e3d 100%);
+    border-bottom: 2px solid #38bdf8;
+}
+
+.nf-sat-ch-col-head {
+    padding: 9px 12px;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: #7dd3fc;
+    border-right: 1px solid rgba(96, 165, 250, 0.25);
+}
+
+.nf-sat-time-slots {
+    display: grid;
+}
+
+.nf-sat-time-slot {
+    padding: 9px 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #e0f2fe;
+    border-right: 1px solid rgba(96, 165, 250, 0.18);
+}
+
+.nf-sat-rows {
+    position: relative;
+}
+
+.nf-sat-now-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #fbbf24;
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.85);
+    z-index: 9;
+    pointer-events: none;
+}
+
+.nf-sat-row {
+    display: grid;
+    grid-template-columns: 168px 1fr;
+    height: 54px;
+    border-bottom: 1px solid rgba(96, 165, 250, 0.18);
+    background: rgba(10, 28, 54, 0.72);
+    transition: background-color 0.14s ease;
+}
+
+.nf-sat-row:nth-child(even) {
+    background: rgba(7, 22, 44, 0.86);
+}
+
+.nf-sat-row.selected {
+    background: rgba(24, 72, 134, 0.92);
+}
+
+.nf-sat-ch-cell {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 6px;
+    padding: 5px 10px;
+    border: none;
+    border-right: 1px solid rgba(96, 165, 250, 0.26);
+    background: transparent;
+    color: #fff;
+    text-align: left;
+    cursor: pointer;
+}
+
+.nf-sat-row.tuned .nf-sat-ch-cell {
+    box-shadow: inset 3px 0 0 #38bdf8;
+}
+
+.nf-sat-ch-num {
+    grid-row: 1 / 3;
+    font-size: 17px;
+    font-weight: 900;
+    color: #e0f2fe;
+    font-variant-numeric: tabular-nums;
+}
+
+.nf-sat-ch-call {
+    font-size: 12.5px;
+    font-weight: 900;
+    letter-spacing: 0.7px;
+}
+
+.nf-sat-ch-sub {
+    font-size: 10.5px;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-sat-prog-track {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+}
+
+.nf-sat-prog-cell {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 10px;
+    border: 1px solid rgba(96, 165, 250, 0.25);
+    border-radius: 3px;
+    background: linear-gradient(180deg, rgba(19, 48, 88, 0.9) 0%, rgba(12, 34, 66, 0.92) 100%);
+    color: #e2e8f0;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    transition: filter 0.14s ease, border-color 0.14s ease;
+}
+
+.nf-sat-prog-cell:hover {
+    filter: brightness(1.2);
+    border-color: #7dd3fc;
+}
+
+.nf-sat-row.selected .nf-sat-prog-cell.airing {
+    background: linear-gradient(180deg, #0ea5e9 0%, #1d4ed8 100%);
+    border-color: #bae6fd;
+    color: #ffffff;
+    box-shadow: 0 0 14px rgba(14, 165, 233, 0.55);
+}
+
+.nf-sat-prog-title {
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nf-sat-prog-ep {
+    font-size: 11px;
+    opacity: 0.82;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@keyframes nfSatTuneFlash {
+    0% { opacity: 0.85; transform: scaleY(0.15); }
+    35% { opacity: 0.45; transform: scaleY(1); }
+    100% { opacity: 0; transform: scaleY(1); }
+}
+
+@keyframes nfOsdSlideIn {
+    from { opacity: 0.25; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Custom HTML WebVTT Closed Captions Overlay (works across all browsers & transcoded streams) */
+.nf-sat-cc-overlay {
+    position: absolute;
+    left: 5%;
+    right: 5%;
+    bottom: 9%;
+    z-index: 6;
+    pointer-events: none;
+    text-align: center;
+    display: flex;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 100ms ease, bottom 220ms ease;
+}
+
+.nf-sat-cc-overlay.has-cue {
+    opacity: 1;
+}
+
+.nf-sat-shell.is-guide .nf-sat-cc-overlay {
+    bottom: 30px;
+}
+
+.nf-sat-shell.is-fullscreen .nf-sat-stage:has(.nf-sat-osd.visible) .nf-sat-cc-overlay {
+    bottom: 150px;
+}
+
+.nf-sat-cc-line {
+    display: inline-block;
+    max-width: 88%;
+    padding: 4px 12px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.82);
+    color: #ffffff;
+    font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+    font-size: clamp(13px, 2.0vw, 24px);
+    font-weight: 600;
+    line-height: 1.35;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+}
+
+.nf-sat-shell.is-guide .nf-sat-cc-line {
+    font-size: 12px;
+    padding: 2px 7px;
+}
+
+/* Mobile-only surfing controls hidden on desktop */
+.nf-sat-mobile-remote,
+.nf-sat-mobile-cards,
+.nf-sat-mob-bnav {
+    display: none;
+}
+
+/* Responsive Satellite Guide & Mobile Channel Surfing (Phones & Foldables) */
+@media (max-width: 860px) {
+    .nf-sat-guide-layer {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        overflow: hidden;
+    }
+
+    .nf-sat-topbar {
+        flex-wrap: nowrap;
+        flex-direction: column;
+        align-items: stretch;
+        padding: 8px 10px 6px;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+
+    .nf-sat-brand-group {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: nowrap;
+        min-width: 0;
+    }
+
+    .nf-sat-guide-logo,
+    .nf-sat-clock,
+    .nf-sat-season-pill {
+        white-space: nowrap;
+        font-size: 12px;
+    }
+
+    .nf-sat-season-pill {
+        padding: 3px 8px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 130px;
+    }
+
+    .nf-sat-top-actions {
+        display: none;
+    }
+
+    .nf-sat-cat-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        gap: 6px;
+        padding-bottom: 2px;
+    }
+
+    .nf-sat-cat-tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+    .nf-sat-cat-tab {
+        flex: 0 0 auto;
+        padding: 5px 11px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    .nf-sat-preview-row {
+        display: block;
+        padding: 0 10px 6px;
+        flex-shrink: 0;
+    }
+
+    .nf-sat-info-panel {
+        display: none;
+    }
+
+    .nf-sat-pip-slot {
+        width: 100%;
+    }
+
+    .nf-sat-shell.is-guide .nf-sat-video-box {
+        max-height: 220px;
+        border-radius: 8px;
+    }
+
+    .nf-sat-shell.is-guide .nf-sat-cc-line {
+        font-size: 13px;
+        padding: 3px 8px;
+    }
+
+    .nf-sat-mobile-remote {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        padding: 4px 10px 8px;
+        background: rgba(7, 15, 29, 0.96);
+        border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+        flex-shrink: 0;
+    }
+
+    .nf-sat-mob-surf-row {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 8px;
+        align-items: stretch;
+    }
+
+    .nf-sat-mob-step {
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        background: linear-gradient(180deg, rgba(14, 116, 144, 0.42), rgba(15, 23, 42, 0.92));
+        color: #f8fafc;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        touch-action: manipulation;
+    }
+
+    .nf-sat-mob-step:active {
+        transform: scale(0.96);
+        background: rgba(56, 189, 248, 0.35);
+    }
+
+    .nf-sat-mob-now {
+        min-width: 0;
+        min-height: 44px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: rgba(15, 23, 42, 0.85);
+        color: #f8fafc;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        cursor: pointer;
+        overflow: hidden;
+    }
+
+    .nf-sat-mob-now-ch {
+        font-size: 12px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nf-sat-mob-ad-dot {
+        font-size: 9px;
+        padding: 1px 5px;
+        border-radius: 3px;
+        background: #dc2626;
+        color: #fff;
+        font-weight: 800;
+    }
+
+    .nf-sat-mob-now-title {
+        font-size: 12px;
+        color: #cbd5e1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nf-sat-mob-search-row {
+        display: flex;
+    }
+
+    .nf-sat-mob-search {
+        width: 100%;
+        padding: 8px 12px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: rgba(15, 23, 42, 0.9);
+        color: #f8fafc;
+        font-size: 13px;
+        outline: none;
+    }
+
+    .nf-sat-mob-search:focus {
+        border-color: #38bdf8;
+    }
+
+    .nf-sat-grid-wrap {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding: 8px 10px calc(76px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .nf-sat-grid-wrap::-webkit-scrollbar {
+        display: none;
+    }
+
+    .nf-sat-mob-bnav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 30;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+        background: rgba(8, 17, 32, 0.97);
+        border-top: 1px solid rgba(56, 189, 248, 0.25);
+        backdrop-filter: blur(14px);
+    }
+
+    .nf-sat-bnav-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 4px 2px;
+        min-width: 0;
+        border: none;
+        background: none;
+        color: #94a3b8;
+        font-size: 10px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+
+    .nf-sat-bnav-btn.cc-on { color: #38bdf8; }
+    .nf-sat-bnav-btn.eq-on { color: #22d3ee; }
+    .nf-sat-bnav-btn.ads-on { color: #f59e0b; }
+    .nf-sat-bnav-btn.nf-sat-bnav-exit { color: #f87171; }
+
+    .nf-sat-grid-wrap:not(.mobile-grid-mode) .nf-sat-grid-inner {
+        display: none;
+    }
+
+    .nf-sat-grid-wrap:not(.mobile-grid-mode) .nf-sat-mobile-cards {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .nf-sat-grid-wrap.mobile-grid-mode .nf-sat-mobile-cards {
+        display: none;
+    }
+
+    .nf-sat-mcard {
+        display: grid;
+        grid-template-columns: 68px minmax(0, 1fr);
+        gap: 10px;
+        align-items: center;
+        padding: 10px;
+        border-radius: 10px;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        background: linear-gradient(180deg, rgba(18, 34, 62, 0.9), rgba(10, 20, 38, 0.95));
+        color: #f8fafc;
+        text-align: left;
+        cursor: pointer;
+        width: 100%;
+        touch-action: manipulation;
+    }
+
+    .nf-sat-mcard.selected,
+    .nf-sat-mcard.tuned {
+        border-color: #38bdf8;
+        background: linear-gradient(180deg, rgba(22, 65, 114, 0.94), rgba(12, 34, 66, 0.98));
+        box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .nf-sat-mcard-badge {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 6px 4px;
+        border-radius: 8px;
+        border-left: 3px solid #38bdf8;
+        background: rgba(6, 14, 28, 0.88);
+    }
+
+    .nf-sat-mcard-num {
+        font-size: 16px;
+        font-weight: 800;
+        line-height: 1.1;
+        color: #f8fafc;
+    }
+
+    .nf-sat-mcard-call {
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.4px;
+        margin-top: 2px;
+        max-width: 58px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .nf-sat-mcard-body {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    .nf-sat-mcard-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+    }
+
+    .nf-sat-mcard-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: #ffffff;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nf-sat-mcard-live {
+        display: none;
+        flex: 0 0 auto;
+        font-size: 9px;
+        font-weight: 800;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: #ef4444;
+        color: #ffffff;
+        letter-spacing: 0.4px;
+    }
+
+    .nf-sat-mcard.tuned .nf-sat-mcard-live {
+        display: inline-flex;
+    }
+
+    .nf-sat-mcard-ep {
+        font-size: 12px;
+        color: #93c5fd;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nf-sat-mcard-prog {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 2px;
+    }
+
+    .nf-sat-mcard-prog .nf-sat-progress {
+        flex: 1;
+        height: 4px;
+    }
+
+    .nf-sat-mcard-end {
+        font-size: 10px;
+        color: #94a3b8;
+        white-space: nowrap;
+    }
+
+    .nf-sat-mcard-next {
+        font-size: 11px;
+        color: #94a3b8;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nf-sat-mob-empty {
+        padding: 28px 14px;
+        text-align: center;
+        color: #94a3b8;
+        font-size: 14px;
+    }
+}
+
+/* Compact stacked Full-Screen Live TV OSD on phones in BOTH portrait AND landscape! */
+@media (max-width: 960px), (max-height: 520px) {
+    .nf-sat-osd {
+        left: max(8px, env(safe-area-inset-left, 8px));
+        right: max(8px, env(safe-area-inset-right, 8px));
+        bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+        flex-direction: column;
+        align-items: stretch;
+        padding: 8px 12px;
+        gap: 7px;
+        max-height: 46vh;
+        overflow: hidden;
+    }
+
+    .nf-sat-osd-left {
+        min-width: 0;
+        width: 100%;
+        gap: 10px;
+        align-items: center;
+    }
+
+    .nf-sat-osd-ch-badge {
+        padding: 4px 10px;
+        min-width: 58px;
+        flex-shrink: 0;
+    }
+
+    .nf-sat-osd-num {
+        font-size: 18px;
+    }
+
+    .nf-sat-osd-meta {
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .nf-sat-osd-title-row {
+        flex-wrap: nowrap;
+        min-width: 0;
+    }
+
+    .nf-sat-osd-title {
+        font-size: 15px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nf-sat-osd-ep,
+    .nf-sat-osd-next {
+        font-size: 11.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nf-sat-osd-controls {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        gap: 6px;
+        justify-content: space-between;
+        width: 100%;
+    }
+
+    .nf-sat-osd-controls::-webkit-scrollbar {
+        display: none;
+    }
+
+    .nf-sat-osd-controls .nf-sat-btn {
+        flex: 1 1 0;
+        text-align: center;
+        padding: 7px 6px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    /* Mobile & landscape Full Screen: swipe already flips channels and Exit returns to Guide */
+    #nf-sat-fs-guide,
+    #nf-sat-ch-down,
+    #nf-sat-ch-up,
+    #nf-sat-fs-last,
+    #nf-sat-fs-random,
+    #nf-sat-fs-mute {
+        display: none;
+    }
+
+    .nf-sat-osd-nextch {
+        display: flex;
+    }
+
+    .nf-sat-shell.is-fullscreen .nf-sat-stage:has(.nf-sat-osd.visible) .nf-sat-cc-overlay {
+        bottom: 164px;
+    }
+}
+
+/* Portrait phone Full-Screen Live TV OSD: stack Next Channel Down neatly above controls */
+@media (max-width: 599px) {
+    .nf-sat-osd {
+        max-height: 54vh;
+    }
+
+    .nf-sat-osd-top {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+
+    .nf-sat-osd-nextch {
+        flex: 0 0 auto;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        padding: 6px 10px;
+    }
+}
+
+/* Unfolded foldable / tablet: 2-column channel surf cards */
+@media (min-width: 560px) and (max-width: 860px) {
+    .nf-sat-grid-wrap:not(.mobile-grid-mode) .nf-sat-mobile-cards {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* Mobile Hero 6-Slide Dots, End-of-Row Explore All Card, Search/Category Type Filters */
+.nf-hero-mobile-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin-top: 12px;
+}
+
+.nf-hero-mobile-dot {
+    width: 7px;
+    height: 7px;
+    padding: 0;
+    border-radius: 999px;
+    border: none;
+    background: rgba(255, 255, 255, 0.32);
+    cursor: pointer;
+    transition: width 0.22s ease, background-color 0.22s ease;
+}
+
+.nf-hero-mobile-dot.active {
+    width: 22px;
+    background: #ffffff;
+}
+
+.nf-card-see-all {
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: var(--nf-card-radius);
+    background: linear-gradient(145deg, rgba(36, 36, 36, 0.92), rgba(20, 20, 20, 0.96));
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+
+.nf-card-see-all:hover {
+    border-color: rgba(255, 255, 255, 0.55);
+    background: linear-gradient(145deg, rgba(50, 50, 50, 0.96), rgba(26, 26, 26, 0.98));
+}
+
+.nf-see-all-inner {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 12px;
+    text-align: center;
+}
+
+.nf-card-see-all.nf-card-poster-mobile .nf-see-all-inner {
+    aspect-ratio: 2 / 3;
+}
+
+.nf-see-all-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    line-height: 1;
+    margin-bottom: 4px;
+}
+
+.nf-see-all-label {
+    font-size: 14px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.nf-see-all-count {
+    font-size: 12px;
+    color: #b3b3b3;
+}
+
+.nf-cat-type-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px;
+    margin-bottom: 18px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.nf-cat-type-pill {
+    padding: 8px 18px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: #d1d5db;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.nf-cat-type-pill.active {
+    background: #ffffff;
+    color: #141414 !important;
+}
+
+.nf-search-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.nf-search-title-group,
+.nf-explore-head-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.nf-type-filter-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.nf-type-pill {
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(255, 255, 255, 0.08);
+    color: #e5e5e5;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.nf-type-pill.active {
+    background: #ffffff;
+    color: #141414 !important;
+    border-color: #ffffff;
+}
+
+.nf-load-more-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 24px 0 10px;
+}
+
+.nf-load-more-btn {
+    padding: 10px 26px !important;
+    height: auto !important;
+    font-size: 14px !important;
+}
