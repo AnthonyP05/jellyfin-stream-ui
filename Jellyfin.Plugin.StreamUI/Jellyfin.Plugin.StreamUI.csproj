@@ -8,6 +8,12 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
+  <!-- The DLL records where its .pdb was built. Release builds record a neutral folder instead of the builder's own;
+       Debug builds keep the real paths so a debugger finds the sources. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <PathMap>$(MSBuildProjectDirectory)=/_/Jellyfin.Plugin.StreamUI</PathMap>
+  </PropertyGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
@@ -26,11 +32,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Configuration\configPage.html" />
-    <EmbeddedResource Include="Web\stream-ui.css" />
-    <EmbeddedResource Include="Web\stream-ui.js" />
-    <EmbeddedResource Include="Web\sat-tv.js" />
-    <EmbeddedResource Include="Web\hls.light.min.js" />
+    <!-- Explicit names: without them MSBuild may take the ".min." in a file name for a language code and move the file
+         to a satellite assembly. -->
+    <EmbeddedResource Include="Configuration\configPage.html" LogicalName="Jellyfin.Plugin.StreamUI.Configuration.configPage.html" WithCulture="false" />
+    <EmbeddedResource Include="Web\stream-ui.css" LogicalName="Jellyfin.Plugin.StreamUI.Web.stream-ui.css" WithCulture="false" />
+    <EmbeddedResource Include="Web\stream-ui.js" LogicalName="Jellyfin.Plugin.StreamUI.Web.stream-ui.js" WithCulture="false" />
+    <EmbeddedResource Include="Web\sat-tv.js" LogicalName="Jellyfin.Plugin.StreamUI.Web.sat-tv.js" WithCulture="false" />
+    <EmbeddedResource Include="Web\hls.light.min.js" LogicalName="Jellyfin.Plugin.StreamUI.Web.hls.light.min.js" WithCulture="false" />
   </ItemGroup>
 
 </Project>
