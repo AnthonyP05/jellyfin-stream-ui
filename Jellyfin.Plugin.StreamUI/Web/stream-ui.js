@@ -486,6 +486,13 @@
         apiFetchText: (path, options = {}) => forCurrentSession(async () => (await apiRequest(path, options)).text(), rejectStale)
     };
 
+    // For url('...') in a style attribute. The browser undoes esc() before it reads the CSS, so characters that could
+    // end the string there are percent-encoded instead.
+    function cssUrl(url) {
+        const safe = String(url || '').replace(/['"()\\\s]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+        return `url('${esc(safe)}')`;
+    }
+
     function brandRibbonSvg(size) {
         const letter = ((state.config.brandName || 'S').trim()[0] || 'S').toUpperCase();
         return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="20" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-weight="900" font-size="22" fill="var(--sui-accent)">${esc(letter)}</text></svg>`;
@@ -1380,7 +1387,7 @@
             <div class="sui-nextep-top">
                 <img class="sui-nextep-thumb" src="${esc(thumbUrl)}" alt="${esc(next.name)}">
                 <div class="sui-nextep-meta">
-                    <div class="sui-nextep-kicker">Up Next &bull; S${next.seasonNumber}:E${next.episodeNumber}</div>
+                    <div class="sui-nextep-kicker">Up Next &bull; S${esc(next.seasonNumber)}:E${esc(next.episodeNumber)}</div>
                     <h4 class="sui-nextep-title">${esc(next.name)}</h4>
                     <p class="sui-nextep-desc">${esc(next.overview || next.seriesName)}</p>
                 </div>
@@ -1764,9 +1771,9 @@
         state.configServer = server;
         state.heroMuted = state.config.autoMuteTrailers !== false;
         state.modalMuted = state.config.autoMuteTrailers !== false;
-        if (state.config.accentColor) {
-            document.documentElement.style.setProperty('--sui-accent', state.config.accentColor);
-        }
+        const accent = state.config.accentColor;
+        const isColor = !!accent && (!window.CSS || !CSS.supports || CSS.supports('color', accent));
+        document.documentElement.style.setProperty('--sui-accent', isColor ? accent : DEFAULT_CONFIG.accentColor);
         return loaded;
     }
 
@@ -2184,7 +2191,7 @@
         const isAdmin = !!(state.user && state.user.Policy && state.user.Policy.IsAdministrator);
         const initial = (userName[0] || 'U').toUpperCase();
         const avatarImg = (state.user && state.user.PrimaryImageTag)
-            ? `<img src="${getServerBase()}/Users/${state.user.Id}/Images/Primary?tag=${encodeURIComponent(state.user.PrimaryImageTag)}&maxWidth=96" alt="${esc(userName)}">`
+            ? `<img src="${esc(`${getServerBase()}/Users/${state.user.Id}/Images/Primary?tag=${encodeURIComponent(state.user.PrimaryImageTag)}&maxWidth=96`)}" alt="${esc(userName)}">`
             : esc(initial);
 
         const brandHtml = cfg.logoUrl
@@ -2265,12 +2272,12 @@
             return '<div style="padding:18px;text-align:center;color:#999;font-size:13px;">No recent additions yet.</div>';
         }
         return recent.map(item => `
-            <button class="sui-notif-item" data-open-modal="${item.Id}">
+            <button class="sui-notif-item" data-open-modal="${esc(item.Id)}">
                 <img class="sui-notif-thumb" src="${esc(imgUrl(item, 'Thumb', 320))}" alt="">
                 <div class="sui-notif-info">
                     <div class="sui-notif-label">New ${item.Type === 'Series' ? 'Series' : 'Arrival'}</div>
                     <div class="sui-notif-title">${esc(item.Name)}</div>
-                    <div class="sui-notif-meta">${item.ProductionYear || ''} ${item.OfficialRating ? '&bull; ' + esc(item.OfficialRating) : ''}</div>
+                    <div class="sui-notif-meta">${esc(item.ProductionYear)} ${item.OfficialRating ? '&bull; ' + esc(item.OfficialRating) : ''}</div>
                 </div>
             </button>
         `).join('');
@@ -2860,7 +2867,7 @@
         const poster = imgUrl(item, 'Primary', 900, 92);
         const cta = getPlayCtaInfo(item);
         const kickerText = item.Type === 'Series' ? 'SERIES' : 'FILM';
-        const genresLine = (item.Genres || []).slice(0, 3).join(' &bull; ');
+        const genresLine = (item.Genres || []).slice(0, 3).map(esc).join(' &bull; ');
         // Shared by the mobile and desktop layouts
         const logoOrTitleHtml = logo
             ? `<img class="sui-hero-logo" src="${esc(logo)}" alt="${esc(item.Name)}">`
@@ -2870,7 +2877,7 @@
         if (isMobileViewport()) {
             return `
                 <section class="sui-hero" id="sui-hero">
-                    <div class="sui-hero-mobile-glow" style="background-image:url('${esc(poster || backdrop)}')"></div>
+                    <div class="sui-hero-mobile-glow" style="background-image:${cssUrl(poster || backdrop)}"></div>
                     <div class="sui-hero-mobile-card">
                         <div class="sui-hero-media">
                             <img class="sui-hero-backdrop" src="${esc(poster || backdrop)}" alt="${esc(item.Name)}">
@@ -2887,7 +2894,7 @@
                                 ${genresLine ? `<div class="sui-hero-mobile-genres">${genresLine}</div>` : ''}
                                 <div class="sui-hero-actions">
                                     ${playBtnHtml}
-                                    <button class="sui-btn sui-btn-info ${isFav ? 'active' : ''}" id="sui-hero-list" data-sui-fav-btn="${item.Id}" data-sui-fav-variant="pill" type="button">${isFav ? ICONS.check : ICONS.plus} <span>My List</span></button>
+                                    <button class="sui-btn sui-btn-info ${isFav ? 'active' : ''}" id="sui-hero-list" data-sui-fav-btn="${esc(item.Id)}" data-sui-fav-variant="pill" type="button">${isFav ? ICONS.check : ICONS.plus} <span>My List</span></button>
                                 </div>
                             </div>
                         </div>
@@ -2934,7 +2941,7 @@
                         <div class="sui-hero-actions">
                             ${playBtnHtml}
                             <button class="sui-btn sui-btn-info" id="sui-hero-info" type="button">${ICONS.info} <span>More Info</span></button>
-                            <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-hero-list" data-sui-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">
+                            <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-hero-list" data-sui-fav-btn="${esc(item.Id)}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">
                                 ${isFav ? ICONS.check : ICONS.plus}
                             </button>
                         </div>
@@ -3390,7 +3397,7 @@
         const logo = (!mobile && !hasTitledThumb) ? imgUrl(item, 'Logo', 280) : '';
 
         return `
-            <article class="sui-card ${mobile ? 'sui-card-poster-mobile' : ''} ${options.badgeRecent ? 'has-recent-badge' : ''}" data-item-id="${item.Id}" tabindex="0" role="button" aria-label="${esc(item.Name)}">
+            <article class="sui-card ${mobile ? 'sui-card-poster-mobile' : ''} ${options.badgeRecent ? 'has-recent-badge' : ''}" data-item-id="${esc(item.Id)}" tabindex="0" role="button" aria-label="${esc(item.Name)}">
                 <div class="sui-card-thumb-wrap">
                     <img class="sui-card-img" src="${esc(thumb)}" alt="${esc(item.Name)}" loading="lazy">
                     <div class="sui-card-gradient"></div>
@@ -3410,19 +3417,19 @@
         const isEp = item.Type === 'Episode';
         const isUpNext = item._cwMode === 'upnext' || pct === 0;
         const title = isEp ? (item.SeriesName || item.Name) : item.Name;
-        const code = isEp ? epCode(item) : '';
+        const code = isEp ? esc(epCode(item)) : '';
         const sub = isEp
             ? (isUpNext ? `${code} &bull; ${esc(item.Name)}` : `${code} &bull; ${getRemainingLabel(item)}`)
             : getRemainingLabel(item);
         const infoTargetId = (isEp && item.SeriesId) ? item.SeriesId : item.Id;
 
         return `
-            <article class="sui-card sui-cw-card" data-item-id="${item.Id}" data-info-id="${infoTargetId}" data-resume-card="1" tabindex="0" role="button" aria-label="${esc(title)}">
+            <article class="sui-card sui-cw-card" data-item-id="${esc(item.Id)}" data-info-id="${esc(infoTargetId)}" data-resume-card="1" tabindex="0" role="button" aria-label="${esc(title)}">
                 <div class="sui-card-thumb-wrap">
                     <img class="sui-card-img" src="${esc(thumb)}" alt="${esc(title)}" loading="lazy">
                     <div class="sui-card-gradient"></div>
                     ${isUpNext ? `<span class="sui-cw-upnext-pill">Up Next</span>` : ''}
-                    <button class="sui-cw-play-badge" data-cw-play="${item.Id}" type="button" aria-label="${isUpNext ? 'Play next' : 'Resume'} ${esc(title)}">${ICONS.play}</button>
+                    <button class="sui-cw-play-badge" data-cw-play="${esc(item.Id)}" type="button" aria-label="${isUpNext ? 'Play next' : 'Resume'} ${esc(title)}">${ICONS.play}</button>
                     <div class="sui-card-overlay-title">${esc(title)}</div>
                 </div>
                 ${!isUpNext ? `<div class="sui-cw-progress-bar-outer"><div class="sui-progress-fill" style="width:${pct}%"></div></div>` : `<div style="height:10px;"></div>`}
@@ -3430,7 +3437,7 @@
                     <span class="sui-cw-meta">${sub}</span>
                     ${isMobileViewport() ? `
                         <span class="sui-cw-mini-actions">
-                            <button class="sui-cw-mini-btn" data-cw-remove="${item.Id}" aria-label="Remove from Continue Watching" title="Remove from Continue Watching" type="button">${ICONS.closeSmall}</button>
+                            <button class="sui-cw-mini-btn" data-cw-remove="${esc(item.Id)}" aria-label="Remove from Continue Watching" title="Remove from Continue Watching" type="button">${ICONS.closeSmall}</button>
                         </span>
                     ` : ''}
                 </div>
@@ -3444,7 +3451,7 @@
         const xPos = rank === 10 ? 2 : 14;
         const usRankTag = (!item._isTop10Fallback && item._usChartRank) ? ` (U.S. #${item._usChartRank})` : '';
         return `
-            <article class="sui-top10-card" data-item-id="${item.Id}" tabindex="0" role="button" aria-label="Number ${rank}: ${esc(item.Name)}${esc(usRankTag)}" title="#${rank}: ${esc(item.Name)}${esc(usRankTag)}">
+            <article class="sui-top10-card" data-item-id="${esc(item.Id)}" tabindex="0" role="button" aria-label="Number ${rank}: ${esc(item.Name)}${esc(usRankTag)}" title="#${rank}: ${esc(item.Name)}${esc(usRankTag)}">
                 <svg class="sui-top10-rank-svg" viewBox="0 0 110 190" aria-hidden="true">
                     <text x="${xPos}" y="168" font-family="Impact, 'Arial Black', sans-serif" font-weight="900" font-size="${fontSize}" fill="#050505" stroke="#595959" stroke-width="4.5" letter-spacing="-8">${rank}</text>
                 </svg>
@@ -3890,16 +3897,16 @@
             <div class="sui-hover-body">
                 <div class="sui-hover-actions">
                     <button class="sui-hover-play-circle sui-tooltip-btn" id="sui-hover-play" data-tooltip="${esc(cta.label)}" aria-label="${esc(cta.label)}" type="button">${ICONS.play}</button>
-                    <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-hover-list" data-sui-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="My List" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
-                    <button class="sui-btn-circle sui-tooltip-btn ${isLiked ? 'active' : ''}" id="sui-hover-like" data-sui-like-btn="${item.Id}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" aria-label="Like" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
-                    <button class="sui-btn-circle sui-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="sui-hover-watched" data-sui-watched-btn="${item.Id}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" aria-label="${isPlayed ? 'Mark unwatched' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
+                    <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-hover-list" data-sui-fav-btn="${esc(item.Id)}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="My List" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
+                    <button class="sui-btn-circle sui-tooltip-btn ${isLiked ? 'active' : ''}" id="sui-hover-like" data-sui-like-btn="${esc(item.Id)}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" aria-label="Like" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
+                    <button class="sui-btn-circle sui-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="sui-hover-watched" data-sui-watched-btn="${esc(item.Id)}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" aria-label="${isPlayed ? 'Mark unwatched' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
                     ${activeCw ? `<button class="sui-btn-circle sui-tooltip-btn" id="sui-hover-remove-cw" data-tooltip="Remove from Row" aria-label="Remove from Continue Watching" type="button">${ICONS.closeSmall}</button>` : ''}
                     <button class="sui-btn-circle sui-tooltip-btn sui-hover-more-circle" id="sui-hover-more" data-tooltip="Episodes &amp; Info" aria-label="More Info" type="button">${ICONS.chevronDown}</button>
                 </div>
                 ${activeCw && cwPct > 0 ? `
                     <div class="sui-hover-progress-wrap">
                         <div class="sui-progress-track"><div class="sui-progress-fill" style="width:${cwPct}%"></div></div>
-                        <span>${activeCw.Type === 'Episode' ? `${epCode(activeCw)} &bull; ` : ''}${getRemainingLabel(activeCw)}</span>
+                        <span>${activeCw.Type === 'Episode' ? `${esc(epCode(activeCw))} &bull; ` : ''}${getRemainingLabel(activeCw)}</span>
                     </div>
                 ` : ''}
                 <h4 class="sui-hover-title">${esc(item.Name)}</h4>
@@ -4181,9 +4188,9 @@
         const actionsHtml = `
             <div class="sui-hero-actions">
                 <button class="sui-btn sui-btn-play" id="sui-modal-play" type="button">${playLabelHtml(cta.label)}</button>
-                <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-modal-fav" data-sui-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
-                <button class="sui-btn-circle sui-tooltip-btn ${isLiked ? 'active' : ''}" id="sui-modal-like" data-sui-like-btn="${item.Id}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
-                <button class="sui-btn-circle sui-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="sui-modal-watched" data-sui-watched-btn="${item.Id}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
+                <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-modal-fav" data-sui-fav-btn="${esc(item.Id)}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
+                <button class="sui-btn-circle sui-tooltip-btn ${isLiked ? 'active' : ''}" id="sui-modal-like" data-sui-like-btn="${esc(item.Id)}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
+                <button class="sui-btn-circle sui-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="sui-modal-watched" data-sui-watched-btn="${esc(item.Id)}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
             </div>
         `;
         const rightHtml = state.modalTrailers.length ? `
@@ -4306,7 +4313,7 @@
                                 ${audio.map((s, idx) => {
                                     const label = formatStreamOptionLabel(s, idx);
                                     const sel = String(s.Index) === selectedAudioIdx ? 'selected' : '';
-                                    return `<option value="${s.Index}" data-lang="${esc(s.Language || '')}" ${sel}>${esc(label)}</option>`;
+                                    return `<option value="${esc(s.Index)}" data-lang="${esc(s.Language || '')}" ${sel}>${esc(label)}</option>`;
                                 }).join('')}
                             </select>
                         </label>
@@ -4319,7 +4326,7 @@
                                 ${subs.map((s, idx) => {
                                     const label = formatStreamOptionLabel(s, idx);
                                     const sel = String(s.Index) === selectedSubIdx ? 'selected' : '';
-                                    return `<option value="${s.Index}" data-lang="${esc(s.Language || '')}" ${sel}>${esc(label)}</option>`;
+                                    return `<option value="${esc(s.Index)}" data-lang="${esc(s.Language || '')}" ${sel}>${esc(label)}</option>`;
                                 }).join('')}
                             </select>
                         </label>
@@ -4359,7 +4366,7 @@
                 <div class="sui-modal-section-head">
                     <h3 class="sui-modal-section-title">Episodes</h3>
                     <select class="sui-genre-select" id="sui-season-select" aria-label="Select season">
-                        ${state.modalSeasons.map(s => `<option value="${s.Id}" ${s.Id === state.modalSelectedSeasonId ? 'selected' : ''}>${esc(s.Name)}</option>`).join('')}
+                        ${state.modalSeasons.map(s => `<option value="${esc(s.Id)}" ${s.Id === state.modalSelectedSeasonId ? 'selected' : ''}>${esc(s.Name)}</option>`).join('')}
                     </select>
                 </div>
                 <div class="sui-episode-list" id="sui-episode-list">
@@ -4393,8 +4400,8 @@
             const subBits = [airStr ? esc(airStr) : '', epRating].filter(Boolean).join(' &bull; ');
 
             return `
-                <div class="sui-episode-row ${isCurrent ? 'current-upnext' : ''} ${isPlayed ? 'is-watched' : ''}" data-play-episode="${ep.Id}" role="button" tabindex="0">
-                    <div class="sui-episode-num">${ep.IndexNumber || (idx + 1)}</div>
+                <div class="sui-episode-row ${isCurrent ? 'current-upnext' : ''} ${isPlayed ? 'is-watched' : ''}" data-play-episode="${esc(ep.Id)}" role="button" tabindex="0">
+                    <div class="sui-episode-num">${esc(ep.IndexNumber || (idx + 1))}</div>
                     <div class="sui-episode-thumb-wrap">
                         <img class="sui-episode-thumb" src="${esc(thumb)}" alt="${esc(ep.Name)}" loading="lazy">
                         <div class="sui-episode-play-icon"><span class="sui-episode-play-ring">${ICONS.play}</span></div>
@@ -4405,7 +4412,7 @@
                             <span class="sui-episode-name">${esc(ep.Name)}</span>
                             <span class="sui-episode-head-right">
                                 <span class="sui-episode-runtime">${formatRuntime(ep.RunTimeTicks)}</span>
-                                <button class="sui-ep-watched-btn ${isPlayed ? 'active watched-active' : ''}" data-ep-watched="${ep.Id}" data-sui-watched-btn="${ep.Id}" title="${isPlayed ? 'Watched (click to undo)' : 'Mark episode watched'}" aria-label="${isPlayed ? 'Mark episode unwatched' : 'Mark episode watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
+                                <button class="sui-ep-watched-btn ${isPlayed ? 'active watched-active' : ''}" data-ep-watched="${esc(ep.Id)}" data-sui-watched-btn="${esc(ep.Id)}" title="${isPlayed ? 'Watched (click to undo)' : 'Mark episode watched'}" aria-label="${isPlayed ? 'Mark episode unwatched' : 'Mark episode watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
                             </span>
                         </div>
                         ${subBits ? `<div class="sui-episode-submeta">${subBits}</div>` : ''}
@@ -4444,13 +4451,13 @@
                     ${state.modalSimilar.map(sim => {
                         const simMatch = computeMatchScore(sim);
                         return `
-                        <div class="sui-similar-card" data-open-similar="${sim.Id}" role="button" tabindex="0">
+                        <div class="sui-similar-card" data-open-similar="${esc(sim.Id)}" role="button" tabindex="0">
                             <div class="sui-similar-thumb-wrap">
                                 <img class="sui-similar-thumb" src="${esc(imgUrl(sim, 'Backdrop', 440))}" alt="${esc(sim.Name)}" loading="lazy">
                             </div>
                             <div class="sui-similar-body">
                                 <div class="sui-similar-meta">
-                                    <span>${sim.OfficialRating ? `<span class="sui-badge">${esc(sim.OfficialRating)}</span>` : ''} ${sim.ProductionYear || ''}</span>
+                                    <span>${sim.OfficialRating ? `<span class="sui-badge">${esc(sim.OfficialRating)}</span>` : ''} ${esc(sim.ProductionYear)}</span>
                                     ${simMatch !== null ? `<span class="sui-match">${simMatch}%</span>` : ''}
                                 </div>
                                 <h4 class="sui-similar-title">${esc(sim.Name)}</h4>
