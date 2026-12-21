@@ -496,6 +496,28 @@
         apiFetchText: (path, options = {}) => forCurrentSession(async () => (await apiRequest(path, options)).text(), rejectStale)
     };
 
+    // Jellyfin can list a picture it then can't deliver. Try the title's other pictures before leaving the place broken.
+    const IMAGE_FALLBACKS = { Thumb: ['Backdrop/0', 'Primary'], Backdrop: ['Primary'], Primary: ['Backdrop/0'] };
+
+    function onImageError(e) {
+        const img = e.target;
+        // The details have a longer list of their own for the large picture
+        if (img.tagName !== 'IMG' || !img.closest('#sui-root, #sui-nextep-overlay') || img.matches('.sui-modal-hero-img')) return;
+        const parts = (img.getAttribute('src') || '').match(/^(.*\/Items\/[^/]+\/Images\/)(Thumb|Backdrop|Primary)(?:\/0)?\?(.*)$/);
+        if (!parts) return;
+        const [, item, type, query] = parts;
+        const left = img.dataset.suiFallbacks === undefined ? IMAGE_FALLBACKS[type].slice() : img.dataset.suiFallbacks.split(',').filter(Boolean);
+        const next = left.shift();
+        img.dataset.suiFallbacks = left.join(',');
+        if (next) {
+            const params = new URLSearchParams(query);
+            params.delete('tag'); // belongs to the picture that failed
+            img.src = `${item}${next}?${params}`;
+        } else if (img.matches('.sui-nextep-thumb, .sui-episode-thumb, .sui-similar-thumb, .sui-notif-thumb')) {
+            img.style.visibility = 'hidden'; // the name stands next to it; elsewhere the alternative text shows it
+        }
+    }
+
     // For url('...') in a style attribute. The browser undoes esc() before it reads the CSS, so characters that could
     // end the string there are percent-encoded instead.
     function cssUrl(url) {
@@ -2244,6 +2266,8 @@
                 document.querySelectorAll('.sui-dropdown-wrap.open').forEach(el => el.classList.remove('open'));
             }
         }, true);
+
+        document.addEventListener('error', onImageError, true); // image errors don't bubble
 
         ['pointerover', 'pointerdown'].forEach(type => {
             document.addEventListener(type, (e) => { state.lastPointerType = e.pointerType; }, { capture: true, passive: true });
