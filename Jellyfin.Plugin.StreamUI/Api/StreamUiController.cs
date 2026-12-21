@@ -11,6 +11,7 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace Jellyfin.Plugin.StreamUI.Api;
 
@@ -30,7 +31,7 @@ public class StreamUiController : ControllerBase
     private static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
     private static readonly TimeSpan StreamSignatureLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan CommercialSignatureLifetime = TimeSpan.FromMinutes(15);
-    private static readonly ConcurrentDictionary<string, byte[]> EmbeddedAssetCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, EmbeddedAsset> EmbeddedAssetCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly object CatalogCacheLock = new();
     private static DateTime _catalogMetaCachedAt = DateTime.MinValue;
@@ -427,24 +428,29 @@ public class StreamUiController : ControllerBase
             return NotFound();
         }
 
-        var bytes = EmbeddedAssetCache.GetOrAdd(resourceName, static key =>
+        var asset = EmbeddedAssetCache.GetOrAdd(resourceName, static key =>
         {
             using var stream = typeof(Plugin).Assembly.GetManifestResourceStream(key);
-            if (stream is null) return [];
+            if (stream is null) return new EmbeddedAsset([], EntityTagHeaderValue.Any);
             using var ms = new MemoryStream();
             stream.CopyTo(ms);
-            return ms.ToArray();
+            var bytes = ms.ToArray();
+
+            // Strong validator from the content hash, so a revalidation after max-age can be answered with 304
+            return new EmbeddedAsset(bytes, new EntityTagHeaderValue($"\"{Convert.ToHexStringLower(SHA256.HashData(bytes))}\""));
         });
 
-        if (bytes.Length == 0)
+        if (asset.Bytes.Length == 0)
         {
             return NotFound();
         }
 
         // Assets are version-busted via ?v={version} in index.html so browser caching is safe and fast
         Response.Headers.CacheControl = "public, max-age=3600";
-        return File(bytes, contentType);
+        return File(asset.Bytes, contentType, lastModified: null, entityTag: asset.ETag);
     }
+
+    private sealed record EmbeddedAsset(byte[] Bytes, EntityTagHeaderValue ETag);
 
     /// <summary>
     /// Resolves local and remote trailers for a library item according to the configured TrailerSourceMode.

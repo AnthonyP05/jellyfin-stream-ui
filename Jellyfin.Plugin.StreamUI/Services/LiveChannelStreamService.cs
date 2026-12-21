@@ -127,18 +127,19 @@ public sealed class LiveChannelStreamService : IDisposable
         // resetting MEDIA-SEQUENCE mid-stream on the same player instance.
         if (!string.IsNullOrWhiteSpace(expectedSegmentKey))
         {
-            var matching = _sessionsById.Values.FirstOrDefault(s =>
+            // Enumerate the dictionary directly (lock-free) instead of copying .Values on every poll.
+            var chKey = BuildChannelKey(channelId, commercialsEnabled);
+            var matching = _sessionsById.Select(kvp => kvp.Value).FirstOrDefault(s =>
                 !s.IsDisposed
                 && !s.HasFailed
-                && string.Equals(s.ChannelKey, BuildChannelKey(channelId, commercialsEnabled), StringComparison.OrdinalIgnoreCase)
+                && string.Equals(s.ChannelKey, chKey, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(s.Target.SegmentKey, expectedSegmentKey, StringComparison.Ordinal));
             if (matching is not null)
             {
                 matching.Touch();
-                var readyExisting = await WaitForFirstSegmentAsync(matching, cancellationToken).ConfigureAwait(false);
-                if (readyExisting)
+                if (await WaitForFirstSegmentAsync(matching, cancellationToken).ConfigureAwait(false) is { } existingIndex)
                 {
-                    return BuildWallClockPlaylist(matching, querySuffix, DateTime.UtcNow);
+                    return BuildWallClockPlaylist(matching, existingIndex, querySuffix, DateTime.UtcNow);
                 }
             }
         }
@@ -169,7 +170,7 @@ public sealed class LiveChannelStreamService : IDisposable
             return null;
         }
 
-        if (!ready && session.UsedVaapi && !session.TriedSoftwareFallback)
+        if (ready is null && session.UsedVaapi && !session.TriedSoftwareFallback)
         {
             // VAAPI failed on this file (e.g., unusual pixel format/decoder); immediately retry with software libx264
             _logger.LogWarning("Shared Live TV VAAPI stream failed for {Channel} ({File}); retrying with libx264.", channelId, target.FilePath);
@@ -180,14 +181,14 @@ public sealed class LiveChannelStreamService : IDisposable
             }
         }
 
-        if (!ready || session is null)
+        if (ready is not { } index || session is null)
         {
             return null;
         }
 
         session.Touch();
         session.MarkServedPlaylist();
-        return BuildWallClockPlaylist(session, querySuffix, DateTime.UtcNow);
+        return BuildWallClockPlaylist(session, index, querySuffix, DateTime.UtcNow);
     }
 
     /// <summary>
@@ -606,33 +607,33 @@ public sealed class LiveChannelStreamService : IDisposable
         return (w, h);
     }
 
-    private static async Task<bool> WaitForFirstSegmentAsync(ChannelSession session, CancellationToken ct)
+    // Returns the parsed index once init.mp4 and at least one segment exist, or null when that does not happen within 9 s.
+    private static async Task<ParsedIndex?> WaitForFirstSegmentAsync(ChannelSession session, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow.AddSeconds(9);
         var initPath = Path.Combine(session.WorkDir, "init.mp4");
-        var m3u8Path = Path.Combine(session.WorkDir, "index.m3u8");
 
         while (DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
         {
             if (session.IsDisposed || session.HasFailed)
             {
-                return false;
+                return null;
             }
 
-            if (File.Exists(initPath) && File.Exists(m3u8Path))
+            if (File.Exists(initPath))
             {
-                var parsed = ParseMasterIndex(m3u8Path);
+                var parsed = ReadPlaylistIndex(session);
                 if (parsed.Segments.Count >= 1)
                 {
-                    return true;
+                    return parsed;
                 }
             }
 
             if (session.HasExited)
             {
                 // Process ended before writing a single segment
-                var parsed = File.Exists(m3u8Path) ? ParseMasterIndex(m3u8Path) : default;
-                return File.Exists(initPath) && parsed.Segments is { Count: >= 1 };
+                var parsed = ReadPlaylistIndex(session);
+                return File.Exists(initPath) && parsed.Segments.Count >= 1 ? parsed : null;
             }
 
             try
@@ -641,27 +642,16 @@ public sealed class LiveChannelStreamService : IDisposable
             }
             catch (OperationCanceledException)
             {
-                return false;
+                return null;
             }
         }
 
-        return false;
+        return null;
     }
 
-    private static string? BuildWallClockPlaylist(ChannelSession session, string querySuffix, DateTime nowUtc)
+    // `parsed` is the index returned by WaitForFirstSegmentAsync for this request; it has at least one segment.
+    private static string BuildWallClockPlaylist(ChannelSession session, ParsedIndex parsed, string querySuffix, DateTime nowUtc)
     {
-        var m3u8Path = Path.Combine(session.WorkDir, "index.m3u8");
-        if (!File.Exists(m3u8Path))
-        {
-            return null;
-        }
-
-        var parsed = ParseMasterIndex(m3u8Path);
-        if (parsed.Segments.Count == 0)
-        {
-            return null;
-        }
-
         if (parsed.HasEndList)
         {
             session.MarkReachedEndList();
@@ -720,65 +710,93 @@ public sealed class LiveChannelStreamService : IDisposable
 
     private readonly record struct ParsedSegment(int Seq, double Duration, double EndSec, string FileName);
 
+    // Shared between concurrent playlist requests through the session cache: never mutate Segments.
     private readonly record struct ParsedIndex(List<ParsedSegment> Segments, bool HasEndList);
 
-    private static ParsedIndex ParseMasterIndex(string m3u8Path)
+    private sealed record CachedPlaylistIndex(long Length, DateTime LastWriteUtc, ParsedIndex Index);
+
+    /// <summary>
+    /// Reads and parses the session's index.m3u8. FFmpeg replaces the file about once per second while every
+    /// viewer polls the playlist about once per second, so the last parse is reused while the opened file's
+    /// length and last write time are unchanged.
+    /// </summary>
+    private static ParsedIndex ReadPlaylistIndex(ChannelSession session)
     {
-        var segments = new List<ParsedSegment>();
-        var hasEndList = false;
+        var m3u8Path = Path.Combine(session.WorkDir, "index.m3u8");
+        if (!File.Exists(m3u8Path))
+        {
+            return new ParsedIndex([], false);
+        }
 
         try
         {
-            string[] lines;
-            using (var fs = new FileStream(m3u8Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using var fs = new FileStream(m3u8Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var length = fs.Length;
+            var lastWriteUtc = File.GetLastWriteTimeUtc(fs.SafeFileHandle);
+            if (session.CachedIndex is { } cached && cached.Length == length && cached.LastWriteUtc == lastWriteUtc)
+            {
+                return cached.Index;
+            }
+
+            string content;
             using (var sr = new StreamReader(fs, Encoding.UTF8))
             {
-                lines = sr.ReadToEnd().Split('\n');
+                content = sr.ReadToEnd();
             }
 
-            var seq = 0;
-            double pendingDur = 0;
-            double cumSec = 0;
-
-            foreach (var rawLine in lines)
-            {
-                var line = rawLine.Trim();
-                if (line.Length == 0) continue;
-
-                if (line.StartsWith("#EXT-X-MEDIA-SEQUENCE:", StringComparison.Ordinal))
-                {
-                    if (int.TryParse(line["#EXT-X-MEDIA-SEQUENCE:".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeq))
-                    {
-                        seq = parsedSeq;
-                    }
-                }
-                else if (line.StartsWith("#EXTINF:", StringComparison.Ordinal))
-                {
-                    var val = line["#EXTINF:".Length..];
-                    var comma = val.IndexOf(',');
-                    if (comma >= 0) val = val[..comma];
-                    double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out pendingDur);
-                }
-                else if (line.Equals("#EXT-X-ENDLIST", StringComparison.Ordinal))
-                {
-                    hasEndList = true;
-                }
-                else if (!line.StartsWith('#'))
-                {
-                    var fileName = Path.GetFileName(line);
-                    if (SafeSegmentFileRegex.IsMatch(fileName))
-                    {
-                        var dur = pendingDur > 0 ? pendingDur : 1.0;
-                        cumSec += dur;
-                        segments.Add(new ParsedSegment(seq++, dur, cumSec, fileName));
-                        pendingDur = 0;
-                    }
-                }
-            }
+            var parsed = ParseMasterIndex(content);
+            session.CachedIndex = new CachedPlaylistIndex(length, lastWriteUtc, parsed);
+            return parsed;
         }
         catch
         {
             // Transient file swap while FFmpeg atomically replaces index.m3u8
+            return new ParsedIndex([], false);
+        }
+    }
+
+    private static ParsedIndex ParseMasterIndex(string content)
+    {
+        var segments = new List<ParsedSegment>();
+        var hasEndList = false;
+        var seq = 0;
+        double pendingDur = 0;
+        double cumSec = 0;
+
+        foreach (var rawLine in content.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0) continue;
+
+            if (line.StartsWith("#EXT-X-MEDIA-SEQUENCE:", StringComparison.Ordinal))
+            {
+                if (int.TryParse(line["#EXT-X-MEDIA-SEQUENCE:".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeq))
+                {
+                    seq = parsedSeq;
+                }
+            }
+            else if (line.StartsWith("#EXTINF:", StringComparison.Ordinal))
+            {
+                var val = line["#EXTINF:".Length..];
+                var comma = val.IndexOf(',');
+                if (comma >= 0) val = val[..comma];
+                double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out pendingDur);
+            }
+            else if (line.Equals("#EXT-X-ENDLIST", StringComparison.Ordinal))
+            {
+                hasEndList = true;
+            }
+            else if (!line.StartsWith('#'))
+            {
+                var fileName = Path.GetFileName(line);
+                if (SafeSegmentFileRegex.IsMatch(fileName))
+                {
+                    var dur = pendingDur > 0 ? pendingDur : 1.0;
+                    cumSec += dur;
+                    segments.Add(new ParsedSegment(seq++, dur, cumSec, fileName));
+                    pendingDur = 0;
+                }
+            }
         }
 
         return new ParsedIndex(segments, hasEndList);
@@ -917,6 +935,7 @@ public sealed class LiveChannelStreamService : IDisposable
         private volatile bool _everServedPlaylist;
         private volatile bool _isStopping;
         private volatile bool _disposed;
+        private volatile CachedPlaylistIndex? _cachedIndex;
 
         public ChannelSession(
             string sessionId,
@@ -953,6 +972,12 @@ public sealed class LiveChannelStreamService : IDisposable
         public bool EverServedPlaylist => _everServedPlaylist;
         public bool IsStopping => _isStopping;
         public bool IsDisposed => _disposed;
+
+        public CachedPlaylistIndex? CachedIndex
+        {
+            get => _cachedIndex;
+            set => _cachedIndex = value;
+        }
 
         public void Touch() => Interlocked.Exchange(ref _lastAccessTicks, DateTime.UtcNow.Ticks);
 

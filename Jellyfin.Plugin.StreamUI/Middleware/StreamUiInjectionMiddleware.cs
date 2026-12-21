@@ -76,7 +76,10 @@ public class StreamUiInjectionMiddleware
                     html = ReplaceFirstIgnoreCase(html, "</body>", $"{satJsTag}{jsTag}</body>");
 
                     var bytes = Encoding.UTF8.GetBytes(html);
+                    // Validators and range support of the original static file do not apply to the rewritten body
                     context.Response.Headers.Remove("ETag");
+                    context.Response.Headers.Remove("Last-Modified");
+                    context.Response.Headers.Remove("Accept-Ranges");
                     context.Response.Headers.Remove("Content-Encoding");
                     context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
                     context.Response.ContentLength = bytes.Length;
