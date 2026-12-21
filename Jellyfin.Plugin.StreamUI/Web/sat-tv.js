@@ -157,13 +157,32 @@
         el.setAttribute('aria-label', '2012 Satellite Live TV Guide');
         document.body.appendChild(el);
 
-        document.addEventListener('keydown', onKeyDown);
+        // In the capture phase, so that Escape can be kept from the page behind Live TV
+        document.addEventListener('keydown', onKeyDown, true);
         document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
+    // The button that has the keyboard focus, unless it is hidden (the guide in full screen, the closed OSD)
+    function focusedButton() {
+        const el = document.activeElement;
+        if (!el || el.tagName !== 'BUTTON' || !el.getClientRects().length) return null;
+        return getComputedStyle(el).visibility === 'hidden' ? null : el;
     }
 
     function onKeyDown(e) {
         if (!sat.open) return;
+        // Ctrl, Cmd and Alt combinations belong to the browser (reload, copy, back, ...)
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === 'Escape') e.stopPropagation();
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.key !== 'Escape' && !document.getElementById('sui-sat-shell')) return;
+
+        const fullscreen = sat.mode === 'fullscreen';
+        if ((e.key === 'Enter' || e.key === ' ') && focusedButton()) {
+            // The browser turns this into a click on the button
+            if (fullscreen) pulseOsd();
+            return;
+        }
 
         // Direct channel number typing (e.g. 204), like a 2012 satellite remote
         if (/^[0-9]$/.test(e.key)) {
@@ -183,14 +202,14 @@
 
         if (e.key === 'Escape') {
             e.preventDefault();
-            if (sat.mode === 'fullscreen') {
+            if (fullscreen) {
                 switchToGuide();
             } else {
                 close();
             }
         } else if (e.key === 'g' || e.key === 'G') {
             e.preventDefault();
-            if (sat.mode === 'fullscreen') switchToGuide();
+            if (fullscreen) switchToGuide();
             else if (sat.tunedChannelId) switchToFullscreen();
         } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
             e.preventDefault();
@@ -198,7 +217,7 @@
         } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
             e.preventDefault();
             stepChannel(1);
-        } else if (e.key === 'Enter' && sat.mode === 'guide' && sat.selectedChannelId) {
+        } else if (e.key === 'Enter' && !fullscreen && sat.selectedChannelId) {
             e.preventDefault();
             tuneChannel(sat.selectedChannelId, true);
         } else if (e.key === 'm' || e.key === 'M') {
@@ -219,8 +238,11 @@
         } else if (e.key === 'e' || e.key === 'E') {
             e.preventDefault();
             toggleAudioEq();
-        } else if (e.key === ' ' && sat.mode === 'fullscreen') {
+        } else if (e.key === ' ' && fullscreen) {
             e.preventDefault();
+            pulseOsd();
+        } else if (e.key === 'Tab' && fullscreen) {
+            // The focus can only move to the OSD's buttons while they are visible
             pulseOsd();
         }
     }
@@ -1131,9 +1153,20 @@
         document.getElementById('sui-sat-mute-guide')?.addEventListener('click', toggleMute);
     }
 
+    // Finds the focused grid button again after a re-render
+    function focusedGridCell() {
+        const el = document.activeElement;
+        const row = el && el.closest && el.closest('[data-sat-row]');
+        if (!row) return null;
+        const id = CSS.escape(row.dataset.satRow);
+        if (el.dataset.startMs) return `[data-sat-prog-ch="${id}"][data-start-ms="${el.dataset.startMs}"]`;
+        return el.hasAttribute('data-sat-mcard') ? `[data-sat-mcard="${id}"]` : `[data-sat-select="${id}"]`;
+    }
+
     function renderEpgGrid() {
         const wrap = document.getElementById('sui-sat-grid-wrap');
         if (!wrap || !sat.guideData) return;
+        const focused = focusedGridCell();
 
         const winStart = sat.guideData._winStartMs;
         const winEnd = sat.guideData._winEndMs;
@@ -1224,6 +1257,17 @@
                 </div>
             </div>
         `;
+        if (focused) wrap.querySelector(focused)?.focus({ preventScroll: true });
+    }
+
+    // After a channel change by key, Enter must not act on the grid button of the channel before
+    function moveGridFocusToSelected() {
+        const row = document.activeElement && document.activeElement.closest('[data-sat-row]');
+        if (!row || row.dataset.satRow === sat.selectedChannelId) return;
+        const id = CSS.escape(sat.selectedChannelId);
+        const cell = document.querySelector(row.hasAttribute('data-sat-mcard') ? `[data-sat-mcard="${id}"]` : `[data-sat-select="${id}"]`);
+        if (cell) cell.focus({ preventScroll: true });
+        else document.activeElement.blur();
     }
 
     function highlightSelectedRow(scrollIntoView = false) {
@@ -1691,6 +1735,7 @@
         sat.tunedChannelId = channelId;
         sat.selectedChannelId = channelId;
         highlightSelectedRow(!silentSegment);
+        if (!silentSegment) moveGridFocusToSelected();
 
         // Flash the target channel badge & OSD at once, only on explicit channel flips (never on automatic ad transitions)
         const quickCh = sat.channels.find(c => c.id === channelId);
