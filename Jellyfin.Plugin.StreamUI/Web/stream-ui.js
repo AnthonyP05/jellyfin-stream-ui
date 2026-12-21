@@ -303,6 +303,7 @@
             preSearchSection: 'home',
             preSearchGenre: '',
             tabScrollTop: {},        // section -> saved scrollTop
+            gridShown: {},           // section -> { key, count }: how much of its long grid is rendered
             heroPoolKey: '',
             heroTouching: false,
             items: [],
@@ -1610,6 +1611,16 @@
         }
     }
 
+    // Click, Enter and Space for an element with role="button". Keys pressed on a real button inside it stay with that button.
+    function onActivate(el, handler) {
+        el.addEventListener('click', handler);
+        el.addEventListener('keydown', (e) => {
+            if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+            e.preventDefault();
+            handler(e);
+        });
+    }
+
     function htmlToElement(html) {
         const temp = document.createElement('div');
         temp.innerHTML = html;
@@ -2896,6 +2907,7 @@
     function renderMainContent(options = {}) {
         const main = document.getElementById('sui-main');
         if (!main) return;
+        stopGridObserver();
         const animate = !!options.animate;
         const triggerEnterAnim = () => {
             if (!animate) return;
@@ -2953,6 +2965,8 @@
         wireHeroEvents(heroItem);
         wireRowEvents();
         triggerEnterAnim();
+
+        if (state.selectedGenre) wireGrid(main, getFilteredCatalog());
 
         document.getElementById('sui-genre-select')?.addEventListener('change', (e) => {
             state.selectedGenre = e.target.value;
@@ -3434,9 +3448,7 @@
                     <div class="sui-row-header">
                         <h2 class="sui-row-title">${esc(state.selectedGenre)} <span class="sui-row-count">${catalog.length} titles</span></h2>
                     </div>
-                    <div class="sui-grid">
-                        ${catalog.map(item => renderCardHtml(item)).join('')}
-                    </div>
+                    ${gridHtml(catalog, `genre:${state.selectedGenre}`)}
                 </section>
             `);
             return rows.join('');
@@ -3632,11 +3644,12 @@
                     <h1 class="sui-subpage-title">My List</h1>
                 </div>
                 ${favs.length
-                    ? `<div class="sui-grid">${favs.map(i => renderCardHtml(i)).join('')}</div>`
+                    ? gridHtml(favs, 'mylist')
                     : `<div class="sui-empty-state"><h3>Your list is empty</h3><p>Click the + icon on any movie or TV show to save it here.</p></div>`}
             </div>
         `;
         wireRowEvents(main);
+        wireGrid(main, favs);
     }
 
     function renderNewAndPopularPage(main) {
@@ -3685,7 +3698,7 @@
                     ${renderTypePillsHtml(state.searchTypeFilter, 'data-search-type', { all: basePool.length, movies: movieCount, shows: showCount })}
                 </div>
                 ${visibleList.length
-                    ? `<div class="sui-grid">${visibleList.map(i => renderCardHtml(i)).join('')}</div>`
+                    ? gridHtml(visibleList, `search:${state.searchTypeFilter}:${hasQuery ? state.searchResultsFor : ''}`)
                     : hasQuery && state.searchFailed
                     ? `<div class="sui-empty-state"><h3>The search didn't work</h3><p>Check the connection to the server and try again.</p><button class="sui-btn sui-btn-info" id="sui-search-retry" type="button">Try again</button></div>`
                     : `<div class="sui-empty-state"><h3>No matches found</h3><p>Try searching by title, genre (Sci-Fi, Crime), or switching between All, Movies, and TV Shows.</p></div>`}
@@ -3694,11 +3707,86 @@
         main.querySelectorAll('[data-search-type]').forEach(btn => {
             btn.addEventListener('click', () => {
                 state.searchTypeFilter = btn.dataset.searchType;
-                renderSearchPage(main);
+                renderMainContent();
             });
         });
         main.querySelector('#sui-search-retry')?.addEventListener('click', () => runSearch(state.searchQuery));
         wireRowEvents(main);
+        wireGrid(main, visibleList);
+    }
+
+    // Long grids (a genre, My List, search results) start with one batch and grow while scrolling. key says what the grid
+    // shows: coming back to the same one renders as much as before, so the saved scroll position still fits.
+    const GRID_BATCH = 80;
+    let gridObserver = null;
+
+    function gridHtml(items, key) {
+        const before = state.gridShown[state.section];
+        const count = before && before.key === key ? before.count : GRID_BATCH;
+        state.gridShown[state.section] = { key, count };
+        return `<div class="sui-grid">${items.slice(0, count).map(i => renderCardHtml(i)).join('')}</div>${showMoreHtml(items.length - count)}`;
+    }
+
+    function showMoreHtml(remaining) {
+        return remaining > 0 ? `
+            <div class="sui-load-more-wrap">
+                <button class="sui-btn sui-btn-info sui-load-more-btn" type="button">Show More (${remaining} more titles)</button>
+            </div>
+        ` : '';
+    }
+
+    // Renders the cards from..to and adds them behind the ones that are there; returns the first new card
+    function appendCards(grid, items, from, to, wire) {
+        const batch = document.createElement('div');
+        batch.innerHTML = items.slice(from, to).map(i => renderCardHtml(i)).join('');
+        wire(batch);
+        const first = batch.firstElementChild;
+        grid.append(...batch.children);
+        return first;
+    }
+
+    function wireGrid(main, items) {
+        const more = main.querySelector('.sui-load-more-wrap');
+        if (!more) return;
+        const grid = main.querySelector('.sui-grid');
+        const button = more.querySelector('button');
+        const shown = state.gridShown[state.section];
+
+        const loadMore = () => {
+            const hadFocus = document.activeElement === button;
+            const from = shown.count;
+            shown.count = Math.min(items.length, from + GRID_BATCH);
+            const first = appendCards(grid, items, from, shown.count, wireRowEvents);
+            if (hadFocus) first?.focus({ preventScroll: true });
+            const remaining = items.length - shown.count;
+            if (remaining > 0) {
+                button.textContent = `Show More (${remaining} more titles)`;
+            } else {
+                stopGridObserver();
+                more.remove();
+            }
+        };
+        button.addEventListener('click', () => {
+            button.focus();
+            loadMore();
+        });
+
+        if (!('IntersectionObserver' in window)) return;
+        gridObserver = new IntersectionObserver((entries) => {
+            if (!entries.some(e => e.isIntersecting) || !more.isConnected) return;
+            loadMore();
+            if (gridObserver && more.isConnected) {
+                // Observing again reports at once if the end is still in sight
+                gridObserver.unobserve(more);
+                gridObserver.observe(more);
+            }
+        }, { root: document.getElementById('sui-root'), rootMargin: '0px 0px 900px 0px' });
+        gridObserver.observe(more);
+    }
+
+    function stopGridObserver() {
+        if (gridObserver) gridObserver.disconnect();
+        gridObserver = null;
     }
 
     // All / Movies / TV Shows filter pills (search page with counts, Explore modal without)
@@ -3807,7 +3895,7 @@
         clearHeroTrailer();
         clearTimeout(state.heroAutoTimer);
         hideHoverPortal(true);
-        state.exploreState = { title, items: items.slice(), sortBy: 'suggested', typeFilter: 'all', visibleCount: 80 };
+        state.exploreState = { title, items: items.slice(), sortBy: 'suggested', typeFilter: 'all', visibleCount: GRID_BATCH };
         const backdrop = document.getElementById('sui-explore-backdrop');
         renderExploreModalContent();
         backdrop.classList.add('mounted');
@@ -3863,30 +3951,37 @@
             ` : ''}
         `;
 
+        const wireCards = (scope) => scope.querySelectorAll('[data-item-id]').forEach(card => {
+            onActivate(card, () => {
+                closeExploreModal(true);
+                openModal(card.dataset.itemId);
+            });
+        });
+
         document.getElementById('sui-explore-close')?.addEventListener('click', () => closeExploreModal());
         document.getElementById('sui-explore-sort')?.addEventListener('change', (e) => {
             st.sortBy = e.target.value;
-            st.visibleCount = 80;
+            st.visibleCount = GRID_BATCH;
             renderExploreModalContent();
         });
         container.querySelectorAll('[data-exp-type]').forEach(btn => {
             btn.addEventListener('click', () => {
                 st.typeFilter = btn.dataset.expType;
-                st.visibleCount = 80;
+                st.visibleCount = GRID_BATCH;
                 renderExploreModalContent();
             });
         });
         document.getElementById('sui-explore-load-more')?.addEventListener('click', () => {
-            st.visibleCount += 80;
-            renderExploreModalContent();
+            const more = container.querySelector('.sui-load-more-wrap');
+            const from = st.visibleCount;
+            st.visibleCount += GRID_BATCH;
+            const first = appendCards(container.querySelector('.sui-grid'), filtered, from, st.visibleCount, wireCards);
+            first?.focus({ preventScroll: true });
+            const left = filtered.length - st.visibleCount;
+            if (left > 0) more.querySelector('button').textContent = `Show More (${left} more titles)`;
+            else more.remove();
         });
-        container.querySelectorAll('[data-item-id]').forEach(card => {
-            card.addEventListener('click', () => {
-                const id = card.dataset.itemId;
-                closeExploreModal(true);
-                openModal(id);
-            });
-        });
+        wireCards(container);
     }
 
     function closeExploreModal(skipHeroResume = false, fromHistoryPop = false) {
