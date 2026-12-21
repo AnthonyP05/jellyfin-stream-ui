@@ -765,8 +765,23 @@
     // ----------------------------------------------------------------------
     // Route Detection - Never block Login, Dashboard, Settings, or Playback!
     // ----------------------------------------------------------------------
+    // Without browser storage the choice lasts until the page is reloaded
+    let classicModeInMemory = false;
+
     function isClassicModePreferred() {
-        return localStorage.getItem(CLASSIC_KEY) === '1';
+        try {
+            return localStorage.getItem(CLASSIC_KEY) === '1';
+        } catch {
+            return classicModeInMemory;
+        }
+    }
+
+    function setClassicModePreferred(on) {
+        classicModeInMemory = on;
+        try {
+            if (on) localStorage.setItem(CLASSIC_KEY, '1');
+            else localStorage.removeItem(CLASSIC_KEY);
+        } catch { /* kept in memory */ }
     }
 
     // Which page Jellyfin Web shows: 'home', 'details', 'video', 'dashboard', ... ('' before its first navigation).
@@ -2157,7 +2172,7 @@
         returnBtn.style.display = 'none';
         returnBtn.innerHTML = `${brandRibbonSvg(16)} <span>Switch to Stream UI</span>`;
         returnBtn.addEventListener('click', () => {
-            localStorage.removeItem(CLASSIC_KEY);
+            setClassicModePreferred(false);
             returnBtn.style.display = 'none';
             evaluateRouteAndSync(true);
         });
@@ -2698,7 +2713,7 @@
                     navigateNative('/mypreferencesmenu');
                 } else if (action === 'classic') {
                     document.body.classList.remove('sui-from-shell');
-                    localStorage.setItem(CLASSIC_KEY, '1');
+                    setClassicModePreferred(true);
                     deactivateShellForNativeNavigation();
                     const ret = document.getElementById('sui-classic-return-btn');
                     if (ret) ret.style.display = 'inline-flex';
