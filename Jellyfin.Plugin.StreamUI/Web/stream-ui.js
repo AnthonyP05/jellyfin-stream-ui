@@ -1114,7 +1114,7 @@
     // ----------------------------------------------------------------------
     // Native Playback Handoff + In-Player "Next Episode" Engine
     // ----------------------------------------------------------------------
-    async function playItem(item, { resume = false } = {}) {
+    async function playItem(item, { resume = false, continued = false } = {}) {
         if (!item) return;
         // If launched from inside a Show/Movie Detail modal, remember the exact show & season so Back returns right there!
         if (state.modalItem && state.modalItem.Id) {
@@ -1122,7 +1122,7 @@
                 itemId: state.modalItem.Id,
                 seasonId: state.modalSelectedSeasonId || item.SeasonId || null
             };
-        } else {
+        } else if (!continued) {
             state.returnModalState = null;
         }
         document.body.classList.add('sui-from-shell');
@@ -1173,10 +1173,7 @@
             if (changed) saveDismissedCwIds(uid, state.dismissedCwIds);
         }
 
-        state.currentPlayingItemId = targetId;
-        state.nextEpData = null;
-        state.nextEpDismissedForId = null;
-        state.nextEpNoneForId = null;
+        setNowPlaying(targetId);
 
         // Preload Next Episode metadata immediately if playing an Episode
         if (targetItem.Type === 'Episode') {
@@ -1271,33 +1268,37 @@
 
     async function preloadNextEpisode(episodeId) {
         if (!episodeId) return;
-        try {
-            const res = await apiFetch(`/StreamUI/next-episode/${episodeId}`);
-            if (res && res.hasNext) {
-                state.nextEpData = res;
-            } else {
-                state.nextEpData = null;
-                // The answer only changes if the library does, so the playback monitor stops asking for this item
-                if (res && res.hasNext === false) state.nextEpNoneForId = episodeId;
-            }
-        } catch {
-            state.nextEpData = null;
-        }
+        const res = await apiFetch(`/StreamUI/next-episode/${episodeId}`).catch(() => null);
+        if (episodeId !== state.currentPlayingItemId) return; // something else is playing by now
+        state.nextEpData = res && res.hasNext ? res : null;
+        // The answer only changes if the library does, so the playback monitor stops asking for this item
+        if (res && res.hasNext === false) state.nextEpNoneForId = episodeId;
     }
 
-    async function resolveNowPlayingEpisodeFromSession() {
-        try {
-            const sessions = await apiFetch('/Sessions');
-            if (!Array.isArray(sessions)) return;
-            const uid = getUserId();
-            const active = sessions.find(s => s.UserId === uid && s.NowPlayingItem && s.NowPlayingItem.Type === 'Episode');
-            if (active && active.NowPlayingItem && active.NowPlayingItem.Id !== state.currentPlayingItemId) {
-                state.currentPlayingItemId = active.NowPlayingItem.Id;
-                state.nextEpDismissedForId = null;
-                state.nextEpNoneForId = null;
-                await preloadNextEpisode(active.NowPlayingItem.Id);
-            }
-        } catch { /* ignore */ }
+    // Everything the "Next Episode" card knows is about one item; null when nothing is playing
+    function setNowPlaying(itemId) {
+        state.currentPlayingItemId = itemId;
+        state.nextEpData = null;
+        state.nextEpDismissedForId = null;
+        state.nextEpNoneForId = null;
+    }
+
+    // Asks the server what this browser is playing: for playback that Stream UI didn't start, and when the player moved
+    // on to another item by itself
+    async function resolveNowPlayingFromSession() {
+        const sessions = await apiFetch('/Sessions').catch(() => null);
+        if (!Array.isArray(sessions) || !isVideoRoute()) return;
+        const uid = getUserId();
+        const api = getApiClient();
+        const deviceId = api && typeof api.deviceId === 'function' ? api.deviceId() : '';
+        // The same user can be watching something else on another device
+        const session = sessions.find(s => s.UserId === uid && s.NowPlayingItem && (!deviceId || s.DeviceId === deviceId));
+        const playing = session && session.NowPlayingItem;
+        if (!playing || playing.Id === state.currentPlayingItemId) return;
+        hideNextEpisodeOverlay();
+        setNowPlaying(playing.Id);
+        if (playing.Type === 'Episode') await preloadNextEpisode(playing.Id);
+        else state.nextEpNoneForId = playing.Id;
     }
 
     // Admin setting "Default streaming quality" (bits/s, 0 = leave Jellyfin's setting alone). Each browser applies a value
@@ -1376,7 +1377,10 @@
 
     function startPlaybackMonitor() {
         stopPlaybackMonitor();
-        let sessionCheckTick = 0;
+        let lookups = 0;
+        let nextLookupAt = 0;
+        let lastSrc = '';
+        let recheckAt = [];
 
         state.nextEpMonitorInterval = setInterval(() => {
             if (!isVideoRoute()) {
@@ -1389,13 +1393,25 @@
                 attachIosFullscreenExitHook(activeVideo);
             }
 
-            sessionCheckTick++;
-            if (!state.nextEpData && sessionCheckTick % 4 === 1) {
-                if (state.currentPlayingItemId) {
-                    if (state.nextEpNoneForId !== state.currentPlayingItemId) preloadNextEpisode(state.currentPlayingItemId);
-                } else {
-                    resolveNowPlayingEpisodeFromSession();
-                }
+            const now = Date.now();
+            // A new source is a new item (Jellyfin's own next button or play queue) or the same one in another quality.
+            // The server hears about it a moment later, so ask twice.
+            const src = activeVideo ? (activeVideo.currentSrc || activeVideo.src) : '';
+            if (src && src !== lastSrc) {
+                if (lastSrc) recheckAt = [now + 2000, now + 8000];
+                lastSrc = src;
+            }
+            if (recheckAt.length && now >= recheckAt[0]) {
+                recheckAt.shift();
+                resolveNowPlayingFromSession();
+            }
+
+            // Without an answer ask again after 2, 4, 8, ... seconds, at most once a minute
+            const answered = state.nextEpData || (state.currentPlayingItemId && state.nextEpNoneForId === state.currentPlayingItemId);
+            if (!answered && now >= nextLookupAt) {
+                nextLookupAt = now + Math.min(60000, 2000 * 2 ** lookups++);
+                if (state.currentPlayingItemId) preloadNextEpisode(state.currentPlayingItemId);
+                else resolveNowPlayingFromSession();
             }
 
             if (!state.nextEpData || state.nextEpShowing || state.nextEpDismissedForId === state.currentPlayingItemId) {
@@ -1510,7 +1526,10 @@
     function advanceToNextEpisode(next) {
         if (!next) return;
         hideNextEpisodeOverlay();
-        playItem({ Id: next.id, Type: 'Episode', Name: next.name, SeriesId: next.seriesId }, { resume: false });
+        // Back still leads to the details playback was started from. The first episode is in another season than the one
+        // that was open there, so let the details choose.
+        if (state.returnModalState && next.episodeNumber === 1) state.returnModalState.seasonId = null;
+        playItem({ Id: next.id, Type: 'Episode', Name: next.name, SeriesId: next.seriesId }, { resume: false, continued: true });
     }
 
     function navigateNative(route) {
@@ -4933,6 +4952,7 @@
             return;
         }
         stopPlaybackMonitor();
+        setNowPlaying(null);
 
         const authed = isAuthenticated();
         const restricted = isRestrictedJellyfinRoute();
