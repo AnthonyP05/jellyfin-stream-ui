@@ -48,10 +48,12 @@ public sealed class LiveChannelStreamService : IDisposable
         _schedule = schedule;
         _mediaEncoder = mediaEncoder;
         _logger = logger;
-        _rootTempDir = Path.Combine(applicationPaths.TempDirectory, "nf-live-channels");
+        _rootTempDir = Path.Combine(applicationPaths.TempDirectory, "sui-live-channels");
         _vaapiDevicePresent = OperatingSystem.IsLinux() && File.Exists("/dev/dri/renderD128");
         _aacEncoder = DetectAacEncoder(mediaEncoder);
 
+        // Stream UI 2.0.0.0 and earlier kept live segments in "nf-live-channels"
+        TryDeleteDirectory(Path.Combine(applicationPaths.TempDirectory, "nf-live-channels"));
         CleanupStaleTempRoot();
         _cleanupTimer = new Timer(CleanupTick, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }

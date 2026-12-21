@@ -68,9 +68,9 @@ public class StreamUiInjectionMiddleware
                 {
                     var version = Plugin.VersionString;
                     var assetPrefix = ComputeAssetPrefix(path);
-                    var cssTag = $"<link rel=\"stylesheet\" id=\"nf-plugin-css\" href=\"{assetPrefix}stream-ui.css?v={version}\">";
-                    var satJsTag = $"<script defer id=\"nf-plugin-sat-js\" src=\"{assetPrefix}sat-tv.js?v={version}\"></script>";
-                    var jsTag = $"<script defer id=\"nf-plugin-js\" src=\"{assetPrefix}stream-ui.js?v={version}\"></script>";
+                    var cssTag = $"<link rel=\"stylesheet\" id=\"sui-plugin-css\" href=\"{assetPrefix}stream-ui.css?v={version}\">";
+                    var satJsTag = $"<script defer id=\"sui-plugin-sat-js\" src=\"{assetPrefix}sat-tv.js?v={version}\"></script>";
+                    var jsTag = $"<script defer id=\"sui-plugin-js\" src=\"{assetPrefix}stream-ui.js?v={version}\"></script>";
 
                     html = ReplaceFirstIgnoreCase(html, "</head>", $"{cssTag}</head>");
                     html = ReplaceFirstIgnoreCase(html, "</body>", $"{satJsTag}{jsTag}</body>");

@@ -10,12 +10,30 @@
 (function () {
     'use strict';
 
-    if (window.__NF_UI_INITIALIZED__) return;
-    window.__NF_UI_INITIALIZED__ = true;
+    if (window.__SUI_INITIALIZED__) return;
+    window.__SUI_INITIALIZED__ = true;
 
-    const CLASSIC_KEY = 'nf_classic_mode';
-    const DISMISSED_CW_PREFIX = 'nf_dismissed_cw_';
-    const TRACK_PREFS_KEY = 'nf_track_prefs_v1';
+    const CLASSIC_KEY = 'sui_classic_mode';
+    const DISMISSED_CW_PREFIX = 'sui_dismissed_cw_';
+    const TRACK_PREFS_KEY = 'sui_track_prefs_v1';
+
+    // Stream UI 2.0.0.0 and earlier saved these as nf_*. Move them to the sui_ names once so classic mode,
+    // dismissed Continue Watching titles, track choices and the one-time bitrate default carry over.
+    // nf_liked_ids is no longer used (likes come from the server) and is only removed.
+    try {
+        const moved = /^nf_(classic_mode|track_prefs_v1|default_bitrate_3mbps_v1|dismissed_cw_.+)$/;
+        const legacyKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key === 'nf_liked_ids' || moved.test(key)) legacyKeys.push(key);
+        }
+        legacyKeys.forEach(legacyKey => {
+            const value = localStorage.getItem(legacyKey);
+            const key = legacyKey.replace(/^nf_/, 'sui_');
+            if (value !== null && moved.test(legacyKey) && localStorage.getItem(key) === null) localStorage.setItem(key, value);
+            localStorage.removeItem(legacyKey);
+        });
+    } catch { /* storage unavailable */ }
 
     // ----------------------------------------------------------------------
     // Inline Crisp SVG Icons
@@ -412,7 +430,7 @@
 
     function brandRibbonSvg(size) {
         const letter = ((state.config.brandName || 'S').trim()[0] || 'S').toUpperCase();
-        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="20" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-weight="900" font-size="22" fill="var(--nf-accent)">${esc(letter)}</text></svg>`;
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="20" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-weight="900" font-size="22" fill="var(--sui-accent)">${esc(letter)}</text></svg>`;
     }
 
     function imgUrl(item, type, maxWidth, quality = 90) {
@@ -661,7 +679,7 @@
     }
 
     function showToast(msg) {
-        const el = document.getElementById('nf-toast');
+        const el = document.getElementById('sui-toast');
         if (!el) return;
         el.textContent = msg;
         el.classList.add('visible');
@@ -719,7 +737,7 @@
         if (!trailer) return null;
         if (trailer.source === 'local') {
             const video = document.createElement('video');
-            video.className = 'nf-hero-trailer-video';
+            video.className = 'sui-hero-trailer-video';
             video.autoplay = true;
             video.muted = muted;
             video.playsInline = true;
@@ -733,7 +751,7 @@
 
         if (trailer.source === 'youtube' && trailer.videoId) {
             const iframe = document.createElement('iframe');
-            iframe.className = 'nf-hero-trailer-iframe';
+            iframe.className = 'sui-hero-trailer-iframe';
             const params = new URLSearchParams({
                 autoplay: '1',
                 mute: muted ? '1' : '0',
@@ -830,14 +848,14 @@
         state.heroTrailerTimer = null;
         state.heroCollapseTimer = null;
         state.heroTrailerActive = false;
-        const hero = document.getElementById('nf-hero');
+        const hero = document.getElementById('sui-hero');
         if (hero) hero.classList.remove('trailer-playing');
-        const layer = document.querySelector('.nf-hero-trailer-layer');
+        const layer = document.querySelector('.sui-hero-trailer-layer');
         if (layer) {
             layer.classList.remove('playing');
             layer.innerHTML = '';
         }
-        const status = document.getElementById('nf-hero-trailer-badge');
+        const status = document.getElementById('sui-hero-trailer-badge');
         if (status) status.style.display = 'none';
     }
 
@@ -860,8 +878,8 @@
             const currentHero2 = state.heroPool[state.heroIndex];
             if (!currentHero2 || currentHero2.Id !== targetId || state.modalItem || state.exploreState) return;
 
-            const layer = document.querySelector('.nf-hero-trailer-layer');
-            const hero = document.getElementById('nf-hero');
+            const layer = document.querySelector('.sui-hero-trailer-layer');
+            const hero = document.getElementById('sui-hero');
             if (!layer || !hero) return;
             const el = buildTrailerElement(trailers[0], state.heroMuted);
             if (!el) return;
@@ -879,10 +897,10 @@
                         hero.classList.add('trailer-playing');
                     }
                 }, 2400);
-                const status = document.getElementById('nf-hero-trailer-badge');
+                const status = document.getElementById('sui-hero-trailer-badge');
                 if (status) {
                     status.style.display = 'inline-flex';
-                    status.innerHTML = `<span class="nf-live-dot"></span> ${trailers[0].source === 'local' ? 'Local Trailer' : 'Trailer'}`;
+                    status.innerHTML = `<span class="sui-live-dot"></span> ${trailers[0].source === 'local' ? 'Local Trailer' : 'Trailer'}`;
                 }
             };
 
@@ -904,7 +922,7 @@
         } else {
             state.returnModalState = null;
         }
-        document.body.classList.add('nf-from-shell');
+        document.body.classList.add('sui-from-shell');
         clearHeroTrailer();
         clearTimeout(state.heroAutoTimer);
         hideHoverPortal(true);
@@ -912,7 +930,7 @@
         closeExploreModal(true, true);
         hideNextEpisodeOverlay();
 
-        const curtain = document.getElementById('nf-play-curtain');
+        const curtain = document.getElementById('sui-play-curtain');
         if (curtain) curtain.classList.add('visible');
 
         let targetItem = item;
@@ -1043,7 +1061,7 @@
                 } else if (clickedPlay) {
                     state.wasOnVideo = true;
                 } else {
-                    document.body.classList.remove('nf-from-shell');
+                    document.body.classList.remove('sui-from-shell');
                 }
                 clearInterval(poll);
             }
@@ -1085,12 +1103,12 @@
         try {
             // Set Jellyfin Web's default streaming bitrate to 3 Mbps once per device/browser
             // (users can still change quality manually anytime in Jellyfin Settings or the player gear menu).
-            if (localStorage.getItem('nf_default_bitrate_3mbps_v1') === '1') return;
+            if (localStorage.getItem('sui_default_bitrate_3mbps_v1') === '1') return;
             localStorage.setItem('enableautobitratebitrate-Video-true', 'false');
             localStorage.setItem('enableautobitratebitrate-Video-false', 'false');
             localStorage.setItem('maxbitrate-Video-true', '3000000');
             localStorage.setItem('maxbitrate-Video-false', '3000000');
-            localStorage.setItem('nf_default_bitrate_3mbps_v1', '1');
+            localStorage.setItem('sui_default_bitrate_3mbps_v1', '1');
         } catch { /* ignore */ }
     }
 
@@ -1110,8 +1128,8 @@
     }
 
     function attachIosFullscreenExitHook(video) {
-        if (!video || video.__nfIosFsHooked) return;
-        video.__nfIosFsHooked = true;
+        if (!video || video.__suiIosFsHooked) return;
+        video.__suiIosFsHooked = true;
         // On iPhone/iPad, tapping Apple's native top-left 'X' button fires `webkitendfullscreen`
         // without navigating away from Jellyfin's #/video page. Exit cleanly back to Show View / Stream UI!
         let iosFsExitScheduled = false;
@@ -1184,7 +1202,7 @@
     }
 
     function showNextEpisodeOverlay(next) {
-        const el = document.getElementById('nf-nextep-overlay');
+        const el = document.getElementById('sui-nextep-overlay');
         if (!el || !next) return;
         clearTimeout(state.nextEpCloseTimer);
         state.nextEpCloseTimer = null;
@@ -1196,19 +1214,19 @@
             : `${base}/Items/${next.seriesId}/Images/Backdrop/0?maxWidth=360&quality=90`;
 
         el.innerHTML = `
-            <div class="nf-nextep-top">
-                <img class="nf-nextep-thumb" src="${esc(thumbUrl)}" alt="${esc(next.name)}">
-                <div class="nf-nextep-meta">
-                    <div class="nf-nextep-kicker">Up Next &bull; S${next.seasonNumber}:E${next.episodeNumber}</div>
-                    <h4 class="nf-nextep-title">${esc(next.name)}</h4>
-                    <p class="nf-nextep-desc">${esc(next.overview || next.seriesName)}</p>
+            <div class="sui-nextep-top">
+                <img class="sui-nextep-thumb" src="${esc(thumbUrl)}" alt="${esc(next.name)}">
+                <div class="sui-nextep-meta">
+                    <div class="sui-nextep-kicker">Up Next &bull; S${next.seasonNumber}:E${next.episodeNumber}</div>
+                    <h4 class="sui-nextep-title">${esc(next.name)}</h4>
+                    <p class="sui-nextep-desc">${esc(next.overview || next.seriesName)}</p>
                 </div>
             </div>
-            <div class="nf-nextep-actions">
-                <button class="nf-nextep-credits-btn" id="nf-nextep-credits" type="button">Watch Credits</button>
-                <button class="nf-nextep-play-btn" id="nf-nextep-play" type="button">
-                    <span class="nf-nextep-play-fill" id="nf-nextep-fill"></span>
-                    <span class="nf-nextep-play-label">${ICONS.play} <span>Next Episode</span></span>
+            <div class="sui-nextep-actions">
+                <button class="sui-nextep-credits-btn" id="sui-nextep-credits" type="button">Watch Credits</button>
+                <button class="sui-nextep-play-btn" id="sui-nextep-play" type="button">
+                    <span class="sui-nextep-play-fill" id="sui-nextep-fill"></span>
+                    <span class="sui-nextep-play-label">${ICONS.play} <span>Next Episode</span></span>
                 </button>
             </div>
         `;
@@ -1216,12 +1234,12 @@
         el.classList.add('mounted');
         requestAnimationFrame(() => el.classList.add('visible'));
 
-        document.getElementById('nf-nextep-credits')?.addEventListener('click', () => {
+        document.getElementById('sui-nextep-credits')?.addEventListener('click', () => {
             state.nextEpDismissedForId = state.currentPlayingItemId;
             hideNextEpisodeOverlay();
         });
 
-        document.getElementById('nf-nextep-play')?.addEventListener('click', () => {
+        document.getElementById('sui-nextep-play')?.addEventListener('click', () => {
             advanceToNextEpisode(next);
         });
 
@@ -1236,7 +1254,7 @@
             }
             const elapsed = Date.now() - start;
             const pct = Math.min(100, (elapsed / durationMs) * 100);
-            const fill = document.getElementById('nf-nextep-fill');
+            const fill = document.getElementById('sui-nextep-fill');
             if (fill) fill.style.width = `${pct}%`;
             if (elapsed >= durationMs) {
                 clearInterval(state.nextEpCountdownTimer);
@@ -1251,7 +1269,7 @@
         state.nextEpCountdownTimer = null;
         state.nextEpCloseTimer = null;
         state.nextEpShowing = false;
-        const el = document.getElementById('nf-nextep-overlay');
+        const el = document.getElementById('sui-nextep-overlay');
         // Neither mounted nor visible (never shown or already unmounted): nothing to hide.
         // Skips arming a no-op timer on every route sync.
         if (!el || !(el.classList.contains('mounted') || el.classList.contains('visible'))) return;
@@ -1320,7 +1338,7 @@
     }
 
     function updateProfileMyListCount() {
-        const el = document.getElementById('nf-menu-mylist-count');
+        const el = document.getElementById('sui-menu-mylist-count');
         if (el) el.textContent = `My List (${state.favoriteIds.size})`;
     }
 
@@ -1385,7 +1403,7 @@
             }
             return;
         }
-        const container = document.querySelector('.nf-rows-container');
+        const container = document.querySelector('.sui-rows-container');
         if (!container) return;
         const newRow = htmlToElement(html);
         if (newRow) {
@@ -1396,7 +1414,7 @@
 
     function refreshHomeContinueWatchingRow() {
         if (state.section !== 'home' || state.selectedGenre) return;
-        const existingRow = document.querySelector('.nf-row[data-cw-row="1"]');
+        const existingRow = document.querySelector('.sui-row[data-cw-row="1"]');
         if (!state.continueItems.length) {
             if (existingRow) existingRow.remove();
             return;
@@ -1409,7 +1427,7 @@
     }
 
     function refreshHomeMyListRow() {
-        const existingRow = document.querySelector('.nf-row[data-mylist-row="1"]');
+        const existingRow = document.querySelector('.sui-row[data-mylist-row="1"]');
         const favs = state.items.filter(i => state.favoriteIds.has(i.Id));
         if (!favs.length) {
             if (existingRow) existingRow.remove();
@@ -1417,8 +1435,8 @@
         }
         const html = renderRowHtml('My List', favs, { isMyListRow: true });
         upsertHomeRow(existingRow, html, (container, row) => {
-            const top10Row = container.querySelector('.nf-row[data-top10-row="1"]');
-            const cwRow = container.querySelector('.nf-row[data-cw-row="1"]');
+            const top10Row = container.querySelector('.sui-row[data-top10-row="1"]');
+            const cwRow = container.querySelector('.sui-row[data-cw-row="1"]');
             if (top10Row) top10Row.insertAdjacentElement('afterend', row);
             else if (cwRow) cwRow.insertAdjacentElement('afterend', row);
             else container.prepend(row);
@@ -1478,7 +1496,7 @@
                     ep.UserData.Played = nextPlayed;
                     if (nextPlayed) ep.UserData.PlaybackPositionTicks = 0;
                 });
-                const epList = document.getElementById('nf-episode-list');
+                const epList = document.getElementById('sui-episode-list');
                 if (epList) {
                     epList.innerHTML = renderEpisodeRowsHtml(state.modalEpisodes);
                     wireEpisodeClicks();
@@ -1493,7 +1511,7 @@
             refreshContinueWatchingOnly().then((applied) => {
                 if (!applied) return;
                 if (state.modalItem) {
-                    const playBtn = document.getElementById('nf-modal-play');
+                    const playBtn = document.getElementById('sui-modal-play');
                     if (playBtn) {
                         const cta = getPlayCtaInfo(state.modalItem);
                         playBtn.innerHTML = playLabelHtml(cta.label);
@@ -1526,11 +1544,11 @@
 
     function updateAllFavoriteButtons(itemId) {
         const isFav = state.favoriteIds.has(itemId);
-        document.querySelectorAll(`[data-nf-fav-btn="${itemId}"]`).forEach(btn => {
+        document.querySelectorAll(`[data-sui-fav-btn="${itemId}"]`).forEach(btn => {
             btn.classList.toggle('active', isFav);
             btn.setAttribute('aria-label', isFav ? 'Remove from My List' : 'Add to My List');
             btn.setAttribute('data-tooltip', isFav ? 'Remove from My List' : 'Add to My List');
-            if (btn.dataset.nfFavVariant === 'pill') {
+            if (btn.dataset.suiFavVariant === 'pill') {
                 btn.innerHTML = `${isFav ? ICONS.check : ICONS.plus} <span>My List</span>`;
             } else {
                 btn.innerHTML = isFav ? ICONS.check : ICONS.plus;
@@ -1540,7 +1558,7 @@
 
     function updateAllLikeButtons(itemId) {
         const liked = state.likedIds.has(itemId);
-        document.querySelectorAll(`[data-nf-like-btn="${itemId}"]`).forEach(b => {
+        document.querySelectorAll(`[data-sui-like-btn="${itemId}"]`).forEach(b => {
             b.classList.toggle('active', liked);
             b.innerHTML = liked ? ICONS.thumbUpFill : ICONS.thumbUp;
             b.setAttribute('aria-label', liked ? 'Remove Like' : 'I like this');
@@ -1549,7 +1567,7 @@
     }
 
     function updateAllWatchedButtons(itemId, isPlayed) {
-        document.querySelectorAll(`[data-nf-watched-btn="${itemId}"]`).forEach(b => {
+        document.querySelectorAll(`[data-sui-watched-btn="${itemId}"]`).forEach(b => {
             b.classList.toggle('active', isPlayed);
             b.classList.toggle('watched-active', isPlayed);
             b.innerHTML = isPlayed ? ICONS.eyeCheck : ICONS.eye;
@@ -1570,7 +1588,7 @@
                 state.heroMuted = state.config.autoMuteTrailers !== false;
                 state.modalMuted = state.config.autoMuteTrailers !== false;
                 if (state.config.accentColor) {
-                    document.documentElement.style.setProperty('--nf-accent', state.config.accentColor);
+                    document.documentElement.style.setProperty('--sui-accent', state.config.accentColor);
                 }
             }
         } catch { /* defaults */ }
@@ -1801,41 +1819,41 @@
     // Shell DOM Mounting & Lifecycle
     // ----------------------------------------------------------------------
     function ensureShellDom() {
-        if (document.getElementById('nf-root')) return;
+        if (document.getElementById('sui-root')) return;
 
         const root = document.createElement('div');
-        root.id = 'nf-root';
+        root.id = 'sui-root';
         root.style.display = 'none';
         root.innerHTML = `
-            <header class="nf-navbar" id="nf-navbar"></header>
-            <main id="nf-main"></main>
-            <nav class="nf-bottom-nav" id="nf-bottom-nav" aria-label="Primary navigation"></nav>
-            <div id="nf-hover-portal" role="dialog" aria-label="Title preview"></div>
-            <div id="nf-explore-backdrop" role="dialog" aria-modal="true" aria-label="Category titles">
-                <div class="nf-explore-modal" id="nf-explore-modal"></div>
+            <header class="sui-navbar" id="sui-navbar"></header>
+            <main id="sui-main"></main>
+            <nav class="sui-bottom-nav" id="sui-bottom-nav" aria-label="Primary navigation"></nav>
+            <div id="sui-hover-portal" role="dialog" aria-label="Title preview"></div>
+            <div id="sui-explore-backdrop" role="dialog" aria-modal="true" aria-label="Category titles">
+                <div class="sui-explore-modal" id="sui-explore-modal"></div>
             </div>
-            <div id="nf-modal-backdrop" role="dialog" aria-modal="true" aria-label="Title details">
-                <div class="nf-modal" id="nf-modal"></div>
+            <div id="sui-modal-backdrop" role="dialog" aria-modal="true" aria-label="Title details">
+                <div class="sui-modal" id="sui-modal"></div>
             </div>
-            <div id="nf-category-sheet" role="dialog" aria-label="Categories"></div>
-            <div id="nf-toast" role="status" aria-live="polite"></div>
+            <div id="sui-category-sheet" role="dialog" aria-label="Categories"></div>
+            <div id="sui-toast" role="status" aria-live="polite"></div>
         `;
         document.body.appendChild(root);
 
         // Next Episode overlay lives directly on body so it renders cleanly ABOVE Jellyfin's #/video player!
         const nextEp = document.createElement('div');
-        nextEp.id = 'nf-nextep-overlay';
+        nextEp.id = 'sui-nextep-overlay';
         nextEp.setAttribute('role', 'dialog');
         nextEp.setAttribute('aria-label', 'Next episode');
         document.body.appendChild(nextEp);
 
         const curtain = document.createElement('div');
-        curtain.id = 'nf-play-curtain';
-        curtain.innerHTML = '<div class="nf-spinner"></div><div style="font-size:15px;font-weight:600;letter-spacing:0.3px">Loading player...</div>';
+        curtain.id = 'sui-play-curtain';
+        curtain.innerHTML = '<div class="sui-spinner"></div><div style="font-size:15px;font-weight:600;letter-spacing:0.3px">Loading player...</div>';
         document.body.appendChild(curtain);
 
         const returnBtn = document.createElement('button');
-        returnBtn.id = 'nf-classic-return-btn';
+        returnBtn.id = 'sui-classic-return-btn';
         returnBtn.style.display = 'none';
         returnBtn.innerHTML = `${brandRibbonSvg(16)} <span>Switch to Stream UI</span>`;
         returnBtn.addEventListener('click', () => {
@@ -1846,14 +1864,14 @@
         document.body.appendChild(returnBtn);
 
         root.addEventListener('scroll', () => {
-            const nav = document.getElementById('nf-navbar');
+            const nav = document.getElementById('sui-navbar');
             if (nav) nav.classList.toggle('scrolled', root.scrollTop > 20);
             if (root.scrollTop > 420 && state.heroTrailerActive) clearHeroTrailer();
             checkHoverPortalOffscreen();
         }, { passive: true });
 
         // Forward horizontal wheel / trackpad / Shift+wheel scrolling over the hover portal to its row track
-        const hoverPortal = document.getElementById('nf-hover-portal');
+        const hoverPortal = document.getElementById('sui-hover-portal');
         hoverPortal.addEventListener('wheel', (e) => {
             const track = state.hoverTrackEl;
             if (!track || !track.isConnected) return;
@@ -1869,12 +1887,12 @@
             }
         }, { passive: false });
 
-        const modalBackdrop = document.getElementById('nf-modal-backdrop');
+        const modalBackdrop = document.getElementById('sui-modal-backdrop');
         modalBackdrop.addEventListener('click', (e) => {
             if (e.target === modalBackdrop) closeModal();
         });
 
-        const exploreBackdrop = document.getElementById('nf-explore-backdrop');
+        const exploreBackdrop = document.getElementById('sui-explore-backdrop');
         exploreBackdrop.addEventListener('click', (e) => {
             if (e.target === exploreBackdrop) closeExploreModal();
         });
@@ -1882,7 +1900,7 @@
         document.addEventListener('keydown', (e) => {
             if (!state.active) return;
             if (e.key === 'Escape') {
-                if (document.getElementById('nf-category-sheet').classList.contains('open')) {
+                if (document.getElementById('sui-category-sheet').classList.contains('open')) {
                     closeCategorySheet();
                 } else if (state.modalItem) {
                     closeModal();
@@ -1895,8 +1913,8 @@
         });
 
         root.addEventListener('click', (e) => {
-            if (!e.target.closest('.nf-dropdown-wrap')) {
-                document.querySelectorAll('.nf-dropdown-wrap.open').forEach(el => el.classList.remove('open'));
+            if (!e.target.closest('.sui-dropdown-wrap')) {
+                document.querySelectorAll('.sui-dropdown-wrap.open').forEach(el => el.classList.remove('open'));
             }
         });
 
@@ -1930,13 +1948,13 @@
     function activateShell() {
         ensureShellDom();
         wrapNativeShellExit();
-        const root = document.getElementById('nf-root');
-        const returnBtn = document.getElementById('nf-classic-return-btn');
+        const root = document.getElementById('sui-root');
+        const returnBtn = document.getElementById('sui-classic-return-btn');
         if (returnBtn) returnBtn.style.display = 'none';
         root.style.display = 'block';
-        document.documentElement.classList.add('nf-active');
-        document.body.classList.add('nf-active');
-        document.body.classList.remove('nf-from-shell');
+        document.documentElement.classList.add('sui-active');
+        document.body.classList.add('sui-active');
+        document.body.classList.remove('sui-from-shell');
         state.active = true;
         syncBackSentinel();
     }
@@ -1944,14 +1962,14 @@
     function deactivateShellForNativeNavigation() {
         clearHeroTrailer();
         hideHoverPortal(true);
-        if (window.NF_SAT_TV && window.NF_SAT_TV.isOpen && window.NF_SAT_TV.isOpen()) {
-            window.NF_SAT_TV.close(true);
+        if (window.SUI_SAT_TV && window.SUI_SAT_TV.isOpen && window.SUI_SAT_TV.isOpen()) {
+            window.SUI_SAT_TV.close(true);
         }
-        const root = document.getElementById('nf-root');
+        const root = document.getElementById('sui-root');
         if (root) root.style.display = 'none';
-        document.documentElement.classList.remove('nf-active');
-        document.body.classList.remove('nf-active');
-        document.body.classList.remove('nf-modal-open');
+        document.documentElement.classList.remove('sui-active');
+        document.body.classList.remove('sui-active');
+        document.body.classList.remove('sui-modal-open');
         state.active = false;
         syncBackSentinel();
     }
@@ -1977,7 +1995,7 @@
     }
 
     function renderNavbar() {
-        const nav = document.getElementById('nf-navbar');
+        const nav = document.getElementById('sui-navbar');
         if (!nav) return;
 
         const cfg = state.config;
@@ -1989,68 +2007,68 @@
             : esc(initial);
 
         const brandHtml = cfg.logoUrl
-            ? `<img class="nf-brand-logo-img" src="${esc(cfg.logoUrl)}" alt="${esc(cfg.brandName)}">`
-            : `<span class="nf-brand-wordmark">${esc(cfg.brandName)}</span>`;
+            ? `<img class="sui-brand-logo-img" src="${esc(cfg.logoUrl)}" alt="${esc(cfg.brandName)}">`
+            : `<span class="sui-brand-wordmark">${esc(cfg.brandName)}</span>`;
 
         const latestCount = Math.min(state.latestItems.length, 9);
         const allCats = getAvailableCategoryNames();
 
         nav.innerHTML = `
-            <div class="nf-nav-left">
-                <button class="nf-brand" id="nf-brand-btn" aria-label="Home">${brandHtml}</button>
-                <ul class="nf-nav-links">
-                    <li><button class="nf-nav-link ${state.section === 'home' && !state.selectedGenre ? 'active' : ''}" data-section="home">Home</button></li>
-                    <li><button class="nf-nav-link ${state.section === 'shows' ? 'active' : ''}" data-section="shows">TV Shows</button></li>
-                    <li><button class="nf-nav-link ${state.section === 'movies' ? 'active' : ''}" data-section="movies">Movies</button></li>
-                    <li><button class="nf-nav-link ${state.section === 'new' ? 'active' : ''}" data-section="new">New &amp; Popular</button></li>
-                    <li><button class="nf-nav-link ${state.section === 'mylist' ? 'active' : ''}" data-section="mylist">My List</button></li>
-                    ${cfg.enableLiveTvMode !== false ? `<li><button class="nf-nav-link" id="nf-open-livetv" type="button"><span class="nf-sat-nav-dot"></span>Live TV</button></li>` : ''}
-                    <li class="nf-dropdown-wrap" id="nf-cat-wrap">
-                        <button class="nf-nav-link ${state.selectedGenre ? 'active' : ''}" id="nf-cat-btn" type="button">
-                            ${state.selectedGenre ? esc(state.selectedGenre) : 'Categories'} <span class="nf-caret" style="margin-left:3px;"></span>
+            <div class="sui-nav-left">
+                <button class="sui-brand" id="sui-brand-btn" aria-label="Home">${brandHtml}</button>
+                <ul class="sui-nav-links">
+                    <li><button class="sui-nav-link ${state.section === 'home' && !state.selectedGenre ? 'active' : ''}" data-section="home">Home</button></li>
+                    <li><button class="sui-nav-link ${state.section === 'shows' ? 'active' : ''}" data-section="shows">TV Shows</button></li>
+                    <li><button class="sui-nav-link ${state.section === 'movies' ? 'active' : ''}" data-section="movies">Movies</button></li>
+                    <li><button class="sui-nav-link ${state.section === 'new' ? 'active' : ''}" data-section="new">New &amp; Popular</button></li>
+                    <li><button class="sui-nav-link ${state.section === 'mylist' ? 'active' : ''}" data-section="mylist">My List</button></li>
+                    ${cfg.enableLiveTvMode !== false ? `<li><button class="sui-nav-link" id="sui-open-livetv" type="button"><span class="sui-sat-nav-dot"></span>Live TV</button></li>` : ''}
+                    <li class="sui-dropdown-wrap" id="sui-cat-wrap">
+                        <button class="sui-nav-link ${state.selectedGenre ? 'active' : ''}" id="sui-cat-btn" type="button">
+                            ${state.selectedGenre ? esc(state.selectedGenre) : 'Categories'} <span class="sui-caret" style="margin-left:3px;"></span>
                         </button>
-                        <div class="nf-dropdown-menu nf-categories-menu">
-                            <div class="nf-categories-grid">
-                                <button class="nf-cat-pop-btn ${!state.selectedGenre ? 'active' : ''}" data-pick-cat="">All Genres</button>
-                                ${allCats.map(c => `<button class="nf-cat-pop-btn ${state.selectedGenre === c ? 'active' : ''}" data-pick-cat="${esc(c)}" title="${esc(c)}">${esc(c)}</button>`).join('')}
+                        <div class="sui-dropdown-menu sui-categories-menu">
+                            <div class="sui-categories-grid">
+                                <button class="sui-cat-pop-btn ${!state.selectedGenre ? 'active' : ''}" data-pick-cat="">All Genres</button>
+                                ${allCats.map(c => `<button class="sui-cat-pop-btn ${state.selectedGenre === c ? 'active' : ''}" data-pick-cat="${esc(c)}" title="${esc(c)}">${esc(c)}</button>`).join('')}
                             </div>
                         </div>
                     </li>
                 </ul>
             </div>
-            <div class="nf-nav-right">
-                <div class="nf-search-wrap ${state.section === 'search' || state.searchQuery ? 'open' : ''} ${state.searchQuery ? 'has-query' : ''}" id="nf-search-wrap">
-                    <button class="nf-icon-btn" id="nf-search-toggle" aria-label="Search">${ICONS.search}</button>
-                    <input type="text" class="nf-search-input" id="nf-search-input" placeholder="Titles, people, genres" value="${esc(state.searchQuery)}" autocomplete="off" />
-                    <button class="nf-search-clear" id="nf-search-clear" aria-label="Clear search">&times;</button>
+            <div class="sui-nav-right">
+                <div class="sui-search-wrap ${state.section === 'search' || state.searchQuery ? 'open' : ''} ${state.searchQuery ? 'has-query' : ''}" id="sui-search-wrap">
+                    <button class="sui-icon-btn" id="sui-search-toggle" aria-label="Search">${ICONS.search}</button>
+                    <input type="text" class="sui-search-input" id="sui-search-input" placeholder="Titles, people, genres" value="${esc(state.searchQuery)}" autocomplete="off" />
+                    <button class="sui-search-clear" id="sui-search-clear" aria-label="Clear search">&times;</button>
                 </div>
 
-                <div class="nf-dropdown-wrap" id="nf-notif-wrap">
-                    <button class="nf-icon-btn" id="nf-notif-btn" aria-label="Recently added">
+                <div class="sui-dropdown-wrap" id="sui-notif-wrap">
+                    <button class="sui-icon-btn" id="sui-notif-btn" aria-label="Recently added">
                         ${ICONS.bell}
-                        ${latestCount > 0 ? `<span class="nf-notif-badge">${latestCount}</span>` : ''}
+                        ${latestCount > 0 ? `<span class="sui-notif-badge">${latestCount}</span>` : ''}
                     </button>
-                    <div class="nf-dropdown-menu nf-notif-menu" id="nf-notif-menu">
+                    <div class="sui-dropdown-menu sui-notif-menu" id="sui-notif-menu">
                         ${renderNotificationsList()}
                     </div>
                 </div>
 
-                <div class="nf-dropdown-wrap" id="nf-profile-wrap">
-                    <button class="nf-avatar-btn" id="nf-profile-btn" aria-label="Account menu">
-                        <span class="nf-avatar">${avatarImg}</span>
-                        <span class="nf-caret"></span>
+                <div class="sui-dropdown-wrap" id="sui-profile-wrap">
+                    <button class="sui-avatar-btn" id="sui-profile-btn" aria-label="Account menu">
+                        <span class="sui-avatar">${avatarImg}</span>
+                        <span class="sui-caret"></span>
                     </button>
-                    <div class="nf-dropdown-menu">
-                        <div class="nf-dropdown-header">
-                            <span class="nf-avatar">${avatarImg}</span>
+                    <div class="sui-dropdown-menu">
+                        <div class="sui-dropdown-header">
+                            <span class="sui-avatar">${avatarImg}</span>
                             <div><strong>${esc(userName)}</strong>${isAdmin ? 'Administrator' : 'Member'}</div>
                         </div>
-                        <button class="nf-dropdown-item" id="nf-menu-mylist-count" data-menu-action="mylist">My List (${state.favoriteIds.size})</button>
-                        <button class="nf-dropdown-item" data-menu-action="preferences">Jellyfin Preferences</button>
-                        ${isAdmin ? `<button class="nf-dropdown-item" data-menu-action="dashboard">Admin Dashboard</button>` : ''}
-                        ${cfg.allowClassicToggle ? `<button class="nf-dropdown-item" data-menu-action="classic">Switch to Classic Jellyfin</button>` : ''}
-                        <div class="nf-dropdown-divider"></div>
-                        <button class="nf-dropdown-item" data-menu-action="signout">Sign Out</button>
+                        <button class="sui-dropdown-item" id="sui-menu-mylist-count" data-menu-action="mylist">My List (${state.favoriteIds.size})</button>
+                        <button class="sui-dropdown-item" data-menu-action="preferences">Jellyfin Preferences</button>
+                        ${isAdmin ? `<button class="sui-dropdown-item" data-menu-action="dashboard">Admin Dashboard</button>` : ''}
+                        ${cfg.allowClassicToggle ? `<button class="sui-dropdown-item" data-menu-action="classic">Switch to Classic Jellyfin</button>` : ''}
+                        <div class="sui-dropdown-divider"></div>
+                        <button class="sui-dropdown-item" data-menu-action="signout">Sign Out</button>
                     </div>
                 </div>
             </div>
@@ -2066,34 +2084,34 @@
             return '<div style="padding:18px;text-align:center;color:#999;font-size:13px;">No recent additions yet.</div>';
         }
         return recent.map(item => `
-            <button class="nf-notif-item" data-open-modal="${item.Id}">
-                <img class="nf-notif-thumb" src="${esc(imgUrl(item, 'Thumb', 320))}" alt="">
-                <div class="nf-notif-info">
-                    <div class="nf-notif-label">New ${item.Type === 'Series' ? 'Series' : 'Arrival'}</div>
-                    <div class="nf-notif-title">${esc(item.Name)}</div>
-                    <div class="nf-notif-meta">${item.ProductionYear || ''} ${item.OfficialRating ? '&bull; ' + esc(item.OfficialRating) : ''}</div>
+            <button class="sui-notif-item" data-open-modal="${item.Id}">
+                <img class="sui-notif-thumb" src="${esc(imgUrl(item, 'Thumb', 320))}" alt="">
+                <div class="sui-notif-info">
+                    <div class="sui-notif-label">New ${item.Type === 'Series' ? 'Series' : 'Arrival'}</div>
+                    <div class="sui-notif-title">${esc(item.Name)}</div>
+                    <div class="sui-notif-meta">${item.ProductionYear || ''} ${item.OfficialRating ? '&bull; ' + esc(item.OfficialRating) : ''}</div>
                 </div>
             </button>
         `).join('');
     }
 
     function renderMobileChrome() {
-        const bnav = document.getElementById('nf-bottom-nav');
+        const bnav = document.getElementById('sui-bottom-nav');
         if (bnav) {
             bnav.innerHTML = `
-                <button class="nf-bnav-btn ${state.section === 'home' ? 'active' : ''}" data-section="home">${ICONS.home}<span>Home</span></button>
-                <button class="nf-bnav-btn ${state.section === 'new' ? 'active' : ''}" data-section="new">${ICONS.flame}<span>New &amp; Hot</span></button>
+                <button class="sui-bnav-btn ${state.section === 'home' ? 'active' : ''}" data-section="home">${ICONS.home}<span>Home</span></button>
+                <button class="sui-bnav-btn ${state.section === 'new' ? 'active' : ''}" data-section="new">${ICONS.flame}<span>New &amp; Hot</span></button>
                 ${state.config.enableLiveTvMode !== false
-                    ? `<button class="nf-bnav-btn" id="nf-bnav-livetv" type="button">${ICONS.tv}<span>Live TV</span></button>`
+                    ? `<button class="sui-bnav-btn" id="sui-bnav-livetv" type="button">${ICONS.tv}<span>Live TV</span></button>`
                     : ''}
-                <button class="nf-bnav-btn ${state.section === 'mylist' ? 'active' : ''}" data-section="mylist">${ICONS.bookmark}<span>My List</span></button>
-                <button class="nf-bnav-btn" id="nf-bnav-categories">${ICONS.grid}<span>Categories</span></button>
+                <button class="sui-bnav-btn ${state.section === 'mylist' ? 'active' : ''}" data-section="mylist">${ICONS.bookmark}<span>My List</span></button>
+                <button class="sui-bnav-btn" id="sui-bnav-categories">${ICONS.grid}<span>Categories</span></button>
             `;
             bnav.querySelectorAll('[data-section]').forEach(btn => {
                 btn.addEventListener('click', () => switchSection(btn.dataset.section));
             });
-            bnav.querySelector('#nf-bnav-categories')?.addEventListener('click', openCategorySheet);
-            bnav.querySelector('#nf-bnav-livetv')?.addEventListener('click', openLiveTvOverlay);
+            bnav.querySelector('#sui-bnav-categories')?.addEventListener('click', openCategorySheet);
+            bnav.querySelector('#sui-bnav-livetv')?.addEventListener('click', openLiveTvOverlay);
         }
     }
 
@@ -2101,11 +2119,11 @@
     // In-App Back Button (Jellyfin Android App, iOS Swipe & Browser History)
     // ----------------------------------------------------------------------
     function hasActiveInAppLayer() {
-        if (window.NF_SAT_TV && window.NF_SAT_TV.isOpen && window.NF_SAT_TV.isOpen()) return true;
+        if (window.SUI_SAT_TV && window.SUI_SAT_TV.isOpen && window.SUI_SAT_TV.isOpen()) return true;
         if (!state.active) return false;
         if (state.modalItem) return true;
         if (state.exploreState) return true;
-        const catSheet = document.getElementById('nf-category-sheet');
+        const catSheet = document.getElementById('sui-category-sheet');
         if (catSheet && catSheet.classList.contains('open')) return true;
         if (state.section === 'search' || state.searchQuery) return true;
         if (state.section !== 'home' || state.selectedGenre) return true;
@@ -2116,11 +2134,11 @@
     // Keeping a zero-size `.dialogContainer > .dialog.opened` sentinel while any Stream UI layer is open guarantees
     // Jellyfin's inputManager routes Back to our command/popstate handler instead of calling NativeShell.AppHost.exit().
     function syncBackSentinel() {
-        let sentinel = document.getElementById('nf-back-sentinel');
+        let sentinel = document.getElementById('sui-back-sentinel');
         const need = hasActiveInAppLayer();
         if (need && !sentinel) {
             sentinel = document.createElement('div');
-            sentinel.id = 'nf-back-sentinel';
+            sentinel.id = 'sui-back-sentinel';
             sentinel.className = 'dialogContainer';
             sentinel.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden;pointer-events:none;opacity:0;';
             sentinel.innerHTML = '<div class="dialog opened"></div>';
@@ -2132,7 +2150,7 @@
 
     function wrapNativeShellExit() {
         const host = window.NativeShell && window.NativeShell.AppHost;
-        if (!host || typeof host.exit !== 'function' || host.__nfExitWrapped) return;
+        if (!host || typeof host.exit !== 'function' || host.__suiExitWrapped) return;
         const origExit = host.exit.bind(host);
         host.exit = function () {
             if (!getCurrentRoute().includes('/video') && hasActiveInAppLayer() && handleInAppBack(false)) {
@@ -2140,14 +2158,14 @@
             }
             return origExit();
         };
-        host.__nfExitWrapped = true;
+        host.__suiExitWrapped = true;
     }
 
     function pushUiHistory(layer) {
         try {
             const nextDepth = ++state.uiHistoryDepth;
-            const hashUrl = `#/home?nf=${nextDepth}&v=${encodeURIComponent(layer || 'ui')}`;
-            window.history.pushState({ nfUi: layer, nfDepth: nextDepth }, '', hashUrl);
+            const hashUrl = `#/home?sui=${nextDepth}&v=${encodeURIComponent(layer || 'ui')}`;
+            window.history.pushState({ suiUi: layer, suiDepth: nextDepth }, '', hashUrl);
         } catch { /* ignore */ }
         syncBackSentinel();
     }
@@ -2159,7 +2177,7 @@
             return;
         }
         state.uiHistoryDepth = Math.max(0, state.uiHistoryDepth - n);
-        const match = window.location.hash.match(/[?&]nf=(\d+)/);
+        const match = window.location.hash.match(/[?&]sui=(\d+)/);
         if (!match) {
             syncBackSentinel();
             return;
@@ -2185,13 +2203,13 @@
         };
 
         // 1. Live TV Full Screen -> return to Live TV Guide (small viewer)
-        if (window.NF_SAT_TV && window.NF_SAT_TV.isFullscreen && window.NF_SAT_TV.isFullscreen()) {
-            window.NF_SAT_TV.exitFullscreen(true);
+        if (window.SUI_SAT_TV && window.SUI_SAT_TV.isFullscreen && window.SUI_SAT_TV.isFullscreen()) {
+            window.SUI_SAT_TV.exitFullscreen(true);
             return finish(true);
         }
         // 2. Live TV Guide -> close Live TV back to Stream UI
-        if (window.NF_SAT_TV && window.NF_SAT_TV.isOpen && window.NF_SAT_TV.isOpen()) {
-            window.NF_SAT_TV.close(true);
+        if (window.SUI_SAT_TV && window.SUI_SAT_TV.isOpen && window.SUI_SAT_TV.isOpen()) {
+            window.SUI_SAT_TV.close(true);
             return finish(true);
         }
         // 3. Show / Movie Detail Modal -> close modal back to Stream UI
@@ -2205,7 +2223,7 @@
             return finish(true);
         }
         // 5. Categories Sheet -> close sheet
-        const catSheet = document.getElementById('nf-category-sheet');
+        const catSheet = document.getElementById('sui-category-sheet');
         if (catSheet && catSheet.classList.contains('open')) {
             closeCategorySheet(true);
             return finish(true);
@@ -2227,13 +2245,13 @@
     }
 
     function openLiveTvOverlay() {
-        if (!window.NF_SAT_TV) return;
+        if (!window.SUI_SAT_TV) return;
         clearHeroTrailer();
         clearTimeout(state.heroAutoTimer);
         hideHoverPortal(true);
         closeModal(true, true);
         closeExploreModal(true, true);
-        window.NF_SAT_TV.open({
+        window.SUI_SAT_TV.open({
             apiFetch,
             apiFetchText,
             getServerBase,
@@ -2250,29 +2268,29 @@
     }
 
     function wireNavbarEvents() {
-        document.getElementById('nf-brand-btn')?.addEventListener('click', () => switchSection('home'));
-        document.querySelectorAll('#nf-navbar [data-section]').forEach(btn => {
+        document.getElementById('sui-brand-btn')?.addEventListener('click', () => switchSection('home'));
+        document.querySelectorAll('#sui-navbar [data-section]').forEach(btn => {
             btn.addEventListener('click', () => switchSection(btn.dataset.section));
         });
 
-        document.getElementById('nf-open-livetv')?.addEventListener('click', openLiveTvOverlay);
+        document.getElementById('sui-open-livetv')?.addEventListener('click', openLiveTvOverlay);
 
         // Navbar dropdowns (categories, notifications, profile): opening one closes the other two
         const toggleDropdown = (wrapId) => (e) => {
             e.stopPropagation();
-            ['nf-cat-wrap', 'nf-notif-wrap', 'nf-profile-wrap'].forEach(id => {
+            ['sui-cat-wrap', 'sui-notif-wrap', 'sui-profile-wrap'].forEach(id => {
                 if (id !== wrapId) document.getElementById(id)?.classList.remove('open');
             });
             document.getElementById(wrapId).classList.toggle('open');
         };
 
         // Categories dropdown (Desktop)
-        document.getElementById('nf-cat-btn')?.addEventListener('click', toggleDropdown('nf-cat-wrap'));
+        document.getElementById('sui-cat-btn')?.addEventListener('click', toggleDropdown('sui-cat-wrap'));
 
         document.querySelectorAll('[data-pick-cat]').forEach(btn => {
             btn.addEventListener('click', () => {
                 selectGenreFromMenu(btn.dataset.pickCat);
-                document.getElementById('nf-cat-wrap')?.classList.remove('open');
+                document.getElementById('sui-cat-wrap')?.classList.remove('open');
                 refreshHeroPool();
                 renderNavbar();
                 renderMainContent();
@@ -2280,10 +2298,10 @@
         });
 
         // Search
-        const searchWrap = document.getElementById('nf-search-wrap');
-        const searchToggle = document.getElementById('nf-search-toggle');
-        const searchInput = document.getElementById('nf-search-input');
-        const searchClear = document.getElementById('nf-search-clear');
+        const searchWrap = document.getElementById('sui-search-wrap');
+        const searchToggle = document.getElementById('sui-search-toggle');
+        const searchInput = document.getElementById('sui-search-input');
+        const searchClear = document.getElementById('sui-search-clear');
 
         searchToggle?.addEventListener('click', () => {
             if (!searchWrap.classList.contains('open')) {
@@ -2324,12 +2342,12 @@
 
         searchClear?.addEventListener('click', clearSearch);
 
-        document.getElementById('nf-notif-btn')?.addEventListener('click', toggleDropdown('nf-notif-wrap'));
-        document.getElementById('nf-profile-btn')?.addEventListener('click', toggleDropdown('nf-profile-wrap'));
+        document.getElementById('sui-notif-btn')?.addEventListener('click', toggleDropdown('sui-notif-wrap'));
+        document.getElementById('sui-profile-btn')?.addEventListener('click', toggleDropdown('sui-profile-wrap'));
 
-        document.querySelectorAll('#nf-notif-menu [data-open-modal]').forEach(el => {
+        document.querySelectorAll('#sui-notif-menu [data-open-modal]').forEach(el => {
             el.addEventListener('click', () => {
-                document.getElementById('nf-notif-wrap')?.classList.remove('open');
+                document.getElementById('sui-notif-wrap')?.classList.remove('open');
                 openModal(el.dataset.openModal);
             });
         });
@@ -2337,23 +2355,23 @@
         document.querySelectorAll('[data-menu-action]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const action = btn.dataset.menuAction;
-                document.getElementById('nf-profile-wrap')?.classList.remove('open');
+                document.getElementById('sui-profile-wrap')?.classList.remove('open');
                 if (action === 'mylist') {
                     switchSection('mylist');
                 } else if (action === 'dashboard') {
-                    document.body.classList.remove('nf-from-shell');
+                    document.body.classList.remove('sui-from-shell');
                     navigateNative('/dashboard');
                 } else if (action === 'preferences') {
-                    document.body.classList.remove('nf-from-shell');
+                    document.body.classList.remove('sui-from-shell');
                     navigateNative('/mypreferencesmenu');
                 } else if (action === 'classic') {
-                    document.body.classList.remove('nf-from-shell');
+                    document.body.classList.remove('sui-from-shell');
                     localStorage.setItem(CLASSIC_KEY, '1');
                     deactivateShellForNativeNavigation();
-                    const ret = document.getElementById('nf-classic-return-btn');
+                    const ret = document.getElementById('sui-classic-return-btn');
                     if (ret) ret.style.display = 'inline-flex';
                 } else if (action === 'signout') {
-                    document.body.classList.remove('nf-from-shell');
+                    document.body.classList.remove('sui-from-shell');
                     const api = getApiClient();
                     deactivateShellForNativeNavigation();
                     if (api && typeof api.logout === 'function') {
@@ -2378,7 +2396,7 @@
     function rememberPreSearchState() {
         state.preSearchSection = state.section;
         state.preSearchGenre = state.selectedGenre || '';
-        const root = document.getElementById('nf-root');
+        const root = document.getElementById('sui-root');
         if (root) state.tabScrollTop[state.section] = root.scrollTop;
         return root;
     }
@@ -2386,7 +2404,7 @@
     function switchSection(section, options = {}) {
         const fromHistoryPop = !!options.fromHistoryPop;
         const preserveGenre = !!options.preserveGenre;
-        const root = document.getElementById('nf-root');
+        const root = document.getElementById('sui-root');
         const wasSearch = state.section === 'search' || !!state.searchQuery;
         const hadGenre = !!state.selectedGenre && !preserveGenre;
         const prevSection = state.section;
@@ -2397,8 +2415,8 @@
         state.searchQuery = '';
         state.searchResults = [];
         state.searchTypeFilter = 'all';
-        const searchWrap = document.getElementById('nf-search-wrap');
-        const searchInput = document.getElementById('nf-search-input');
+        const searchWrap = document.getElementById('sui-search-wrap');
+        const searchInput = document.getElementById('sui-search-input');
         if (searchWrap) searchWrap.classList.remove('open', 'has-query');
         if (searchInput) searchInput.value = '';
 
@@ -2494,20 +2512,20 @@
     }
 
     function openCategorySheet() {
-        const sheet = document.getElementById('nf-category-sheet');
+        const sheet = document.getElementById('sui-category-sheet');
         if (!sheet) return;
         const cats = getAvailableCategoryNames();
         sheet.innerHTML = `
-            <div class="nf-cat-type-bar">
-                <button class="nf-cat-type-pill ${state.section === 'home' && !state.selectedGenre ? 'active' : ''}" data-cat-section="home" type="button">All</button>
-                <button class="nf-cat-type-pill ${state.section === 'shows' ? 'active' : ''}" data-cat-section="shows" type="button">TV Shows</button>
-                <button class="nf-cat-type-pill ${state.section === 'movies' ? 'active' : ''}" data-cat-section="movies" type="button">Movies</button>
+            <div class="sui-cat-type-bar">
+                <button class="sui-cat-type-pill ${state.section === 'home' && !state.selectedGenre ? 'active' : ''}" data-cat-section="home" type="button">All</button>
+                <button class="sui-cat-type-pill ${state.section === 'shows' ? 'active' : ''}" data-cat-section="shows" type="button">TV Shows</button>
+                <button class="sui-cat-type-pill ${state.section === 'movies' ? 'active' : ''}" data-cat-section="movies" type="button">Movies</button>
             </div>
-            <div class="nf-cat-list">
-                <button class="nf-cat-item ${!state.selectedGenre && state.section === 'home' ? 'active' : ''}" data-cat="">All Genres</button>
-                ${cats.map(g => `<button class="nf-cat-item ${state.selectedGenre === g ? 'active' : ''}" data-cat="${esc(g)}">${esc(g)}</button>`).join('')}
+            <div class="sui-cat-list">
+                <button class="sui-cat-item ${!state.selectedGenre && state.section === 'home' ? 'active' : ''}" data-cat="">All Genres</button>
+                ${cats.map(g => `<button class="sui-cat-item ${state.selectedGenre === g ? 'active' : ''}" data-cat="${esc(g)}">${esc(g)}</button>`).join('')}
             </div>
-            <button class="nf-cat-close" id="nf-cat-close" aria-label="Close categories">&times;</button>
+            <button class="sui-cat-close" id="sui-cat-close" aria-label="Close categories">&times;</button>
         `;
         sheet.classList.add('mounted');
         requestAnimationFrame(() => sheet.classList.add('open'));
@@ -2528,15 +2546,15 @@
                 refreshHeroPool(true);
                 renderNavbar();
                 renderMainContent({ animate: true });
-                const root = document.getElementById('nf-root');
+                const root = document.getElementById('sui-root');
                 if (root) root.scrollTop = 0;
             });
         });
-        document.getElementById('nf-cat-close')?.addEventListener('click', () => closeCategorySheet(false));
+        document.getElementById('sui-cat-close')?.addEventListener('click', () => closeCategorySheet(false));
     }
 
     function closeCategorySheet(fromHistoryPop = false) {
-        const sheet = document.getElementById('nf-category-sheet');
+        const sheet = document.getElementById('sui-category-sheet');
         if (!sheet || !sheet.classList.contains('open')) return;
         sheet.classList.remove('open');
         if (!fromHistoryPop) popUiHistory(1);
@@ -2550,20 +2568,20 @@
     // Main Content Rendering (Home, Movies, TV Shows, New, My List, Search)
     // ----------------------------------------------------------------------
     function renderMainContent(options = {}) {
-        const main = document.getElementById('nf-main');
+        const main = document.getElementById('sui-main');
         if (!main) return;
         const animate = !!options.animate;
         const triggerEnterAnim = () => {
             if (!animate) return;
-            main.classList.remove('nf-view-enter');
+            main.classList.remove('sui-view-enter');
             void main.offsetWidth;
-            main.classList.add('nf-view-enter');
+            main.classList.add('sui-view-enter');
         };
 
         if (!state.items.length) {
             main.innerHTML = `
-                <div class="nf-loading-screen">
-                    <div class="nf-spinner"></div>
+                <div class="sui-loading-screen">
+                    <div class="sui-spinner"></div>
                     <div style="color:#b3b3b3;font-size:15px;">Loading your library...</div>
                 </div>
             `;
@@ -2591,10 +2609,10 @@
         const rowsHtml = buildSectionRows();
 
         const subpageControls = (state.section === 'movies' || state.section === 'shows') ? `
-            <div class="nf-subpage-header">
-                <div class="nf-subpage-left">
-                    <h1 class="nf-subpage-title">${state.section === 'movies' ? 'Movies' : 'TV Shows'}</h1>
-                    <select class="nf-genre-select" id="nf-genre-select" aria-label="Filter by genre">
+            <div class="sui-subpage-header">
+                <div class="sui-subpage-left">
+                    <h1 class="sui-subpage-title">${state.section === 'movies' ? 'Movies' : 'TV Shows'}</h1>
+                    <select class="sui-genre-select" id="sui-genre-select" aria-label="Filter by genre">
                         <option value="">Genres</option>
                         ${getAvailableCategoryNames().map(g => `<option value="${esc(g)}" ${state.selectedGenre === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
                     </select>
@@ -2604,7 +2622,7 @@
 
         main.innerHTML = `
             ${heroItem ? renderHeroSection(heroItem) : ''}
-            <div class="nf-rows-container ${!heroItem ? 'no-hero' : ''}">
+            <div class="sui-rows-container ${!heroItem ? 'no-hero' : ''}">
                 ${subpageControls}
                 ${rowsHtml}
             </div>
@@ -2614,7 +2632,7 @@
         wireRowEvents();
         triggerEnterAnim();
 
-        document.getElementById('nf-genre-select')?.addEventListener('change', (e) => {
+        document.getElementById('sui-genre-select')?.addEventListener('change', (e) => {
             state.selectedGenre = e.target.value;
             refreshHeroPool();
             renderMainContent({ animate: true });
@@ -2630,7 +2648,7 @@
         if (state.config.showMatchScore) {
             const match = computeMatchScore(item);
             if (match !== null) {
-                parts.push(`<span class="nf-match">${match}% Match</span>`);
+                parts.push(`<span class="sui-match">${match}% Match</span>`);
             }
         }
         const yearStr = formatYearMeta(item);
@@ -2638,7 +2656,7 @@
             parts.push(`<span>${esc(yearStr)}</span>`);
         }
         if (item.OfficialRating) {
-            parts.push(`<span class="nf-badge">${esc(item.OfficialRating)}</span>`);
+            parts.push(`<span class="sui-badge">${esc(item.OfficialRating)}</span>`);
         }
         const dur = formatDurationMeta(item, { detailed: !compact });
         if (dur) {
@@ -2647,13 +2665,13 @@
         const qualityBadges = getQualityBadges(item);
         if (qualityBadges.length) {
             const toShow = compact ? qualityBadges.slice(0, 1) : qualityBadges;
-            toShow.forEach(b => parts.push(`<span class="nf-badge nf-badge-hd">${esc(b)}</span>`));
+            toShow.forEach(b => parts.push(`<span class="sui-badge sui-badge-hd">${esc(b)}</span>`));
         }
         if (state.config.showRatings && typeof item.CommunityRating === 'number' && item.CommunityRating > 0) {
-            parts.push(`<span class="nf-rating-star">&#9733; ${item.CommunityRating.toFixed(1)}</span>`);
+            parts.push(`<span class="sui-rating-star">&#9733; ${item.CommunityRating.toFixed(1)}</span>`);
         }
         if (state.config.showRatings && typeof item.CriticRating === 'number' && item.CriticRating > 0) {
-            parts.push(`<span class="nf-rating-critic">${Math.round(item.CriticRating)}%</span>`);
+            parts.push(`<span class="sui-rating-critic">${Math.round(item.CriticRating)}%</span>`);
         }
         return parts.join('');
     }
@@ -2668,38 +2686,38 @@
         const genresLine = (item.Genres || []).slice(0, 3).join(' &bull; ');
         // Shared by the mobile and desktop layouts
         const logoOrTitleHtml = logo
-            ? `<img class="nf-hero-logo" src="${esc(logo)}" alt="${esc(item.Name)}">`
-            : `<h1 class="nf-hero-title">${esc(item.Name)}</h1>`;
-        const playBtnHtml = `<button class="nf-btn nf-btn-play" id="nf-hero-play" type="button">${playLabelHtml(cta.label)}</button>`;
+            ? `<img class="sui-hero-logo" src="${esc(logo)}" alt="${esc(item.Name)}">`
+            : `<h1 class="sui-hero-title">${esc(item.Name)}</h1>`;
+        const playBtnHtml = `<button class="sui-btn sui-btn-play" id="sui-hero-play" type="button">${playLabelHtml(cta.label)}</button>`;
 
         if (isMobileViewport()) {
             return `
-                <section class="nf-hero" id="nf-hero">
-                    <div class="nf-hero-mobile-glow" style="background-image:url('${esc(poster || backdrop)}')"></div>
-                    <div class="nf-hero-mobile-card">
-                        <div class="nf-hero-media">
-                            <img class="nf-hero-backdrop" src="${esc(poster || backdrop)}" alt="${esc(item.Name)}">
-                            <div class="nf-hero-trailer-layer"></div>
-                            <div class="nf-hero-vignette-bottom"></div>
+                <section class="sui-hero" id="sui-hero">
+                    <div class="sui-hero-mobile-glow" style="background-image:url('${esc(poster || backdrop)}')"></div>
+                    <div class="sui-hero-mobile-card">
+                        <div class="sui-hero-media">
+                            <img class="sui-hero-backdrop" src="${esc(poster || backdrop)}" alt="${esc(item.Name)}">
+                            <div class="sui-hero-trailer-layer"></div>
+                            <div class="sui-hero-vignette-bottom"></div>
                         </div>
-                        <button class="nf-hero-mobile-trailer-btn" id="nf-mobile-trailer-btn" type="button">
+                        <button class="sui-hero-mobile-trailer-btn" id="sui-mobile-trailer-btn" type="button">
                             ${ICONS.film} <span>Preview Trailer</span>
                         </button>
-                        <div class="nf-hero-content">
-                            <div class="nf-hero-info">
+                        <div class="sui-hero-content">
+                            <div class="sui-hero-info">
                                 ${logoOrTitleHtml}
-                                <div class="nf-meta-row">${renderMetaPillsHtml(item, { compact: true })}</div>
-                                ${genresLine ? `<div class="nf-hero-mobile-genres">${genresLine}</div>` : ''}
-                                <div class="nf-hero-actions">
+                                <div class="sui-meta-row">${renderMetaPillsHtml(item, { compact: true })}</div>
+                                ${genresLine ? `<div class="sui-hero-mobile-genres">${genresLine}</div>` : ''}
+                                <div class="sui-hero-actions">
                                     ${playBtnHtml}
-                                    <button class="nf-btn nf-btn-info ${isFav ? 'active' : ''}" id="nf-hero-list" data-nf-fav-btn="${item.Id}" data-nf-fav-variant="pill" type="button">${isFav ? ICONS.check : ICONS.plus} <span>My List</span></button>
+                                    <button class="sui-btn sui-btn-info ${isFav ? 'active' : ''}" id="sui-hero-list" data-sui-fav-btn="${item.Id}" data-sui-fav-variant="pill" type="button">${isFav ? ICONS.check : ICONS.plus} <span>My List</span></button>
                                 </div>
                             </div>
                         </div>
                     </div>
                     ${state.heroPool.length > 1 ? `
-                        <div class="nf-hero-mobile-dots" aria-label="Featured spotlight slides">
-                            ${state.heroPool.map((h, idx) => `<button class="nf-hero-mobile-dot ${idx === state.heroIndex ? 'active' : ''}" data-hero-idx="${idx}" aria-label="Featured ${idx + 1}" type="button"></button>`).join('')}
+                        <div class="sui-hero-mobile-dots" aria-label="Featured spotlight slides">
+                            ${state.heroPool.map((h, idx) => `<button class="sui-hero-mobile-dot ${idx === state.heroIndex ? 'active' : ''}" data-hero-idx="${idx}" aria-label="Featured ${idx + 1}" type="button"></button>`).join('')}
                         </div>
                     ` : ''}
                 </section>
@@ -2707,49 +2725,49 @@
         }
 
         return `
-            <section class="nf-hero" id="nf-hero">
-                <div class="nf-hero-media">
-                    <img class="nf-hero-backdrop" src="${esc(backdrop || poster)}" alt="${esc(item.Name)}">
-                    <div class="nf-hero-trailer-layer"></div>
-                    <div class="nf-hero-vignette-left"></div>
-                    <div class="nf-hero-vignette-bottom"></div>
+            <section class="sui-hero" id="sui-hero">
+                <div class="sui-hero-media">
+                    <img class="sui-hero-backdrop" src="${esc(backdrop || poster)}" alt="${esc(item.Name)}">
+                    <div class="sui-hero-trailer-layer"></div>
+                    <div class="sui-hero-vignette-left"></div>
+                    <div class="sui-hero-vignette-bottom"></div>
                 </div>
 
                 ${state.heroPool.length > 1 ? `
-                    <button class="nf-hero-nav-btn prev" id="nf-hero-prev" aria-label="Previous featured title">${ICONS.chevronLeft}</button>
-                    <button class="nf-hero-nav-btn next" id="nf-hero-next" aria-label="Next featured title">${ICONS.chevronRight}</button>
-                    <div class="nf-hero-dots">
-                        ${state.heroPool.map((h, idx) => `<button class="nf-hero-dot ${idx === state.heroIndex ? 'active' : ''}" data-hero-idx="${idx}" aria-label="Featured ${idx + 1}"></button>`).join('')}
+                    <button class="sui-hero-nav-btn prev" id="sui-hero-prev" aria-label="Previous featured title">${ICONS.chevronLeft}</button>
+                    <button class="sui-hero-nav-btn next" id="sui-hero-next" aria-label="Next featured title">${ICONS.chevronRight}</button>
+                    <div class="sui-hero-dots">
+                        ${state.heroPool.map((h, idx) => `<button class="sui-hero-dot ${idx === state.heroIndex ? 'active' : ''}" data-hero-idx="${idx}" aria-label="Featured ${idx + 1}"></button>`).join('')}
                     </div>
                 ` : ''}
 
-                <div class="nf-hero-content">
-                    <div class="nf-hero-info">
-                        <div class="nf-hero-kicker">
+                <div class="sui-hero-content">
+                    <div class="sui-hero-info">
+                        <div class="sui-hero-kicker">
                             ${brandRibbonSvg(20)}
                             <span>${kickerText}</span>
                         </div>
-                        <div class="nf-hero-logo-wrap">
+                        <div class="sui-hero-logo-wrap">
                             ${logoOrTitleHtml}
                         </div>
-                        <div class="nf-hero-collapsible">
-                            <div class="nf-meta-row">${renderMetaPillsHtml(item)}</div>
-                            ${item.Overview ? `<p class="nf-hero-overview">${esc(item.Overview)}</p>` : ''}
+                        <div class="sui-hero-collapsible">
+                            <div class="sui-meta-row">${renderMetaPillsHtml(item)}</div>
+                            ${item.Overview ? `<p class="sui-hero-overview">${esc(item.Overview)}</p>` : ''}
                         </div>
-                        <div class="nf-hero-actions">
+                        <div class="sui-hero-actions">
                             ${playBtnHtml}
-                            <button class="nf-btn nf-btn-info" id="nf-hero-info" type="button">${ICONS.info} <span>More Info</span></button>
-                            <button class="nf-btn-circle nf-tooltip-btn ${isFav ? 'active' : ''}" id="nf-hero-list" data-nf-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">
+                            <button class="sui-btn sui-btn-info" id="sui-hero-info" type="button">${ICONS.info} <span>More Info</span></button>
+                            <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-hero-list" data-sui-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">
                                 ${isFav ? ICONS.check : ICONS.plus}
                             </button>
                         </div>
                     </div>
 
-                    <div class="nf-hero-right">
-                        <span class="nf-hero-trailer-status" id="nf-hero-trailer-badge" style="display:none;"></span>
-                        <button class="nf-btn-circle nf-tooltip-btn" id="nf-hero-replay" data-tooltip="Replay trailer" aria-label="Replay trailer" type="button">${ICONS.replay}</button>
-                        <button class="nf-btn-circle nf-tooltip-btn" id="nf-hero-mute" data-tooltip="Toggle sound" aria-label="Toggle trailer sound" type="button">${state.heroMuted ? ICONS.volumeOff : ICONS.volumeOn}</button>
-                        ${item.OfficialRating ? `<div class="nf-maturity-flag">${esc(item.OfficialRating)}</div>` : ''}
+                    <div class="sui-hero-right">
+                        <span class="sui-hero-trailer-status" id="sui-hero-trailer-badge" style="display:none;"></span>
+                        <button class="sui-btn-circle sui-tooltip-btn" id="sui-hero-replay" data-tooltip="Replay trailer" aria-label="Replay trailer" type="button">${ICONS.replay}</button>
+                        <button class="sui-btn-circle sui-tooltip-btn" id="sui-hero-mute" data-tooltip="Toggle sound" aria-label="Toggle trailer sound" type="button">${state.heroMuted ? ICONS.volumeOff : ICONS.volumeOn}</button>
+                        ${item.OfficialRating ? `<div class="sui-maturity-flag">${esc(item.OfficialRating)}</div>` : ''}
                     </div>
                 </div>
             </section>
@@ -2759,29 +2777,29 @@
     function wireHeroEvents(item) {
         if (!item) return;
 
-        document.getElementById('nf-hero-play')?.addEventListener('click', (e) => {
+        document.getElementById('sui-hero-play')?.addEventListener('click', (e) => {
             e.stopPropagation();
             const cta = getPlayCtaInfo(item);
             playItem(cta.targetItem, { resume: cta.resume });
         });
 
-        document.getElementById('nf-hero-info')?.addEventListener('click', (e) => {
+        document.getElementById('sui-hero-info')?.addEventListener('click', (e) => {
             e.stopPropagation();
             openModal(item.Id);
         });
 
-        document.getElementById('nf-hero-list')?.addEventListener('click', (e) => {
+        document.getElementById('sui-hero-list')?.addEventListener('click', (e) => {
             e.stopPropagation();
             toggleMyList(item.Id, e.currentTarget);
         });
 
-        document.getElementById('nf-mobile-trailer-btn')?.addEventListener('click', (e) => {
+        document.getElementById('sui-mobile-trailer-btn')?.addEventListener('click', (e) => {
             e.stopPropagation();
             openModal(item.Id);
         });
 
         let heroSwiped = false;
-        const mobileCard = document.querySelector('.nf-hero-mobile-card');
+        const mobileCard = document.querySelector('.sui-hero-mobile-card');
         mobileCard?.addEventListener('click', (e) => {
             if (heroSwiped) {
                 heroSwiped = false;
@@ -2791,11 +2809,11 @@
             openModal(item.Id);
         });
 
-        document.getElementById('nf-hero-mute')?.addEventListener('click', () => {
-            toggleTrailerMute('heroMuted', 'nf-hero-mute', document.querySelector('.nf-hero-trailer-layer'));
+        document.getElementById('sui-hero-mute')?.addEventListener('click', () => {
+            toggleTrailerMute('heroMuted', 'sui-hero-mute', document.querySelector('.sui-hero-trailer-layer'));
         });
 
-        document.getElementById('nf-hero-replay')?.addEventListener('click', async () => {
+        document.getElementById('sui-hero-replay')?.addEventListener('click', async () => {
             const trailers = await fetchTrailers(item.Id);
             if (!trailers.length) {
                 showToast('No trailer available for this title');
@@ -2808,7 +2826,7 @@
             clearHeroTrailer();
             clearTimeout(state.heroAutoTimer);
             const nextHero = state.heroPool[state.heroIndex];
-            const currentHeroEl = document.getElementById('nf-hero');
+            const currentHeroEl = document.getElementById('sui-hero');
             if (!nextHero || !currentHeroEl) {
                 renderMainContent();
                 return;
@@ -2823,12 +2841,12 @@
             }
         };
 
-        document.getElementById('nf-hero-prev')?.addEventListener('click', () => {
+        document.getElementById('sui-hero-prev')?.addEventListener('click', () => {
             state.heroIndex = (state.heroIndex - 1 + state.heroPool.length) % state.heroPool.length;
             swapHeroOnly();
         });
 
-        document.getElementById('nf-hero-next')?.addEventListener('click', () => {
+        document.getElementById('sui-hero-next')?.addEventListener('click', () => {
             state.heroIndex = (state.heroIndex + 1) % state.heroPool.length;
             swapHeroOnly();
         });
@@ -2842,7 +2860,7 @@
         });
 
         // Pause auto-scroll while hovering desktop hero or touching mobile hero
-        const heroEl = document.getElementById('nf-hero');
+        const heroEl = document.getElementById('sui-hero');
         heroEl?.addEventListener('mouseenter', () => { state.heroHovering = true; });
         heroEl?.addEventListener('mouseleave', () => { state.heroHovering = false; });
 
@@ -2882,13 +2900,13 @@
         const scheduleNextTick = () => {
             clearTimeout(state.heroAutoTimer);
             state.heroAutoTimer = setTimeout(() => {
-                const root = document.getElementById('nf-root');
+                const root = document.getElementById('sui-root');
                 const isBusy = !state.active
                     || state.heroHovering
                     || state.heroTrailerActive
                     || !!state.modalItem
                     || !!state.exploreState
-                    || document.body.classList.contains('nf-sat-open')
+                    || document.body.classList.contains('sui-sat-open')
                     || state.section === 'search'
                     || state.section === 'mylist'
                     || state.section === 'new'
@@ -3063,11 +3081,11 @@
         // 6. If a specific Category / Genre is selected, render clean Explore Grid (entire library!)
         if (state.selectedGenre) {
             rows.push(`
-                <section class="nf-row">
-                    <div class="nf-row-header">
-                        <h2 class="nf-row-title">${esc(state.selectedGenre)} <span class="nf-row-count">${catalog.length} titles</span></h2>
+                <section class="sui-row">
+                    <div class="sui-row-header">
+                        <h2 class="sui-row-title">${esc(state.selectedGenre)} <span class="sui-row-count">${catalog.length} titles</span></h2>
                     </div>
-                    <div class="nf-grid">
+                    <div class="sui-grid">
                         ${catalog.map(item => renderCardHtml(item)).join('')}
                     </div>
                 </section>
@@ -3151,35 +3169,35 @@
 
         const hasMoreInCategory = explorable && items.length > visibleItems.length;
         const seeAllCardHtml = hasMoreInCategory ? `
-            <button class="nf-card nf-card-see-all ${isMobileViewport() ? 'nf-card-poster-mobile' : ''}" data-explore-row="${rowKey}" type="button">
-                <div class="nf-see-all-inner">
-                    <span class="nf-see-all-icon">&rsaquo;</span>
-                    <span class="nf-see-all-label">Explore All</span>
-                    <span class="nf-see-all-count">${items.length} titles</span>
+            <button class="sui-card sui-card-see-all ${isMobileViewport() ? 'sui-card-poster-mobile' : ''}" data-explore-row="${rowKey}" type="button">
+                <div class="sui-see-all-inner">
+                    <span class="sui-see-all-icon">&rsaquo;</span>
+                    <span class="sui-see-all-label">Explore All</span>
+                    <span class="sui-see-all-count">${items.length} titles</span>
                 </div>
             </button>
         ` : '';
 
         return `
-            <section class="nf-row" ${options.isMyListRow ? 'data-mylist-row="1"' : ''} ${options.isTop10Row ? 'data-top10-row="1"' : ''} ${options.variant === 'continue' ? 'data-cw-row="1"' : ''}>
-                <div class="nf-row-header">
+            <section class="sui-row" ${options.isMyListRow ? 'data-mylist-row="1"' : ''} ${options.isTop10Row ? 'data-top10-row="1"' : ''} ${options.variant === 'continue' ? 'data-cw-row="1"' : ''}>
+                <div class="sui-row-header">
                     ${explorable
-                        ? `<button class="nf-row-title-btn" data-explore-row="${rowKey}" type="button">
-                               <h2 class="nf-row-title">${esc(title)}</h2>
-                               <span class="nf-explore-all">Explore All (${items.length})</span>
-                               <span class="nf-explore-chevron">&rsaquo;</span>
+                        ? `<button class="sui-row-title-btn" data-explore-row="${rowKey}" type="button">
+                               <h2 class="sui-row-title">${esc(title)}</h2>
+                               <span class="sui-explore-all">Explore All (${items.length})</span>
+                               <span class="sui-explore-chevron">&rsaquo;</span>
                            </button>`
-                        : `<h2 class="nf-row-title">${esc(title)}</h2>`}
+                        : `<h2 class="sui-row-title">${esc(title)}</h2>`}
                     ${pageCount > 1 ? `
-                        <div class="nf-row-pager" aria-hidden="true">
-                            ${Array.from({ length: pageCount }, (_, i) => `<span class="nf-row-pager-dash ${i === 0 ? 'active' : ''}"></span>`).join('')}
+                        <div class="sui-row-pager" aria-hidden="true">
+                            ${Array.from({ length: pageCount }, (_, i) => `<span class="sui-row-pager-dash ${i === 0 ? 'active' : ''}"></span>`).join('')}
                         </div>
                     ` : ''}
                 </div>
-                <div class="nf-carousel-wrap">
-                    <button class="nf-paddle left" type="button" aria-label="Scroll left">${ICONS.chevronLeft}</button>
-                    <div class="nf-carousel-track">${cardsHtml}${seeAllCardHtml}</div>
-                    <button class="nf-paddle right" type="button" aria-label="Scroll right">${ICONS.chevronRight}</button>
+                <div class="sui-carousel-wrap">
+                    <button class="sui-paddle left" type="button" aria-label="Scroll left">${ICONS.chevronLeft}</button>
+                    <div class="sui-carousel-track">${cardsHtml}${seeAllCardHtml}</div>
+                    <button class="sui-paddle right" type="button" aria-label="Scroll right">${ICONS.chevronRight}</button>
                 </div>
             </section>
         `;
@@ -3192,15 +3210,15 @@
         const logo = (!mobile && !hasTitledThumb) ? imgUrl(item, 'Logo', 280) : '';
 
         return `
-            <article class="nf-card ${mobile ? 'nf-card-poster-mobile' : ''} ${options.badgeRecent ? 'has-recent-badge' : ''}" data-item-id="${item.Id}" tabindex="0" role="button" aria-label="${esc(item.Name)}">
-                <div class="nf-card-thumb-wrap">
-                    <img class="nf-card-img" src="${esc(thumb)}" alt="${esc(item.Name)}" loading="lazy">
-                    <div class="nf-card-gradient"></div>
-                    <span class="nf-card-ribbon">${brandRibbonSvg(18)}</span>
-                    ${options.badgeRecent ? `<span class="nf-card-recent-badge">Recently Added</span>` : ''}
+            <article class="sui-card ${mobile ? 'sui-card-poster-mobile' : ''} ${options.badgeRecent ? 'has-recent-badge' : ''}" data-item-id="${item.Id}" tabindex="0" role="button" aria-label="${esc(item.Name)}">
+                <div class="sui-card-thumb-wrap">
+                    <img class="sui-card-img" src="${esc(thumb)}" alt="${esc(item.Name)}" loading="lazy">
+                    <div class="sui-card-gradient"></div>
+                    <span class="sui-card-ribbon">${brandRibbonSvg(18)}</span>
+                    ${options.badgeRecent ? `<span class="sui-card-recent-badge">Recently Added</span>` : ''}
                     ${(!mobile && !hasTitledThumb) ? (logo
-                        ? `<img class="nf-card-overlay-logo" src="${esc(logo)}" alt="${esc(item.Name)}" loading="lazy">`
-                        : `<div class="nf-card-overlay-title">${esc(item.Name)}</div>`) : ''}
+                        ? `<img class="sui-card-overlay-logo" src="${esc(logo)}" alt="${esc(item.Name)}" loading="lazy">`
+                        : `<div class="sui-card-overlay-title">${esc(item.Name)}</div>`) : ''}
                 </div>
             </article>
         `;
@@ -3219,20 +3237,20 @@
         const infoTargetId = (isEp && item.SeriesId) ? item.SeriesId : item.Id;
 
         return `
-            <article class="nf-card nf-cw-card" data-item-id="${item.Id}" data-info-id="${infoTargetId}" data-resume-card="1" tabindex="0" role="button" aria-label="${esc(title)}">
-                <div class="nf-card-thumb-wrap">
-                    <img class="nf-card-img" src="${esc(thumb)}" alt="${esc(title)}" loading="lazy">
-                    <div class="nf-card-gradient"></div>
-                    ${isUpNext ? `<span class="nf-cw-upnext-pill">Up Next</span>` : ''}
-                    <button class="nf-cw-play-badge" data-cw-play="${item.Id}" type="button" aria-label="${isUpNext ? 'Play next' : 'Resume'} ${esc(title)}">${ICONS.play}</button>
-                    <div class="nf-card-overlay-title">${esc(title)}</div>
+            <article class="sui-card sui-cw-card" data-item-id="${item.Id}" data-info-id="${infoTargetId}" data-resume-card="1" tabindex="0" role="button" aria-label="${esc(title)}">
+                <div class="sui-card-thumb-wrap">
+                    <img class="sui-card-img" src="${esc(thumb)}" alt="${esc(title)}" loading="lazy">
+                    <div class="sui-card-gradient"></div>
+                    ${isUpNext ? `<span class="sui-cw-upnext-pill">Up Next</span>` : ''}
+                    <button class="sui-cw-play-badge" data-cw-play="${item.Id}" type="button" aria-label="${isUpNext ? 'Play next' : 'Resume'} ${esc(title)}">${ICONS.play}</button>
+                    <div class="sui-card-overlay-title">${esc(title)}</div>
                 </div>
-                ${!isUpNext ? `<div class="nf-cw-progress-bar-outer"><div class="nf-progress-fill" style="width:${pct}%"></div></div>` : `<div style="height:10px;"></div>`}
-                <div class="nf-cw-footer">
-                    <span class="nf-cw-meta">${sub}</span>
+                ${!isUpNext ? `<div class="sui-cw-progress-bar-outer"><div class="sui-progress-fill" style="width:${pct}%"></div></div>` : `<div style="height:10px;"></div>`}
+                <div class="sui-cw-footer">
+                    <span class="sui-cw-meta">${sub}</span>
                     ${isMobileViewport() ? `
-                        <span class="nf-cw-mini-actions">
-                            <button class="nf-cw-mini-btn" data-cw-remove="${item.Id}" aria-label="Remove from Continue Watching" title="Remove from Continue Watching" type="button">${ICONS.closeSmall}</button>
+                        <span class="sui-cw-mini-actions">
+                            <button class="sui-cw-mini-btn" data-cw-remove="${item.Id}" aria-label="Remove from Continue Watching" title="Remove from Continue Watching" type="button">${ICONS.closeSmall}</button>
                         </span>
                     ` : ''}
                 </div>
@@ -3246,12 +3264,12 @@
         const xPos = rank === 10 ? 2 : 14;
         const usRankTag = (!item._isTop10Fallback && item._usChartRank) ? ` (U.S. #${item._usChartRank})` : '';
         return `
-            <article class="nf-top10-card" data-item-id="${item.Id}" tabindex="0" role="button" aria-label="Number ${rank}: ${esc(item.Name)}${esc(usRankTag)}" title="#${rank}: ${esc(item.Name)}${esc(usRankTag)}">
-                <svg class="nf-top10-rank-svg" viewBox="0 0 110 190" aria-hidden="true">
+            <article class="sui-top10-card" data-item-id="${item.Id}" tabindex="0" role="button" aria-label="Number ${rank}: ${esc(item.Name)}${esc(usRankTag)}" title="#${rank}: ${esc(item.Name)}${esc(usRankTag)}">
+                <svg class="sui-top10-rank-svg" viewBox="0 0 110 190" aria-hidden="true">
                     <text x="${xPos}" y="168" font-family="Impact, 'Arial Black', sans-serif" font-weight="900" font-size="${fontSize}" fill="#050505" stroke="#595959" stroke-width="4.5" letter-spacing="-8">${rank}</text>
                 </svg>
-                <div class="nf-top10-poster-wrap">
-                    <img class="nf-top10-poster" src="${esc(poster)}" alt="${esc(item.Name)}" loading="lazy">
+                <div class="sui-top10-poster-wrap">
+                    <img class="sui-top10-poster" src="${esc(poster)}" alt="${esc(item.Name)}" loading="lazy">
                 </div>
             </article>
         `;
@@ -3260,13 +3278,13 @@
     function renderMyListPage(main) {
         const favs = state.items.filter(i => state.favoriteIds.has(i.Id));
         main.innerHTML = `
-            <div class="nf-rows-container no-hero">
-                <div class="nf-subpage-header">
-                    <h1 class="nf-subpage-title">My List</h1>
+            <div class="sui-rows-container no-hero">
+                <div class="sui-subpage-header">
+                    <h1 class="sui-subpage-title">My List</h1>
                 </div>
                 ${favs.length
-                    ? `<div class="nf-grid">${favs.map(i => renderCardHtml(i)).join('')}</div>`
-                    : `<div class="nf-empty-state"><h3>Your list is empty</h3><p>Click the + icon on any movie or TV show to save it here.</p></div>`}
+                    ? `<div class="sui-grid">${favs.map(i => renderCardHtml(i)).join('')}</div>`
+                    : `<div class="sui-empty-state"><h3>Your list is empty</h3><p>Click the + icon on any movie or TV show to save it here.</p></div>`}
             </div>
         `;
         wireRowEvents(main);
@@ -3279,9 +3297,9 @@
         const newest = state.items.slice().sort(byYearDesc).slice(0, 24);
 
         main.innerHTML = `
-            <div class="nf-rows-container no-hero">
-                <div class="nf-subpage-header">
-                    <h1 class="nf-subpage-title">New &amp; Popular</h1>
+            <div class="sui-rows-container no-hero">
+                <div class="sui-subpage-header">
+                    <h1 class="sui-subpage-title">New &amp; Popular</h1>
                 </div>
                 ${renderRowHtml(`New on ${state.config.brandName}`, state.latestItems, { badgeRecent: true })}
                 ${renderRowHtml('Top 10 Movies in the U.S. Today', topMovies, { variant: 'top10', explorable: false, isTop10Row: true })}
@@ -3303,17 +3321,17 @@
         const visibleList = hasQuery ? filtered : filtered.slice(0, 60);
 
         main.innerHTML = `
-            <div class="nf-rows-container no-hero">
-                <div class="nf-subpage-header nf-search-header">
-                    <div class="nf-search-title-group">
-                        <h1 class="nf-subpage-title">${hasQuery ? `Results for &ldquo;${esc(state.searchQuery)}&rdquo;` : 'Browse &amp; Search'}</h1>
-                        <span class="nf-row-count">${filtered.length} titles</span>
+            <div class="sui-rows-container no-hero">
+                <div class="sui-subpage-header sui-search-header">
+                    <div class="sui-search-title-group">
+                        <h1 class="sui-subpage-title">${hasQuery ? `Results for &ldquo;${esc(state.searchQuery)}&rdquo;` : 'Browse &amp; Search'}</h1>
+                        <span class="sui-row-count">${filtered.length} titles</span>
                     </div>
                     ${renderTypePillsHtml(state.searchTypeFilter, 'data-search-type', { all: basePool.length, movies: movieCount, shows: showCount })}
                 </div>
                 ${visibleList.length
-                    ? `<div class="nf-grid">${visibleList.map(i => renderCardHtml(i)).join('')}</div>`
-                    : `<div class="nf-empty-state"><h3>No matches found</h3><p>Try searching by title, genre (Sci-Fi, Crime), or switching between All, Movies, and TV Shows.</p></div>`}
+                    ? `<div class="sui-grid">${visibleList.map(i => renderCardHtml(i)).join('')}</div>`
+                    : `<div class="sui-empty-state"><h3>No matches found</h3><p>Try searching by title, genre (Sci-Fi, Crime), or switching between All, Movies, and TV Shows.</p></div>`}
             </div>
         `;
         main.querySelectorAll('[data-search-type]').forEach(btn => {
@@ -3328,9 +3346,9 @@
     // All / Movies / TV Shows filter pills (search page with counts, Explore modal without)
     function renderTypePillsHtml(current, attr, counts) {
         const pill = (value, label, count) =>
-            `<button class="nf-type-pill ${current === value ? 'active' : ''}" ${attr}="${value}" type="button">${label}${counts ? ` (${count})` : ''}</button>`;
+            `<button class="sui-type-pill ${current === value ? 'active' : ''}" ${attr}="${value}" type="button">${label}${counts ? ` (${count})` : ''}</button>`;
         return `
-            <div class="nf-type-filter-bar">
+            <div class="sui-type-filter-bar">
                 ${pill('all', 'All', counts && counts.all)}
                 ${pill('Movie', 'Movies', counts && counts.movies)}
                 ${pill('Series', 'TV Shows', counts && counts.shows)}
@@ -3348,10 +3366,10 @@
         });
 
         // Carousel paddle scrolling + live top-right pagination dashes sync
-        const rows = scope.matches && scope.matches('.nf-row') ? [scope] : Array.from(scope.querySelectorAll('.nf-row'));
+        const rows = scope.matches && scope.matches('.sui-row') ? [scope] : Array.from(scope.querySelectorAll('.sui-row'));
         rows.forEach(row => {
-            const track = row.querySelector('.nf-carousel-track');
-            const dashes = Array.from(row.querySelectorAll('.nf-row-pager-dash'));
+            const track = row.querySelector('.sui-carousel-track');
+            const dashes = Array.from(row.querySelectorAll('.sui-row-pager-dash'));
             if (!track) return;
 
             const syncPager = () => {
@@ -3369,10 +3387,10 @@
                     hideHoverPortal(false);
                 }
             }, { passive: true });
-            row.querySelector('.nf-paddle.left')?.addEventListener('click', () => {
+            row.querySelector('.sui-paddle.left')?.addEventListener('click', () => {
                 track.scrollBy({ left: -Math.max(460, track.clientWidth * 0.85), behavior: 'smooth' });
             });
-            row.querySelector('.nf-paddle.right')?.addEventListener('click', () => {
+            row.querySelector('.sui-paddle.right')?.addEventListener('click', () => {
                 track.scrollBy({ left: Math.max(460, track.clientWidth * 0.85), behavior: 'smooth' });
             });
         });
@@ -3432,17 +3450,17 @@
         clearTimeout(state.heroAutoTimer);
         hideHoverPortal(true);
         state.exploreState = { title, items: items.slice(), sortBy: 'suggested', typeFilter: 'all', visibleCount: 80 };
-        const backdrop = document.getElementById('nf-explore-backdrop');
+        const backdrop = document.getElementById('sui-explore-backdrop');
         renderExploreModalContent();
         backdrop.classList.add('mounted');
-        document.body.classList.add('nf-modal-open');
+        document.body.classList.add('sui-modal-open');
         pushUiHistory('explore');
         requestAnimationFrame(() => backdrop.classList.add('open'));
     }
 
     function renderExploreModalContent() {
         const st = state.exploreState;
-        const container = document.getElementById('nf-explore-modal');
+        const container = document.getElementById('sui-explore-modal');
         if (!st || !container) return;
 
         const hasMovies = st.items.some(i => i.Type === 'Movie');
@@ -3459,33 +3477,33 @@
         const remaining = Math.max(0, filtered.length - shown.length);
 
         container.innerHTML = `
-            <button class="nf-modal-close" id="nf-explore-close" aria-label="Close">${ICONS.close}</button>
-            <div class="nf-explore-head">
-                <div class="nf-explore-head-left">
-                    <h2 class="nf-explore-title">${esc(st.title)} <span class="nf-row-count">${filtered.length}</span></h2>
+            <button class="sui-modal-close" id="sui-explore-close" aria-label="Close">${ICONS.close}</button>
+            <div class="sui-explore-head">
+                <div class="sui-explore-head-left">
+                    <h2 class="sui-explore-title">${esc(st.title)} <span class="sui-row-count">${filtered.length}</span></h2>
                     ${(hasMovies && hasShows) ? renderTypePillsHtml(st.typeFilter, 'data-exp-type') : ''}
                 </div>
-                <select class="nf-genre-select" id="nf-explore-sort" aria-label="Sort titles">
+                <select class="sui-genre-select" id="sui-explore-sort" aria-label="Sort titles">
                     <option value="suggested" ${st.sortBy === 'suggested' ? 'selected' : ''}>Suggestions for You</option>
                     <option value="year" ${st.sortBy === 'year' ? 'selected' : ''}>Year Released</option>
                     <option value="rating" ${st.sortBy === 'rating' ? 'selected' : ''}>Highest Rated</option>
                     <option value="az" ${st.sortBy === 'az' ? 'selected' : ''}>A - Z</option>
                 </select>
             </div>
-            <div class="nf-grid">
+            <div class="sui-grid">
                 ${shown.map(i => renderCardHtml(i)).join('')}
             </div>
             ${remaining > 0 ? `
-                <div class="nf-load-more-wrap">
-                    <button class="nf-btn nf-btn-info nf-load-more-btn" id="nf-explore-load-more" type="button">
+                <div class="sui-load-more-wrap">
+                    <button class="sui-btn sui-btn-info sui-load-more-btn" id="sui-explore-load-more" type="button">
                         Show More (${remaining} more titles)
                     </button>
                 </div>
             ` : ''}
         `;
 
-        document.getElementById('nf-explore-close')?.addEventListener('click', () => closeExploreModal());
-        document.getElementById('nf-explore-sort')?.addEventListener('change', (e) => {
+        document.getElementById('sui-explore-close')?.addEventListener('click', () => closeExploreModal());
+        document.getElementById('sui-explore-sort')?.addEventListener('change', (e) => {
             st.sortBy = e.target.value;
             st.visibleCount = 80;
             renderExploreModalContent();
@@ -3497,7 +3515,7 @@
                 renderExploreModalContent();
             });
         });
-        document.getElementById('nf-explore-load-more')?.addEventListener('click', () => {
+        document.getElementById('sui-explore-load-more')?.addEventListener('click', () => {
             st.visibleCount += 80;
             renderExploreModalContent();
         });
@@ -3513,7 +3531,7 @@
     function closeExploreModal(skipHeroResume = false, fromHistoryPop = false) {
         clearTimeout(state.exploreCloseTimer);
         state.exploreCloseTimer = null;
-        const backdrop = document.getElementById('nf-explore-backdrop');
+        const backdrop = document.getElementById('sui-explore-backdrop');
         const wasOpen = !!state.exploreState;
         state.exploreState = null;
         if (!backdrop) return;
@@ -3524,8 +3542,8 @@
             state.exploreCloseTimer = null;
             if (!backdrop.classList.contains('open')) {
                 backdrop.classList.remove('mounted');
-                document.getElementById('nf-explore-modal').innerHTML = '';
-                if (!state.modalItem) document.body.classList.remove('nf-modal-open');
+                document.getElementById('sui-explore-modal').innerHTML = '';
+                if (!state.modalItem) document.body.classList.remove('sui-modal-open');
             }
         }, 220);
         if (!skipHeroResume && state.active && !state.modalItem && state.heroPool[state.heroIndex]) {
@@ -3573,7 +3591,7 @@
     }
 
     function positionHoverPortalForCard(portal, cardEl) {
-        const root = document.getElementById('nf-root');
+        const root = document.getElementById('sui-root');
         if (!portal || !cardEl || !cardEl.isConnected || !root) return;
         const rect = cardEl.getBoundingClientRect();
         const rootRect = root.getBoundingClientRect();
@@ -3590,7 +3608,7 @@
             originX = 'right';
         }
 
-        // Absolute coordinates inside #nf-root so native browser scrolling moves the portal smoothly with zero JS physics!
+        // Absolute coordinates inside #sui-root so native browser scrolling moves the portal smoothly with zero JS physics!
         let top = (rect.top - rootRect.top) + root.scrollTop - 52;
         const minTop = root.scrollTop + 72;
         const maxTop = root.scrollTop + Math.max(72, root.clientHeight - portalH - 16);
@@ -3602,7 +3620,7 @@
     }
 
     function checkHoverPortalOffscreen() {
-        const portal = document.getElementById('nf-hover-portal');
+        const portal = document.getElementById('sui-hover-portal');
         if (!portal || !portal.classList.contains('visible')) return;
         const pRect = portal.getBoundingClientRect();
         if (pRect.bottom < 40 || pRect.top > window.innerHeight - 20) {
@@ -3618,7 +3636,7 @@
         state.hoverOpenToken++;
         state.hoverTrackEl = null;
         state.hoverTrackScrollStart = 0;
-        const portal = document.getElementById('nf-hover-portal');
+        const portal = document.getElementById('sui-hover-portal');
         if (!portal) return;
         portal.classList.remove('visible');
         state.hoverItemId = null;
@@ -3639,11 +3657,11 @@
     async function showHoverPortal(cardEl, item, cwItem) {
         clearTimeout(state.hoverCloseTimer);
         state.hoverCloseTimer = null;
-        const portal = document.getElementById('nf-hover-portal');
+        const portal = document.getElementById('sui-hover-portal');
         if (!portal) return;
 
         const openToken = ++state.hoverOpenToken;
-        const hoverTrack = cardEl ? cardEl.closest('.nf-carousel-track') : null;
+        const hoverTrack = cardEl ? cardEl.closest('.sui-carousel-track') : null;
         state.hoverTrackEl = hoverTrack;
         state.hoverTrackScrollStart = hoverTrack ? hoverTrack.scrollLeft : 0;
 
@@ -3672,40 +3690,40 @@
             : (item.Overview || '');
         const genres = (item.Genres || []).slice(0, 3)
             .map(g => `<span>${esc(g)}</span>`)
-            .join('<span class="nf-genre-dot">&bull;</span>');
+            .join('<span class="sui-genre-dot">&bull;</span>');
 
         portal.innerHTML = `
-            <div class="nf-hover-media" id="nf-hover-media">
-                <img class="nf-hover-still" src="${esc(thumb)}" alt="${esc(item.Name)}" decoding="async">
-                <div class="nf-hover-trailer" id="nf-hover-trailer"></div>
-                <div class="nf-hover-media-gradient"></div>
+            <div class="sui-hover-media" id="sui-hover-media">
+                <img class="sui-hover-still" src="${esc(thumb)}" alt="${esc(item.Name)}" decoding="async">
+                <div class="sui-hover-trailer" id="sui-hover-trailer"></div>
+                <div class="sui-hover-media-gradient"></div>
                 ${logo
-                    ? `<img class="nf-hover-media-logo" src="${esc(logo)}" alt="${esc(item.Name)}" decoding="async">`
-                    : `<div class="nf-hover-media-title">${esc(item.Name)}</div>`}
-                <button class="nf-hover-mute" id="nf-hover-mute" style="display:none;" aria-label="Toggle preview sound" type="button">
+                    ? `<img class="sui-hover-media-logo" src="${esc(logo)}" alt="${esc(item.Name)}" decoding="async">`
+                    : `<div class="sui-hover-media-title">${esc(item.Name)}</div>`}
+                <button class="sui-hover-mute" id="sui-hover-mute" style="display:none;" aria-label="Toggle preview sound" type="button">
                     ${state.hoverMuted ? ICONS.volumeOff : ICONS.volumeOn}
                 </button>
             </div>
-            <div class="nf-hover-body">
-                <div class="nf-hover-actions">
-                    <button class="nf-hover-play-circle nf-tooltip-btn" id="nf-hover-play" data-tooltip="${esc(cta.label)}" aria-label="${esc(cta.label)}" type="button">${ICONS.play}</button>
-                    <button class="nf-btn-circle nf-tooltip-btn ${isFav ? 'active' : ''}" id="nf-hover-list" data-nf-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="My List" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
-                    <button class="nf-btn-circle nf-tooltip-btn ${isLiked ? 'active' : ''}" id="nf-hover-like" data-nf-like-btn="${item.Id}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" aria-label="Like" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
-                    <button class="nf-btn-circle nf-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="nf-hover-watched" data-nf-watched-btn="${item.Id}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" aria-label="${isPlayed ? 'Mark unwatched' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
-                    ${activeCw ? `<button class="nf-btn-circle nf-tooltip-btn" id="nf-hover-remove-cw" data-tooltip="Remove from Row" aria-label="Remove from Continue Watching" type="button">${ICONS.closeSmall}</button>` : ''}
-                    <button class="nf-btn-circle nf-tooltip-btn nf-hover-more-circle" id="nf-hover-more" data-tooltip="Episodes &amp; Info" aria-label="More Info" type="button">${ICONS.chevronDown}</button>
+            <div class="sui-hover-body">
+                <div class="sui-hover-actions">
+                    <button class="sui-hover-play-circle sui-tooltip-btn" id="sui-hover-play" data-tooltip="${esc(cta.label)}" aria-label="${esc(cta.label)}" type="button">${ICONS.play}</button>
+                    <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-hover-list" data-sui-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="My List" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
+                    <button class="sui-btn-circle sui-tooltip-btn ${isLiked ? 'active' : ''}" id="sui-hover-like" data-sui-like-btn="${item.Id}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" aria-label="Like" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
+                    <button class="sui-btn-circle sui-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="sui-hover-watched" data-sui-watched-btn="${item.Id}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" aria-label="${isPlayed ? 'Mark unwatched' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
+                    ${activeCw ? `<button class="sui-btn-circle sui-tooltip-btn" id="sui-hover-remove-cw" data-tooltip="Remove from Row" aria-label="Remove from Continue Watching" type="button">${ICONS.closeSmall}</button>` : ''}
+                    <button class="sui-btn-circle sui-tooltip-btn sui-hover-more-circle" id="sui-hover-more" data-tooltip="Episodes &amp; Info" aria-label="More Info" type="button">${ICONS.chevronDown}</button>
                 </div>
                 ${activeCw && cwPct > 0 ? `
-                    <div class="nf-hover-progress-wrap">
-                        <div class="nf-progress-track"><div class="nf-progress-fill" style="width:${cwPct}%"></div></div>
+                    <div class="sui-hover-progress-wrap">
+                        <div class="sui-progress-track"><div class="sui-progress-fill" style="width:${cwPct}%"></div></div>
                         <span>${activeCw.Type === 'Episode' ? `${epCode(activeCw)} &bull; ` : ''}${getRemainingLabel(activeCw)}</span>
                     </div>
                 ` : ''}
-                <h4 class="nf-hover-title">${esc(item.Name)}</h4>
-                ${hoverEpLabel ? `<div class="nf-hover-ep-sub">${esc(hoverEpLabel)}</div>` : ''}
-                <div class="nf-hover-meta">${renderMetaPillsHtml(item, { compact: true })}</div>
-                ${hoverDesc ? `<p class="nf-hover-desc">${esc(hoverDesc)}</p>` : ''}
-                ${genres ? `<div class="nf-hover-genres">${genres}</div>` : ''}
+                <h4 class="sui-hover-title">${esc(item.Name)}</h4>
+                ${hoverEpLabel ? `<div class="sui-hover-ep-sub">${esc(hoverEpLabel)}</div>` : ''}
+                <div class="sui-hover-meta">${renderMetaPillsHtml(item, { compact: true })}</div>
+                ${hoverDesc ? `<p class="sui-hover-desc">${esc(hoverDesc)}</p>` : ''}
+                ${genres ? `<div class="sui-hover-genres">${genres}</div>` : ''}
             </div>
         `;
 
@@ -3727,20 +3745,20 @@
         portal.onmouseenter = () => clearTimeout(state.hoverLeaveTimer);
         portal.onmouseleave = () => scheduleHideHoverPortal();
 
-        document.getElementById('nf-hover-media')?.addEventListener('click', (e) => {
-            if (e.target.closest('#nf-hover-mute')) return;
+        document.getElementById('sui-hover-media')?.addEventListener('click', (e) => {
+            if (e.target.closest('#sui-hover-mute')) return;
             openModal(item.Id);
         });
-        document.getElementById('nf-hover-play')?.addEventListener('click', () => playItem(cta.targetItem, { resume: cta.resume }));
-        document.getElementById('nf-hover-list')?.addEventListener('click', (e) => toggleMyList(item.Id, e.currentTarget));
-        document.getElementById('nf-hover-like')?.addEventListener('click', (e) => toggleLike(item.Id, e.currentTarget));
-        document.getElementById('nf-hover-watched')?.addEventListener('click', (e) => toggleWatched(item, e.currentTarget));
-        document.getElementById('nf-hover-remove-cw')?.addEventListener('click', () => removeFromContinueWatching(activeCw));
-        document.getElementById('nf-hover-more')?.addEventListener('click', () => openModal(item.Id));
+        document.getElementById('sui-hover-play')?.addEventListener('click', () => playItem(cta.targetItem, { resume: cta.resume }));
+        document.getElementById('sui-hover-list')?.addEventListener('click', (e) => toggleMyList(item.Id, e.currentTarget));
+        document.getElementById('sui-hover-like')?.addEventListener('click', (e) => toggleLike(item.Id, e.currentTarget));
+        document.getElementById('sui-hover-watched')?.addEventListener('click', (e) => toggleWatched(item, e.currentTarget));
+        document.getElementById('sui-hover-remove-cw')?.addEventListener('click', () => removeFromContinueWatching(activeCw));
+        document.getElementById('sui-hover-more')?.addEventListener('click', () => openModal(item.Id));
 
-        document.getElementById('nf-hover-mute')?.addEventListener('click', (e) => {
+        document.getElementById('sui-hover-mute')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            toggleTrailerMute('hoverMuted', 'nf-hover-mute', document.getElementById('nf-hover-trailer'));
+            toggleTrailerMute('hoverMuted', 'sui-hover-mute', document.getElementById('sui-hover-trailer'));
         });
 
         if (state.config.enableHoverTrailers) {
@@ -3752,12 +3770,12 @@
                 await new Promise(r => setTimeout(r, waitMs));
                 if (openToken !== state.hoverOpenToken || state.hoverItemId !== item.Id) return;
             }
-            const layer = document.getElementById('nf-hover-trailer');
+            const layer = document.getElementById('sui-hover-trailer');
             if (!layer) return;
             const el = buildTrailerElement(trailers[0], state.hoverMuted);
             if (!el) return;
             layer.appendChild(el);
-            const muteBtn = document.getElementById('nf-hover-mute');
+            const muteBtn = document.getElementById('sui-hover-mute');
             if (muteBtn) muteBtn.style.display = 'inline-flex';
             startTrailer(el, () => layer.classList.add('playing'));
         }
@@ -3777,8 +3795,8 @@
         hideHoverPortal(true);
 
         const uid = getUserId();
-        const backdrop = document.getElementById('nf-modal-backdrop');
-        const modal = document.getElementById('nf-modal');
+        const backdrop = document.getElementById('sui-modal-backdrop');
+        const modal = document.getElementById('sui-modal');
         if (!backdrop || !modal) return;
 
         const alreadyOpen = backdrop.classList.contains('open');
@@ -3791,18 +3809,18 @@
         } else {
             state.modalItem = { Id: itemId };
             modal.dataset.skeletonItemId = '';
-            modal.innerHTML = '<div class="nf-loading-screen" style="min-height:420px"><div class="nf-spinner"></div></div>';
+            modal.innerHTML = '<div class="sui-loading-screen" style="min-height:420px"><div class="sui-spinner"></div></div>';
         }
 
         backdrop.classList.add('mounted');
         backdrop.scrollTop = 0;
-        document.body.classList.add('nf-modal-open');
+        document.body.classList.add('sui-modal-open');
         if (!alreadyOpen) pushUiHistory('modal');
         else syncBackSentinel();
         if (immediate) {
-            backdrop.classList.add('nf-instant-open', 'open');
+            backdrop.classList.add('sui-instant-open', 'open');
             void backdrop.offsetWidth;
-            requestAnimationFrame(() => backdrop.classList.remove('nf-instant-open'));
+            requestAnimationFrame(() => backdrop.classList.remove('sui-instant-open'));
         } else {
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => backdrop.classList.add('open'));
@@ -3891,7 +3909,7 @@
     }
 
     function wireModalHeroFallback(modal, item) {
-        const img = modal && modal.querySelector('.nf-modal-hero-img');
+        const img = modal && modal.querySelector('.sui-modal-hero-img');
         if (!img) return;
         const markLoaded = () => img.classList.add('loaded');
         if (img.complete && img.naturalWidth > 0) {
@@ -3917,48 +3935,48 @@
         const backdropImg = getModalHeroFallbacks(item)[0] || '';
         const logo = imgUrl(item, 'Logo', 400);
         return `
-            <button class="nf-modal-close" id="nf-modal-close" aria-label="Close">${ICONS.close}</button>
-            <div class="nf-modal-hero">
-                ${backdropImg ? `<img class="nf-modal-hero-img" src="${esc(backdropImg)}" alt="${esc(item.Name)}">` : ''}
-                <div class="nf-modal-trailer-layer" id="nf-modal-trailer-layer"></div>
-                <div class="nf-modal-hero-gradient"></div>
-                <div class="nf-modal-hero-overlay">
+            <button class="sui-modal-close" id="sui-modal-close" aria-label="Close">${ICONS.close}</button>
+            <div class="sui-modal-hero">
+                ${backdropImg ? `<img class="sui-modal-hero-img" src="${esc(backdropImg)}" alt="${esc(item.Name)}">` : ''}
+                <div class="sui-modal-trailer-layer" id="sui-modal-trailer-layer"></div>
+                <div class="sui-modal-hero-gradient"></div>
+                <div class="sui-modal-hero-overlay">
                     <div>
-                        ${logo ? `<img class="nf-modal-logo" src="${esc(logo)}" alt="${esc(item.Name)}">` : `<h2 class="nf-modal-title">${esc(item.Name)}</h2>`}
-                        <div id="nf-modal-hero-actions">${actionsHtml}</div>
+                        ${logo ? `<img class="sui-modal-logo" src="${esc(logo)}" alt="${esc(item.Name)}">` : `<h2 class="sui-modal-title">${esc(item.Name)}</h2>`}
+                        <div id="sui-modal-hero-actions">${actionsHtml}</div>
                     </div>
-                    <div id="nf-modal-hero-right">${rightHtml}</div>
+                    <div id="sui-modal-hero-right">${rightHtml}</div>
                 </div>
             </div>
-            <div class="nf-modal-body" id="nf-modal-body">${bodyHtml}</div>
+            <div class="sui-modal-body" id="sui-modal-body">${bodyHtml}</div>
         `;
     }
 
     function renderModalSkeleton(item) {
-        const modal = document.getElementById('nf-modal');
+        const modal = document.getElementById('sui-modal');
         modal.dataset.skeletonItemId = item.Id || '';
         modal.innerHTML = renderModalFrameHtml(item, '', '', `
-                <div class="nf-modal-grid">
+                <div class="sui-modal-grid">
                     <div>
-                        <div class="nf-shimmer-block" style="height:20px;width:55%;margin-bottom:14px;"></div>
-                        <div class="nf-shimmer-block" style="height:14px;width:100%;margin-bottom:8px;"></div>
-                        <div class="nf-shimmer-block" style="height:14px;width:92%;margin-bottom:8px;"></div>
-                        <div class="nf-shimmer-block" style="height:14px;width:72%;"></div>
+                        <div class="sui-shimmer-block" style="height:20px;width:55%;margin-bottom:14px;"></div>
+                        <div class="sui-shimmer-block" style="height:14px;width:100%;margin-bottom:8px;"></div>
+                        <div class="sui-shimmer-block" style="height:14px;width:92%;margin-bottom:8px;"></div>
+                        <div class="sui-shimmer-block" style="height:14px;width:72%;"></div>
                     </div>
                     <div>
-                        <div class="nf-shimmer-block" style="height:14px;width:85%;margin-bottom:10px;"></div>
-                        <div class="nf-shimmer-block" style="height:14px;width:70%;margin-bottom:10px;"></div>
-                        <div class="nf-shimmer-block" style="height:14px;width:60%;"></div>
+                        <div class="sui-shimmer-block" style="height:14px;width:85%;margin-bottom:10px;"></div>
+                        <div class="sui-shimmer-block" style="height:14px;width:70%;margin-bottom:10px;"></div>
+                        <div class="sui-shimmer-block" style="height:14px;width:60%;"></div>
                     </div>
                 </div>
             `);
         wireModalHeroFallback(modal, item);
-        document.getElementById('nf-modal-close')?.addEventListener('click', () => closeModal());
+        document.getElementById('sui-modal-close')?.addEventListener('click', () => closeModal());
     }
 
     function renderFullModal() {
         const item = state.modalItem;
-        const modal = document.getElementById('nf-modal');
+        const modal = document.getElementById('sui-modal');
         if (!item || !modal) return;
 
         const backdropImg = getModalHeroFallbacks(item)[0] || '';
@@ -3976,32 +3994,32 @@
         const tagline = (item.Taglines && item.Taglines[0]) || '';
 
         const actionsHtml = `
-            <div class="nf-hero-actions">
-                <button class="nf-btn nf-btn-play" id="nf-modal-play" type="button">${playLabelHtml(cta.label)}</button>
-                <button class="nf-btn-circle nf-tooltip-btn ${isFav ? 'active' : ''}" id="nf-modal-fav" data-nf-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
-                <button class="nf-btn-circle nf-tooltip-btn ${isLiked ? 'active' : ''}" id="nf-modal-like" data-nf-like-btn="${item.Id}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
-                <button class="nf-btn-circle nf-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="nf-modal-watched" data-nf-watched-btn="${item.Id}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
+            <div class="sui-hero-actions">
+                <button class="sui-btn sui-btn-play" id="sui-modal-play" type="button">${playLabelHtml(cta.label)}</button>
+                <button class="sui-btn-circle sui-tooltip-btn ${isFav ? 'active' : ''}" id="sui-modal-fav" data-sui-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
+                <button class="sui-btn-circle sui-tooltip-btn ${isLiked ? 'active' : ''}" id="sui-modal-like" data-sui-like-btn="${item.Id}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
+                <button class="sui-btn-circle sui-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="sui-modal-watched" data-sui-watched-btn="${item.Id}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
             </div>
         `;
         const rightHtml = state.modalTrailers.length ? `
             <div style="display:flex;gap:8px;">
-                <button class="nf-btn-circle nf-tooltip-btn" id="nf-modal-replay" data-tooltip="Replay trailer" type="button">${ICONS.replay}</button>
-                <button class="nf-btn-circle nf-tooltip-btn" id="nf-modal-mute" data-tooltip="Toggle sound" type="button">${state.modalMuted ? ICONS.volumeOff : ICONS.volumeOn}</button>
+                <button class="sui-btn-circle sui-tooltip-btn" id="sui-modal-replay" data-tooltip="Replay trailer" type="button">${ICONS.replay}</button>
+                <button class="sui-btn-circle sui-tooltip-btn" id="sui-modal-mute" data-tooltip="Toggle sound" type="button">${state.modalMuted ? ICONS.volumeOff : ICONS.volumeOn}</button>
             </div>
         ` : '';
         const bodyHtml = `
             <div>
-            <div class="nf-modal-grid">
+            <div class="sui-modal-grid">
                 <div>
-                    <div class="nf-meta-row">${renderMetaPillsHtml(item)}</div>
-                    ${tagline ? `<p class="nf-modal-tagline">&ldquo;${esc(tagline)}&rdquo;</p>` : ''}
-                    <p class="nf-modal-overview">${esc(item.Overview || 'No description available.')}</p>
+                    <div class="sui-meta-row">${renderMetaPillsHtml(item)}</div>
+                    ${tagline ? `<p class="sui-modal-tagline">&ldquo;${esc(tagline)}&rdquo;</p>` : ''}
+                    <p class="sui-modal-overview">${esc(item.Overview || 'No description available.')}</p>
                 </div>
-                <div class="nf-modal-facts">
-                    ${actors.length ? `<div><span class="nf-fact-label">Cast: </span>${actors.map(a => `<button class="nf-fact-link" data-search-term="${esc(a.Name)}">${esc(a.Name)}</button>`).join(', ')}</div>` : ''}
-                    ${genres.length ? `<div><span class="nf-fact-label">Genres: </span>${genres.map(g => `<button class="nf-fact-link" data-filter-genre="${esc(g)}">${esc(g)}</button>`).join(', ')}</div>` : ''}
-                    ${directors.length ? `<div><span class="nf-fact-label">Director: </span>${directors.map(d => esc(d.Name)).join(', ')}</div>` : ''}
-                    ${studios.length ? `<div><span class="nf-fact-label">Studio: </span>${esc(studios.slice(0, 2).join(', '))}</div>` : ''}
+                <div class="sui-modal-facts">
+                    ${actors.length ? `<div><span class="sui-fact-label">Cast: </span>${actors.map(a => `<button class="sui-fact-link" data-search-term="${esc(a.Name)}">${esc(a.Name)}</button>`).join(', ')}</div>` : ''}
+                    ${genres.length ? `<div><span class="sui-fact-label">Genres: </span>${genres.map(g => `<button class="sui-fact-link" data-filter-genre="${esc(g)}">${esc(g)}</button>`).join(', ')}</div>` : ''}
+                    ${directors.length ? `<div><span class="sui-fact-label">Director: </span>${directors.map(d => esc(d.Name)).join(', ')}</div>` : ''}
+                    ${studios.length ? `<div><span class="sui-fact-label">Studio: </span>${esc(studios.slice(0, 2).join(', '))}</div>` : ''}
                 </div>
             </div>
 
@@ -4011,16 +4029,16 @@
             ${state.modalTrailers.length ? renderTrailersSectionHtml() : ''}
             ${state.modalSimilar.length ? renderSimilarSectionHtml() : ''}
 
-            <div class="nf-modal-section">
-                <h3 class="nf-modal-section-title" style="margin-bottom:12px;">About ${esc(item.Name)}</h3>
-                <div class="nf-modal-facts">
-                    ${directors.length ? `<div><span class="nf-fact-label">Directed by: </span>${directors.map(d => esc(d.Name)).join(', ')}</div>` : ''}
-                    ${writers.length ? `<div><span class="nf-fact-label">Writers: </span>${writers.map(w => esc(w.Name)).join(', ')}</div>` : ''}
-                    ${actors.length ? `<div><span class="nf-fact-label">Starring: </span>${actors.map(a => esc(a.Name)).join(', ')}</div>` : ''}
-                    ${genres.length ? `<div><span class="nf-fact-label">Genres: </span>${genres.map(g => esc(g)).join(', ')}</div>` : ''}
-                    ${formatYearMeta(item) ? `<div><span class="nf-fact-label">Release: </span>${esc(formatYearMeta(item))}${item.Status ? ` &bull; ${esc(item.Status)}` : ''}</div>` : ''}
-                    ${item.Type === 'Series' && formatDurationMeta(item, { detailed: true }) ? `<div><span class="nf-fact-label">Format: </span>${esc(formatDurationMeta(item, { detailed: true }))}</div>` : ''}
-                    ${item.OfficialRating ? `<div><span class="nf-fact-label">Maturity rating: </span><span class="nf-badge">${esc(item.OfficialRating)}</span></div>` : ''}
+            <div class="sui-modal-section">
+                <h3 class="sui-modal-section-title" style="margin-bottom:12px;">About ${esc(item.Name)}</h3>
+                <div class="sui-modal-facts">
+                    ${directors.length ? `<div><span class="sui-fact-label">Directed by: </span>${directors.map(d => esc(d.Name)).join(', ')}</div>` : ''}
+                    ${writers.length ? `<div><span class="sui-fact-label">Writers: </span>${writers.map(w => esc(w.Name)).join(', ')}</div>` : ''}
+                    ${actors.length ? `<div><span class="sui-fact-label">Starring: </span>${actors.map(a => esc(a.Name)).join(', ')}</div>` : ''}
+                    ${genres.length ? `<div><span class="sui-fact-label">Genres: </span>${genres.map(g => esc(g)).join(', ')}</div>` : ''}
+                    ${formatYearMeta(item) ? `<div><span class="sui-fact-label">Release: </span>${esc(formatYearMeta(item))}${item.Status ? ` &bull; ${esc(item.Status)}` : ''}</div>` : ''}
+                    ${item.Type === 'Series' && formatDurationMeta(item, { detailed: true }) ? `<div><span class="sui-fact-label">Format: </span>${esc(formatDurationMeta(item, { detailed: true }))}</div>` : ''}
+                    ${item.OfficialRating ? `<div><span class="sui-fact-label">Maturity rating: </span><span class="sui-badge">${esc(item.OfficialRating)}</span></div>` : ''}
                 </div>
             </div>
             </div>
@@ -4028,20 +4046,20 @@
 
         // Preserve already-mounted hero <img> in place so mobile never flashes/re-decodes the backdrop!
         const canPatchInPlace = modal.dataset.skeletonItemId === item.Id
-            && modal.querySelector('#nf-modal-hero-actions')
-            && modal.querySelector('#nf-modal-body');
+            && modal.querySelector('#sui-modal-hero-actions')
+            && modal.querySelector('#sui-modal-body');
 
         if (canPatchInPlace) {
-            modal.querySelector('#nf-modal-hero-actions').innerHTML = actionsHtml;
-            const rightSlot = modal.querySelector('#nf-modal-hero-right');
+            modal.querySelector('#sui-modal-hero-actions').innerHTML = actionsHtml;
+            const rightSlot = modal.querySelector('#sui-modal-hero-right');
             if (rightSlot) rightSlot.innerHTML = rightHtml;
-            modal.querySelector('#nf-modal-body').innerHTML = bodyHtml;
-            const existingImg = modal.querySelector('.nf-modal-hero-img');
+            modal.querySelector('#sui-modal-body').innerHTML = bodyHtml;
+            const existingImg = modal.querySelector('.sui-modal-hero-img');
             if (!existingImg && backdropImg) {
-                const hero = modal.querySelector('.nf-modal-hero');
+                const hero = modal.querySelector('.sui-modal-hero');
                 if (hero) {
                     const img = document.createElement('img');
-                    img.className = 'nf-modal-hero-img';
+                    img.className = 'sui-modal-hero-img';
                     img.src = backdropImg;
                     img.alt = item.Name || '';
                     hero.prepend(img);
@@ -4053,7 +4071,7 @@
             modal.innerHTML = renderModalFrameHtml(item, actionsHtml, rightHtml, bodyHtml);
             wireModalHeroFallback(modal, item);
             // The in-place patch above keeps the skeleton's close button and its listener
-            document.getElementById('nf-modal-close')?.addEventListener('click', () => closeModal());
+            document.getElementById('sui-modal-close')?.addEventListener('click', () => closeModal());
         }
 
         wireModalEvents();
@@ -4080,7 +4098,7 @@
     function renderModalTrackSelectorHtml(item) {
         const src = getModalTrackSourceItem(item);
         const { audio, subs } = getStreamsForItem(src);
-        if (!audio.length && !subs.length) return '<div id="nf-modal-tracks-slot"></div>';
+        if (!audio.length && !subs.length) return '<div id="sui-modal-tracks-slot"></div>';
 
         const pref = getTrackPref(item) || {};
         const defaultAudio = audio.find(s => s.IsDefault) || audio[0];
@@ -4094,12 +4112,12 @@
             : (defaultSub ? String(defaultSub.Index) : '-1');
 
         return `
-            <div id="nf-modal-tracks-slot">
-                <div class="nf-track-bar">
+            <div id="sui-modal-tracks-slot">
+                <div class="sui-track-bar">
                     ${audio.length ? `
-                        <label class="nf-track-group">
-                            <span class="nf-track-label">Audio</span>
-                            <select class="nf-track-select" id="nf-modal-audio-select" aria-label="Audio track">
+                        <label class="sui-track-group">
+                            <span class="sui-track-label">Audio</span>
+                            <select class="sui-track-select" id="sui-modal-audio-select" aria-label="Audio track">
                                 ${audio.map((s, idx) => {
                                     const label = formatStreamOptionLabel(s, idx);
                                     const sel = String(s.Index) === selectedAudioIdx ? 'selected' : '';
@@ -4109,9 +4127,9 @@
                         </label>
                     ` : ''}
                     ${subs.length ? `
-                        <label class="nf-track-group">
-                            <span class="nf-track-label">Subtitles</span>
-                            <select class="nf-track-select" id="nf-modal-sub-select" aria-label="Subtitle track">
+                        <label class="sui-track-group">
+                            <span class="sui-track-label">Subtitles</span>
+                            <select class="sui-track-select" id="sui-modal-sub-select" aria-label="Subtitle track">
                                 <option value="-1" ${selectedSubIdx === '-1' ? 'selected' : ''}>Off</option>
                                 ${subs.map((s, idx) => {
                                     const label = formatStreamOptionLabel(s, idx);
@@ -4128,8 +4146,8 @@
 
     function wireModalTrackSelectors(item) {
         if (!item) return;
-        const audioSel = document.getElementById('nf-modal-audio-select');
-        const subSel = document.getElementById('nf-modal-sub-select');
+        const audioSel = document.getElementById('sui-modal-audio-select');
+        const subSel = document.getElementById('sui-modal-sub-select');
         audioSel?.addEventListener('change', () => {
             const opt = audioSel.options[audioSel.selectedIndex];
             saveTrackPref(item.Id, {
@@ -4152,14 +4170,14 @@
 
     function renderEpisodesSectionHtml() {
         return `
-            <div class="nf-modal-section">
-                <div class="nf-modal-section-head">
-                    <h3 class="nf-modal-section-title">Episodes</h3>
-                    <select class="nf-genre-select" id="nf-season-select" aria-label="Select season">
+            <div class="sui-modal-section">
+                <div class="sui-modal-section-head">
+                    <h3 class="sui-modal-section-title">Episodes</h3>
+                    <select class="sui-genre-select" id="sui-season-select" aria-label="Select season">
                         ${state.modalSeasons.map(s => `<option value="${s.Id}" ${s.Id === state.modalSelectedSeasonId ? 'selected' : ''}>${esc(s.Name)}</option>`).join('')}
                     </select>
                 </div>
-                <div class="nf-episode-list" id="nf-episode-list">
+                <div class="sui-episode-list" id="sui-episode-list">
                     ${renderEpisodeRowsHtml(state.modalEpisodes)}
                 </div>
             </div>
@@ -4190,23 +4208,23 @@
             const subBits = [airStr ? esc(airStr) : '', epRating].filter(Boolean).join(' &bull; ');
 
             return `
-                <div class="nf-episode-row ${isCurrent ? 'current-upnext' : ''} ${isPlayed ? 'is-watched' : ''}" data-play-episode="${ep.Id}" role="button" tabindex="0">
-                    <div class="nf-episode-num">${ep.IndexNumber || (idx + 1)}</div>
-                    <div class="nf-episode-thumb-wrap">
-                        <img class="nf-episode-thumb" src="${esc(thumb)}" alt="${esc(ep.Name)}" loading="lazy">
-                        <div class="nf-episode-play-icon"><span class="nf-episode-play-ring">${ICONS.play}</span></div>
-                        ${pct > 0 ? `<div class="nf-progress-track" style="position:absolute;bottom:0;left:0;right:0;"><div class="nf-progress-fill" style="width:${pct}%"></div></div>` : ''}
+                <div class="sui-episode-row ${isCurrent ? 'current-upnext' : ''} ${isPlayed ? 'is-watched' : ''}" data-play-episode="${ep.Id}" role="button" tabindex="0">
+                    <div class="sui-episode-num">${ep.IndexNumber || (idx + 1)}</div>
+                    <div class="sui-episode-thumb-wrap">
+                        <img class="sui-episode-thumb" src="${esc(thumb)}" alt="${esc(ep.Name)}" loading="lazy">
+                        <div class="sui-episode-play-icon"><span class="sui-episode-play-ring">${ICONS.play}</span></div>
+                        ${pct > 0 ? `<div class="sui-progress-track" style="position:absolute;bottom:0;left:0;right:0;"><div class="sui-progress-fill" style="width:${pct}%"></div></div>` : ''}
                     </div>
                     <div>
-                        <div class="nf-episode-head">
-                            <span class="nf-episode-name">${esc(ep.Name)}</span>
-                            <span class="nf-episode-head-right">
-                                <span class="nf-episode-runtime">${formatRuntime(ep.RunTimeTicks)}</span>
-                                <button class="nf-ep-watched-btn ${isPlayed ? 'active watched-active' : ''}" data-ep-watched="${ep.Id}" data-nf-watched-btn="${ep.Id}" title="${isPlayed ? 'Watched (click to undo)' : 'Mark episode watched'}" aria-label="${isPlayed ? 'Mark episode unwatched' : 'Mark episode watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
+                        <div class="sui-episode-head">
+                            <span class="sui-episode-name">${esc(ep.Name)}</span>
+                            <span class="sui-episode-head-right">
+                                <span class="sui-episode-runtime">${formatRuntime(ep.RunTimeTicks)}</span>
+                                <button class="sui-ep-watched-btn ${isPlayed ? 'active watched-active' : ''}" data-ep-watched="${ep.Id}" data-sui-watched-btn="${ep.Id}" title="${isPlayed ? 'Watched (click to undo)' : 'Mark episode watched'}" aria-label="${isPlayed ? 'Mark episode unwatched' : 'Mark episode watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
                             </span>
                         </div>
-                        ${subBits ? `<div class="nf-episode-submeta">${subBits}</div>` : ''}
-                        <p class="nf-episode-desc">${esc(ep.Overview || '')}</p>
+                        ${subBits ? `<div class="sui-episode-submeta">${subBits}</div>` : ''}
+                        <p class="sui-episode-desc">${esc(ep.Overview || '')}</p>
                     </div>
                 </div>
             `;
@@ -4215,15 +4233,15 @@
 
     function renderTrailersSectionHtml() {
         return `
-            <div class="nf-modal-section">
-                <div class="nf-modal-section-head">
-                    <h3 class="nf-modal-section-title">Trailers &amp; More</h3>
+            <div class="sui-modal-section">
+                <div class="sui-modal-section-head">
+                    <h3 class="sui-modal-section-title">Trailers &amp; More</h3>
                 </div>
-                <div class="nf-trailers-grid">
+                <div class="sui-trailers-grid">
                     ${state.modalTrailers.slice(0, 6).map((t, idx) => `
-                        <button class="nf-trailer-chip ${idx === state.modalActiveTrailerIdx ? 'active' : ''}" data-trailer-idx="${idx}" type="button">
-                            <span class="nf-trailer-chip-badge ${t.source === 'youtube' ? 'yt' : ''}">${t.source === 'local' ? 'Local' : 'YT'}</span>
-                            <span class="nf-trailer-chip-name">${esc(t.name || 'Official Trailer')}</span>
+                        <button class="sui-trailer-chip ${idx === state.modalActiveTrailerIdx ? 'active' : ''}" data-trailer-idx="${idx}" type="button">
+                            <span class="sui-trailer-chip-badge ${t.source === 'youtube' ? 'yt' : ''}">${t.source === 'local' ? 'Local' : 'YT'}</span>
+                            <span class="sui-trailer-chip-name">${esc(t.name || 'Official Trailer')}</span>
                         </button>
                     `).join('')}
                 </div>
@@ -4233,25 +4251,25 @@
 
     function renderSimilarSectionHtml() {
         return `
-            <div class="nf-modal-section">
-                <div class="nf-modal-section-head">
-                    <h3 class="nf-modal-section-title">More Like This</h3>
+            <div class="sui-modal-section">
+                <div class="sui-modal-section-head">
+                    <h3 class="sui-modal-section-title">More Like This</h3>
                 </div>
-                <div class="nf-similar-grid">
+                <div class="sui-similar-grid">
                     ${state.modalSimilar.map(sim => {
                         const simMatch = computeMatchScore(sim);
                         return `
-                        <div class="nf-similar-card" data-open-similar="${sim.Id}" role="button" tabindex="0">
-                            <div class="nf-similar-thumb-wrap">
-                                <img class="nf-similar-thumb" src="${esc(imgUrl(sim, 'Backdrop', 440))}" alt="${esc(sim.Name)}" loading="lazy">
+                        <div class="sui-similar-card" data-open-similar="${sim.Id}" role="button" tabindex="0">
+                            <div class="sui-similar-thumb-wrap">
+                                <img class="sui-similar-thumb" src="${esc(imgUrl(sim, 'Backdrop', 440))}" alt="${esc(sim.Name)}" loading="lazy">
                             </div>
-                            <div class="nf-similar-body">
-                                <div class="nf-similar-meta">
-                                    <span>${sim.OfficialRating ? `<span class="nf-badge">${esc(sim.OfficialRating)}</span>` : ''} ${sim.ProductionYear || ''}</span>
-                                    ${simMatch !== null ? `<span class="nf-match">${simMatch}%</span>` : ''}
+                            <div class="sui-similar-body">
+                                <div class="sui-similar-meta">
+                                    <span>${sim.OfficialRating ? `<span class="sui-badge">${esc(sim.OfficialRating)}</span>` : ''} ${sim.ProductionYear || ''}</span>
+                                    ${simMatch !== null ? `<span class="sui-match">${simMatch}%</span>` : ''}
                                 </div>
-                                <h4 class="nf-similar-title">${esc(sim.Name)}</h4>
-                                <p class="nf-similar-desc">${esc(sim.Overview || '')}</p>
+                                <h4 class="sui-similar-title">${esc(sim.Name)}</h4>
+                                <p class="sui-similar-desc">${esc(sim.Overview || '')}</p>
                             </div>
                         </div>
                     `; }).join('')}
@@ -4261,7 +4279,7 @@
     }
 
     function playModalTrailer(idx) {
-        const layer = document.getElementById('nf-modal-trailer-layer');
+        const layer = document.getElementById('sui-modal-trailer-layer');
         const trailer = state.modalTrailers[idx];
         if (!layer || !trailer) return;
         state.modalActiveTrailerIdx = idx;
@@ -4280,19 +4298,19 @@
 
     function wireModalEvents() {
         const item = state.modalItem;
-        document.getElementById('nf-modal-play')?.addEventListener('click', () => {
+        document.getElementById('sui-modal-play')?.addEventListener('click', () => {
             const cta = getPlayCtaInfo(item);
             playItem(cta.targetItem, { resume: cta.resume });
         });
-        document.getElementById('nf-modal-fav')?.addEventListener('click', (e) => toggleMyList(item.Id, e.currentTarget));
-        document.getElementById('nf-modal-like')?.addEventListener('click', (e) => toggleLike(item.Id, e.currentTarget));
-        document.getElementById('nf-modal-watched')?.addEventListener('click', (e) => toggleWatched(item, e.currentTarget));
+        document.getElementById('sui-modal-fav')?.addEventListener('click', (e) => toggleMyList(item.Id, e.currentTarget));
+        document.getElementById('sui-modal-like')?.addEventListener('click', (e) => toggleLike(item.Id, e.currentTarget));
+        document.getElementById('sui-modal-watched')?.addEventListener('click', (e) => toggleWatched(item, e.currentTarget));
 
-        document.getElementById('nf-modal-mute')?.addEventListener('click', () => {
-            toggleTrailerMute('modalMuted', 'nf-modal-mute', document.getElementById('nf-modal-trailer-layer'));
+        document.getElementById('sui-modal-mute')?.addEventListener('click', () => {
+            toggleTrailerMute('modalMuted', 'sui-modal-mute', document.getElementById('sui-modal-trailer-layer'));
         });
 
-        document.getElementById('nf-modal-replay')?.addEventListener('click', () => {
+        document.getElementById('sui-modal-replay')?.addEventListener('click', () => {
             playModalTrailer(state.modalActiveTrailerIdx);
         });
 
@@ -4325,15 +4343,15 @@
             });
         });
 
-        document.getElementById('nf-season-select')?.addEventListener('change', async (e) => {
+        document.getElementById('sui-season-select')?.addEventListener('change', async (e) => {
             const seasonId = e.target.value;
             state.modalSelectedSeasonId = seasonId;
-            const epList = document.getElementById('nf-episode-list');
-            if (epList) epList.innerHTML = '<div style="padding:20px;display:flex;justify-content:center;"><div class="nf-spinner"></div></div>';
+            const epList = document.getElementById('sui-episode-list');
+            if (epList) epList.innerHTML = '<div style="padding:20px;display:flex;justify-content:center;"><div class="sui-spinner"></div></div>';
             try {
                 const res = await fetchSeasonEpisodes(item.Id, seasonId, getUserId(), true);
                 state.modalEpisodes = (res && res.Items) ? res.Items : [];
-                const tracksSlot = document.getElementById('nf-modal-tracks-slot');
+                const tracksSlot = document.getElementById('sui-modal-tracks-slot');
                 if (tracksSlot) {
                     const newSlot = htmlToElement(renderModalTrackSelectorHtml(item));
                     if (newSlot) {
@@ -4362,7 +4380,7 @@
                 const ep = state.modalEpisodes.find(x => x.Id === epId);
                 if (ep) {
                     toggleWatched(ep, btn).then(() => {
-                        const row = btn.closest('.nf-episode-row');
+                        const row = btn.closest('.sui-episode-row');
                         if (row) row.classList.toggle('is-watched', !!(ep.UserData && ep.UserData.Played));
                     });
                 }
@@ -4382,8 +4400,8 @@
     function closeModal(skipHeroResume = false, fromHistoryPop = false) {
         clearTimeout(state.modalCloseTimer);
         state.modalCloseTimer = null;
-        const backdrop = document.getElementById('nf-modal-backdrop');
-        const modal = document.getElementById('nf-modal');
+        const backdrop = document.getElementById('sui-modal-backdrop');
+        const modal = document.getElementById('sui-modal');
         const wasOpen = !!state.modalItem;
         state.modalItem = null;
         if (!backdrop) return;
@@ -4398,7 +4416,7 @@
                     delete modal.dataset.skeletonItemId;
                     modal.innerHTML = '';
                 }
-                if (!state.exploreState) document.body.classList.remove('nf-modal-open');
+                if (!state.exploreState) document.body.classList.remove('sui-modal-open');
             }
         }, 440);
         if (!skipHeroResume && state.active && !state.exploreState && state.heroPool[state.heroIndex]) {
@@ -4426,21 +4444,21 @@
         const restricted = isRestrictedJellyfinRoute();
         const classic = isClassicModePreferred();
 
-        const returnBtn = document.getElementById('nf-classic-return-btn');
+        const returnBtn = document.getElementById('sui-classic-return-btn');
         if (returnBtn) {
             returnBtn.style.display = (classic && authed && !restricted) ? 'inline-flex' : 'none';
         }
 
         if (!authed || restricted || classic) {
             if (restricted || classic) {
-                document.body.classList.remove('nf-from-shell');
+                document.body.classList.remove('sui-from-shell');
             }
             deactivateShellForNativeNavigation();
             return;
         }
 
         const returningFromPlayback = state.wasOnVideo || (state.playedFromShell && route.includes('/details'));
-        const curtain = document.getElementById('nf-play-curtain');
+        const curtain = document.getElementById('sui-play-curtain');
         if (returningFromPlayback) {
             state.wasOnVideo = false;
             state.playedFromShell = false;
@@ -4478,7 +4496,7 @@
                     const epsRes = await fetchSeasonEpisodes(state.modalItem.Id, state.modalSelectedSeasonId, uid, false).catch(() => null);
                     if (epsRes && Array.isArray(epsRes.Items) && state.modalItem) {
                         state.modalEpisodes = epsRes.Items;
-                        const epList = document.getElementById('nf-episode-list');
+                        const epList = document.getElementById('sui-episode-list');
                         if (epList) {
                             epList.innerHTML = renderEpisodeRowsHtml(state.modalEpisodes);
                             wireEpisodeClicks();
@@ -4546,7 +4564,7 @@
             if (Date.now() - state.returnedFromVideoAt < 750) {
                 return;
             }
-            if (state.active || (window.NF_SAT_TV && window.NF_SAT_TV.isOpen && window.NF_SAT_TV.isOpen())) {
+            if (state.active || (window.SUI_SAT_TV && window.SUI_SAT_TV.isOpen && window.SUI_SAT_TV.isOpen())) {
                 if (state.uiHistoryDepth > 0) state.uiHistoryDepth--;
                 if (handleInAppBack(true)) return;
             }

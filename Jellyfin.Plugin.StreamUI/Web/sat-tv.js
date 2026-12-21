@@ -6,11 +6,22 @@
 (function () {
     'use strict';
 
-    if (window.NF_SAT_TV) return;
+    if (window.SUI_SAT_TV) return;
 
-    const ADS_PREF_KEY = 'nf_sat_commercials';
-    const CC_PREF_KEY = 'nf_sat_captions';
-    const EQ_PREF_KEY = 'nf_sat_audio_eq';
+    const ADS_PREF_KEY = 'sui_sat_commercials';
+    const CC_PREF_KEY = 'sui_sat_captions';
+    const EQ_PREF_KEY = 'sui_sat_audio_eq';
+
+    // Stream UI 2.0.0.0 and earlier saved these settings as nf_*; move them to the new names once
+    try {
+        [ADS_PREF_KEY, CC_PREF_KEY, EQ_PREF_KEY].forEach(key => {
+            const legacyKey = key.replace(/^sui_/, 'nf_');
+            const value = localStorage.getItem(legacyKey);
+            if (value === null) return;
+            if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+            localStorage.removeItem(legacyKey);
+        });
+    } catch { /* storage unavailable: the defaults apply */ }
 
     // Client-side broadcast EQ settings (EQ_ON while Vol EQ is on and the shared server-EQ stream is not playing)
     const EQ_ON = { preGain: 1.8, dialogueGain: 2.5, compressorRatio: 8, makeupGain: 1.45, limiterRatio: 20 };
@@ -139,9 +150,9 @@
     }
 
     function ensureDom() {
-        if (document.getElementById('nf-sat-root')) return;
+        if (document.getElementById('sui-sat-root')) return;
         const el = document.createElement('div');
-        el.id = 'nf-sat-root';
+        el.id = 'sui-sat-root';
         el.setAttribute('role', 'dialog');
         el.setAttribute('aria-label', '2012 Satellite Live TV Guide');
         document.body.appendChild(el);
@@ -221,7 +232,7 @@
         sat.mode = 'guide';
         sat.muted = false;
         sat.autoMutedByBrowser = false;
-        document.body.classList.add('nf-sat-open');
+        document.body.classList.add('sui-sat-open');
         pushHistory('sat-guide');
 
         // Create and close a throwaway AudioContext while still inside the user's tap, meant to unlock audio on mobile.
@@ -235,12 +246,12 @@
             }
         } catch { /* ignore */ }
 
-        const root = document.getElementById('nf-sat-root');
+        const root = document.getElementById('sui-sat-root');
         root.classList.add('mounted');
         root.innerHTML = `
-            <div class="nf-sat-loading">
-                <div class="nf-sat-spinner"></div>
-                <div class="nf-sat-loading-text">ACQUIRING SATELLITE GUIDE...</div>
+            <div class="sui-sat-loading">
+                <div class="sui-sat-spinner"></div>
+                <div class="sui-sat-loading-text">ACQUIRING SATELLITE GUIDE...</div>
             </div>
         `;
         requestAnimationFrame(() => root.classList.add('open'));
@@ -253,12 +264,12 @@
 
         if (!sat.channels.length) {
             root.innerHTML = `
-                <div class="nf-sat-loading">
-                    <div class="nf-sat-loading-text">No movies or episodes found for Live TV channels yet.</div>
-                    <button class="nf-sat-btn primary" id="nf-sat-empty-exit" type="button">Return to Stream UI</button>
+                <div class="sui-sat-loading">
+                    <div class="sui-sat-loading-text">No movies or episodes found for Live TV channels yet.</div>
+                    <button class="sui-sat-btn primary" id="sui-sat-empty-exit" type="button">Return to Stream UI</button>
                 </div>
             `;
-            document.getElementById('nf-sat-empty-exit')?.addEventListener('click', close);
+            document.getElementById('sui-sat-empty-exit')?.addEventListener('click', close);
             return;
         }
 
@@ -286,8 +297,8 @@
         stopActiveVideo();
         cancelActiveTranscode();
         sat.iosRotated = false;
-        document.body.classList.remove('nf-sat-open');
-        const root = document.getElementById('nf-sat-root');
+        document.body.classList.remove('sui-sat-open');
+        const root = document.getElementById('sui-sat-root');
         if (root) {
             root.classList.remove('open');
             setTimeout(() => {
@@ -334,13 +345,13 @@
         sat.clockTimer = setInterval(() => {
             tick++;
             if (sat.mode === 'guide') {
-                const el = document.getElementById('nf-sat-clock');
+                const el = document.getElementById('sui-sat-clock');
                 if (el) el.textContent = fmtClock(new Date());
                 if (tick % 10 === 0 && sat.guideData) {
                     syncNowLineAndAiring();
                 }
             }
-            const bCount = document.getElementById('nf-sat-bumper-countdown');
+            const bCount = document.getElementById('sui-sat-bumper-countdown');
             if (bCount && bCount.dataset.endMs) {
                 const rem = (parseInt(bCount.dataset.endMs, 10) - Date.now()) / 1000;
                 bCount.textContent = fmtCountdown(rem);
@@ -354,11 +365,11 @@
         const winEnd = sat.guideData._winEndMs;
         const nowMs = Date.now();
         const pct = Math.min(100, Math.max(0, ((nowMs - winStart) / Math.max(1, winEnd - winStart)) * 100));
-        const nowLine = document.querySelector('.nf-sat-now-line');
+        const nowLine = document.querySelector('.sui-sat-now-line');
         if (nowLine) {
             nowLine.style.left = nowLineLeft(pct);
         }
-        document.querySelectorAll('.nf-sat-prog-cell').forEach(cell => {
+        document.querySelectorAll('.sui-sat-prog-cell').forEach(cell => {
             const ps = Number(cell.dataset.startMs);
             const pe = Number(cell.dataset.endMs);
             cell.classList.toggle('airing', ps <= nowMs && pe > nowMs);
@@ -416,7 +427,7 @@
         } catch { /* ignore */ }
         syncCommercialToggleButtons();
         if (!sat.commercialsEnabled) {
-            const adPill = document.getElementById('nf-sat-ad-pill');
+            const adPill = document.getElementById('sui-sat-ad-pill');
             if (adPill) adPill.style.display = 'none';
         }
         stopActiveVideo();
@@ -430,13 +441,13 @@
     }
 
     function resumeAudioContextFromGesture() {
-        const video = document.getElementById('nf-sat-video');
+        const video = document.getElementById('sui-sat-video');
         if (sat.autoMutedByBrowser && video) {
             sat.autoMutedByBrowser = false;
             sat.muted = false;
             video.muted = false;
             syncMuteButtons();
-            const pill = document.getElementById('nf-sat-unmute-pill');
+            const pill = document.getElementById('sui-sat-unmute-pill');
             if (pill) pill.style.display = 'none';
         }
         if (video) ensureAudioEq(video);
@@ -445,14 +456,14 @@
 
     function setButtonLabel(btn, text) {
         if (!btn) return;
-        const lbl = btn.querySelector('.nf-sat-bnav-lbl');
+        const lbl = btn.querySelector('.sui-sat-bnav-lbl');
         if (lbl) lbl.textContent = text;
         else btn.textContent = text;
     }
 
     function syncCommercialToggleButtons() {
         const label = sat.commercialsEnabled ? 'Ads: ON' : 'Ads: OFF';
-        ['nf-sat-ads-toggle', 'nf-sat-fs-ads-toggle', 'nf-sat-mob-ads'].forEach(id => {
+        ['sui-sat-ads-toggle', 'sui-sat-fs-ads-toggle', 'sui-sat-mob-ads'].forEach(id => {
             const btn = document.getElementById(id);
             if (!btn) return;
             setButtonLabel(btn, label);
@@ -589,7 +600,7 @@
     }
 
     function triggerBroadcastFadeOut(durationSec = 0.55) {
-        const videoBox = document.getElementById('nf-sat-video-box');
+        const videoBox = document.getElementById('sui-sat-video-box');
         if (videoBox) videoBox.classList.add('ad-fade');
         const g = sat.audioGraph;
         if (g && g.fadeGain && g.ctx && g.ctx.state === 'running') {
@@ -601,7 +612,7 @@
     }
 
     function triggerBroadcastFadeIn(durationSec = 0.50) {
-        const videoBox = document.getElementById('nf-sat-video-box');
+        const videoBox = document.getElementById('sui-sat-video-box');
         if (videoBox) videoBox.classList.remove('ad-fade');
         const g = sat.audioGraph;
         if (g && g.fadeGain && g.ctx) {
@@ -666,10 +677,10 @@
 
     function syncEqButtons() {
         const label = sat.eqEnabled ? 'Vol EQ: ON' : 'Vol EQ: OFF';
-        ['nf-sat-eq-toggle', 'nf-sat-fs-eq-toggle', 'nf-sat-mob-eq'].forEach(id => {
+        ['sui-sat-eq-toggle', 'sui-sat-fs-eq-toggle', 'sui-sat-mob-eq'].forEach(id => {
             const btn = document.getElementById(id);
             if (!btn) return;
-            setButtonLabel(btn, id === 'nf-sat-mob-eq' ? (sat.eqEnabled ? 'EQ: ON' : 'EQ: OFF') : label);
+            setButtonLabel(btn, id === 'sui-sat-mob-eq' ? (sat.eqEnabled ? 'EQ: ON' : 'EQ: OFF') : label);
             btn.classList.toggle('eq-on', sat.eqEnabled);
         });
     }
@@ -735,9 +746,9 @@
     function renderCaptionCueForTime() {
         // Runs on every timeupdate: nothing to show and nothing shown means nothing to do
         if ((!sat.captionsEnabled || !sat.captionCues.length) && sat.captionLastHtml === '') return;
-        const box = document.getElementById('nf-sat-cc-overlay');
+        const box = document.getElementById('sui-sat-cc-overlay');
         if (!box) return;
-        const video = document.getElementById('nf-sat-video');
+        const video = document.getElementById('sui-sat-video');
         if (!sat.captionsEnabled || !sat.captionCues.length || !video || video.style.display === 'none') {
             if (sat.captionLastHtml !== '') {
                 box.innerHTML = '';
@@ -759,7 +770,7 @@
             }
         }
 
-        const html = active.length ? `<span class="nf-sat-cc-line">${active.join('<br>')}</span>` : '';
+        const html = active.length ? `<span class="sui-sat-cc-line">${active.join('<br>')}</span>` : '';
         if (html !== sat.captionLastHtml) {
             box.innerHTML = html;
             box.classList.toggle('has-cue', !!html);
@@ -771,7 +782,7 @@
         sat.captionFetchToken++;
         sat.captionCues = [];
         sat.captionLastHtml = '';
-        const box = document.getElementById('nf-sat-cc-overlay');
+        const box = document.getElementById('sui-sat-cc-overlay');
         if (box) {
             box.innerHTML = '';
             box.classList.remove('has-cue');
@@ -866,7 +877,7 @@
             ? 'No subtitle track on this title (click still toggles CC for other channels)'
             : (sub ? `Closed Captions (${sub.title}${sub.isText ? '' : ' • Burn-in'}) (C)` : 'Toggle Closed Captions (C)');
 
-        ['nf-sat-cc-toggle', 'nf-sat-fs-cc-toggle', 'nf-sat-mob-cc'].forEach(id => {
+        ['sui-sat-cc-toggle', 'sui-sat-fs-cc-toggle', 'sui-sat-mob-cc'].forEach(id => {
             const btn = document.getElementById(id);
             if (!btn) return;
             setButtonLabel(btn, label);
@@ -899,119 +910,119 @@
     }
 
     function renderShell() {
-        const root = document.getElementById('nf-sat-root');
+        const root = document.getElementById('sui-sat-root');
         if (!root) return;
 
         const cats = getCategories();
         const season = sat.guideData && sat.guideData.season && sat.guideData.season.enabled ? sat.guideData.season : null;
         const iosClass = IS_IOS ? 'is-ios' : '';
         root.innerHTML = `
-            <div class="nf-sat-shell ${iosClass}" id="nf-sat-shell">
+            <div class="sui-sat-shell ${iosClass}" id="sui-sat-shell">
                 <!-- Persistent video stage (PiP inside the guide, or full-screen Live TV) -->
-                <div class="nf-sat-stage" id="nf-sat-stage">
-                    <div class="nf-sat-video-box" id="nf-sat-video-box">
-                        <video id="nf-sat-video" class="nf-sat-video" autoplay playsinline webkit-playsinline="true" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs="></video>
-                        <div class="nf-sat-cc-overlay" id="nf-sat-cc-overlay" aria-live="polite"></div>
-                        <div class="nf-sat-bumper-layer" id="nf-sat-bumper"></div>
-                        <div class="nf-sat-tune-flash" id="nf-sat-flash"></div>
-                        <div class="nf-sat-bug" id="nf-sat-bug"></div>
-                        <div class="nf-sat-ad-pill" id="nf-sat-ad-pill" style="display:none;"></div>
-                        <button class="nf-sat-unmute-pill" id="nf-sat-unmute-pill" type="button" style="display:none;">${PILL_TAP_FOR_SOUND}</button>
-                        <div class="nf-sat-digit-hud" id="nf-sat-digit-hud"></div>
-                        <div class="nf-sat-pip-bar">
-                            <span class="nf-sat-live-badge"><span class="nf-sat-live-dot"></span> LIVE</span>
-                            <span class="nf-sat-pip-ch" id="nf-sat-pip-ch"></span>
-                            <button class="nf-sat-pip-expand" id="nf-sat-pip-expand" type="button">Full Screen</button>
+                <div class="sui-sat-stage" id="sui-sat-stage">
+                    <div class="sui-sat-video-box" id="sui-sat-video-box">
+                        <video id="sui-sat-video" class="sui-sat-video" autoplay playsinline webkit-playsinline="true" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs="></video>
+                        <div class="sui-sat-cc-overlay" id="sui-sat-cc-overlay" aria-live="polite"></div>
+                        <div class="sui-sat-bumper-layer" id="sui-sat-bumper"></div>
+                        <div class="sui-sat-tune-flash" id="sui-sat-flash"></div>
+                        <div class="sui-sat-bug" id="sui-sat-bug"></div>
+                        <div class="sui-sat-ad-pill" id="sui-sat-ad-pill" style="display:none;"></div>
+                        <button class="sui-sat-unmute-pill" id="sui-sat-unmute-pill" type="button" style="display:none;">${PILL_TAP_FOR_SOUND}</button>
+                        <div class="sui-sat-digit-hud" id="sui-sat-digit-hud"></div>
+                        <div class="sui-sat-pip-bar">
+                            <span class="sui-sat-live-badge"><span class="sui-sat-live-dot"></span> LIVE</span>
+                            <span class="sui-sat-pip-ch" id="sui-sat-pip-ch"></span>
+                            <button class="sui-sat-pip-expand" id="sui-sat-pip-expand" type="button">Full Screen</button>
                         </div>
                     </div>
 
                     <!-- 2012 Satellite Full-Screen OSD Info Banner -->
-                    <div class="nf-sat-osd" id="nf-sat-osd">
-                        <div class="nf-sat-osd-top">
-                            <div class="nf-sat-osd-left" id="nf-sat-osd-info"></div>
-                            <button class="nf-sat-osd-nextch" id="nf-sat-osd-nextch" type="button" title="Jump to next channel down"></button>
+                    <div class="sui-sat-osd" id="sui-sat-osd">
+                        <div class="sui-sat-osd-top">
+                            <div class="sui-sat-osd-left" id="sui-sat-osd-info"></div>
+                            <button class="sui-sat-osd-nextch" id="sui-sat-osd-nextch" type="button" title="Jump to next channel down"></button>
                         </div>
-                        <div class="nf-sat-osd-controls">
-                            <button class="nf-sat-btn" id="nf-sat-ch-down" title="Previous Channel (ArrowUp)" type="button">CH &#9650;</button>
-                            <button class="nf-sat-btn" id="nf-sat-ch-up" title="Next Channel (ArrowDown)" type="button">CH &#9660;</button>
-                            <button class="nf-sat-btn primary" id="nf-sat-fs-guide" title="Satellite Guide (G)" type="button">Guide</button>
-                            <button class="nf-sat-btn" id="nf-sat-fs-last" title="Last Channel (L)" type="button">Last Ch</button>
-                            <button class="nf-sat-btn" id="nf-sat-fs-random" title="Random Channel (R)" type="button">Surf Random</button>
-                            <button class="nf-sat-btn" id="nf-sat-fs-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
-                            <button class="nf-sat-btn" id="nf-sat-fs-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
-                            <button class="nf-sat-btn" id="nf-sat-fs-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
-                            <button class="nf-sat-btn nf-sat-ios-only" id="nf-sat-fs-rotate" title="Rotate Full Screen Landscape" type="button">Rotate &#8635;</button>
-                            <button class="nf-sat-btn" id="nf-sat-fs-mute" title="Mute / Unmute (M)" type="button"></button>
-                            <button class="nf-sat-btn danger" id="nf-sat-fs-exit" title="Exit Live TV" type="button">Exit</button>
+                        <div class="sui-sat-osd-controls">
+                            <button class="sui-sat-btn" id="sui-sat-ch-down" title="Previous Channel (ArrowUp)" type="button">CH &#9650;</button>
+                            <button class="sui-sat-btn" id="sui-sat-ch-up" title="Next Channel (ArrowDown)" type="button">CH &#9660;</button>
+                            <button class="sui-sat-btn primary" id="sui-sat-fs-guide" title="Satellite Guide (G)" type="button">Guide</button>
+                            <button class="sui-sat-btn" id="sui-sat-fs-last" title="Last Channel (L)" type="button">Last Ch</button>
+                            <button class="sui-sat-btn" id="sui-sat-fs-random" title="Random Channel (R)" type="button">Surf Random</button>
+                            <button class="sui-sat-btn" id="sui-sat-fs-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
+                            <button class="sui-sat-btn" id="sui-sat-fs-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
+                            <button class="sui-sat-btn" id="sui-sat-fs-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
+                            <button class="sui-sat-btn sui-sat-ios-only" id="sui-sat-fs-rotate" title="Rotate Full Screen Landscape" type="button">Rotate &#8635;</button>
+                            <button class="sui-sat-btn" id="sui-sat-fs-mute" title="Mute / Unmute (M)" type="button"></button>
+                            <button class="sui-sat-btn danger" id="sui-sat-fs-exit" title="Exit Live TV" type="button">Exit</button>
                         </div>
                     </div>
                 </div>
 
                 <!-- Retro Satellite Guide Chrome -->
-                <div class="nf-sat-guide-layer">
-                    <div class="nf-sat-topbar">
-                        <div class="nf-sat-brand-group">
-                            <span class="nf-sat-guide-logo">SAT GUIDE <span class="nf-sat-hd-tag">HD</span></span>
-                            <span class="nf-sat-clock" id="nf-sat-clock">${fmtClock(new Date())}</span>
-                            ${season ? `<button class="nf-sat-season-pill" id="nf-sat-season-jump" style="border-color:${esc(season.color)};color:${esc(season.color)};" title="Jump to Ch ${season.channelNumber} (${esc(season.label)})" type="button">${esc(season.label)}</button>` : ''}
+                <div class="sui-sat-guide-layer">
+                    <div class="sui-sat-topbar">
+                        <div class="sui-sat-brand-group">
+                            <span class="sui-sat-guide-logo">SAT GUIDE <span class="sui-sat-hd-tag">HD</span></span>
+                            <span class="sui-sat-clock" id="sui-sat-clock">${fmtClock(new Date())}</span>
+                            ${season ? `<button class="sui-sat-season-pill" id="sui-sat-season-jump" style="border-color:${esc(season.color)};color:${esc(season.color)};" title="Jump to Ch ${season.channelNumber} (${esc(season.label)})" type="button">${esc(season.label)}</button>` : ''}
                         </div>
-                        <div class="nf-sat-cat-tabs">
-                            ${cats.map(c => `<button class="nf-sat-cat-tab ${c === sat.filteredCategory ? 'active' : ''}" data-sat-cat="${esc(c)}" type="button">${esc(c)}</button>`).join('')}
+                        <div class="sui-sat-cat-tabs">
+                            ${cats.map(c => `<button class="sui-sat-cat-tab ${c === sat.filteredCategory ? 'active' : ''}" data-sat-cat="${esc(c)}" type="button">${esc(c)}</button>`).join('')}
                         </div>
-                        <div class="nf-sat-top-actions">
-                            <button class="nf-sat-btn" id="nf-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
-                            <button class="nf-sat-btn" id="nf-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
-                            <button class="nf-sat-btn" id="nf-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
-                            <button class="nf-sat-btn" id="nf-sat-last" title="Jump back to previous channel (L)" type="button">Last Ch</button>
-                            <button class="nf-sat-btn" id="nf-sat-random" type="button">Random Surf</button>
-                            <button class="nf-sat-btn primary" id="nf-sat-watch-fs" type="button">Full Screen</button>
-                            <button class="nf-sat-btn danger" id="nf-sat-exit" type="button">&times; Exit TV</button>
+                        <div class="sui-sat-top-actions">
+                            <button class="sui-sat-btn" id="sui-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
+                            <button class="sui-sat-btn" id="sui-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
+                            <button class="sui-sat-btn" id="sui-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
+                            <button class="sui-sat-btn" id="sui-sat-last" title="Jump back to previous channel (L)" type="button">Last Ch</button>
+                            <button class="sui-sat-btn" id="sui-sat-random" type="button">Random Surf</button>
+                            <button class="sui-sat-btn primary" id="sui-sat-watch-fs" type="button">Full Screen</button>
+                            <button class="sui-sat-btn danger" id="sui-sat-exit" type="button">&times; Exit TV</button>
                         </div>
                     </div>
 
-                    <div class="nf-sat-preview-row">
-                        <div class="nf-sat-info-panel" id="nf-sat-info-panel"></div>
-                        <div class="nf-sat-pip-slot" id="nf-sat-pip-slot"></div>
+                    <div class="sui-sat-preview-row">
+                        <div class="sui-sat-info-panel" id="sui-sat-info-panel"></div>
+                        <div class="sui-sat-pip-slot" id="sui-sat-pip-slot"></div>
                     </div>
 
                     <!-- Mobile Channel Surfing Remote & Quick Filter (shown <= 860px) -->
-                    <div class="nf-sat-mobile-remote">
-                        <div class="nf-sat-mob-surf-row">
-                            <button class="nf-sat-mob-step" id="nf-sat-mob-ch-down" type="button" aria-label="Previous Channel">&#9664; CH -</button>
-                            <button class="nf-sat-mob-now" id="nf-sat-mob-now" type="button" title="Tap for Full Screen">
-                                <span class="nf-sat-mob-now-ch" id="nf-sat-mob-now-ch">LIVE TV</span>
-                                <span class="nf-sat-mob-now-title" id="nf-sat-mob-now-title">Tap to watch full screen</span>
+                    <div class="sui-sat-mobile-remote">
+                        <div class="sui-sat-mob-surf-row">
+                            <button class="sui-sat-mob-step" id="sui-sat-mob-ch-down" type="button" aria-label="Previous Channel">&#9664; CH -</button>
+                            <button class="sui-sat-mob-now" id="sui-sat-mob-now" type="button" title="Tap for Full Screen">
+                                <span class="sui-sat-mob-now-ch" id="sui-sat-mob-now-ch">LIVE TV</span>
+                                <span class="sui-sat-mob-now-title" id="sui-sat-mob-now-title">Tap to watch full screen</span>
                             </button>
-                            <button class="nf-sat-mob-step" id="nf-sat-mob-ch-up" type="button" aria-label="Next Channel">CH + &#9654;</button>
+                            <button class="sui-sat-mob-step" id="sui-sat-mob-ch-up" type="button" aria-label="Next Channel">CH + &#9654;</button>
                         </div>
-                        <div class="nf-sat-mob-search-row">
-                            <input type="search" id="nf-sat-mob-search" class="nf-sat-mob-search" placeholder="Jump to Ch # (e.g. 246) or search show..." value="${esc(sat.searchQuery)}" autocomplete="off" />
+                        <div class="sui-sat-mob-search-row">
+                            <input type="search" id="sui-sat-mob-search" class="sui-sat-mob-search" placeholder="Jump to Ch # (e.g. 246) or search show..." value="${esc(sat.searchQuery)}" autocomplete="off" />
                         </div>
                     </div>
 
-                    <div class="nf-sat-grid-wrap" id="nf-sat-grid-wrap"></div>
+                    <div class="sui-sat-grid-wrap" id="sui-sat-grid-wrap"></div>
 
                     <!-- Mobile Live TV bottom navigation bar (matches the main Stream UI bottom nav) -->
-                    <nav class="nf-sat-mob-bnav" aria-label="Live TV Controls">
-                        <button class="nf-sat-bnav-btn" id="nf-sat-mob-cc" type="button">
+                    <nav class="sui-sat-mob-bnav" aria-label="Live TV Controls">
+                        <button class="sui-sat-bnav-btn" id="sui-sat-mob-cc" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 10a2.5 2.5 0 1 0 0 4"/><path d="M16 10a2.5 2.5 0 1 0 0 4"/></svg>
-                            <span class="nf-sat-bnav-lbl"></span>
+                            <span class="sui-sat-bnav-lbl"></span>
                         </button>
-                        <button class="nf-sat-bnav-btn" id="nf-sat-mob-eq" type="button">
+                        <button class="sui-sat-bnav-btn" id="sui-sat-mob-eq" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
-                            <span class="nf-sat-bnav-lbl"></span>
+                            <span class="sui-sat-bnav-lbl"></span>
                         </button>
-                        <button class="nf-sat-bnav-btn" id="nf-sat-mob-ads" type="button">
+                        <button class="sui-sat-bnav-btn" id="sui-sat-mob-ads" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
-                            <span class="nf-sat-bnav-lbl"></span>
+                            <span class="sui-sat-bnav-lbl"></span>
                         </button>
-                        <button class="nf-sat-bnav-btn" id="nf-sat-mob-view" type="button">
+                        <button class="sui-sat-bnav-btn" id="sui-sat-mob-view" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-                            <span class="nf-sat-bnav-lbl"></span>
+                            <span class="sui-sat-bnav-lbl"></span>
                         </button>
-                        <button class="nf-sat-bnav-btn nf-sat-bnav-exit" id="nf-sat-mob-exit" type="button">
+                        <button class="sui-sat-bnav-btn sui-sat-bnav-exit" id="sui-sat-mob-exit" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-                            <span class="nf-sat-bnav-lbl">Exit</span>
+                            <span class="sui-sat-bnav-lbl">Exit</span>
                         </button>
                     </nav>
                 </div>
@@ -1032,10 +1043,10 @@
     }
 
     function positionStageForMode(animateFlip = false) {
-        const shell = document.getElementById('nf-sat-shell');
-        const stage = document.getElementById('nf-sat-stage');
-        const videoBox = document.getElementById('nf-sat-video-box');
-        const pipSlot = document.getElementById('nf-sat-pip-slot');
+        const shell = document.getElementById('sui-sat-shell');
+        const stage = document.getElementById('sui-sat-stage');
+        const videoBox = document.getElementById('sui-sat-video-box');
+        const pipSlot = document.getElementById('sui-sat-pip-slot');
         if (!shell || !stage || !videoBox) return;
 
         const firstRect = animateFlip ? videoBox.getBoundingClientRect() : null;
@@ -1073,7 +1084,7 @@
     }
 
     function renderInfoPanel() {
-        const panel = document.getElementById('nf-sat-info-panel');
+        const panel = document.getElementById('sui-sat-info-panel');
         if (!panel) return;
         const ch = sat.channels.find(c => c.id === sat.selectedChannelId) || sat.channels[0];
         if (!ch) return;
@@ -1093,35 +1104,35 @@
         const pct = now && typeof now.progressPct === 'number' ? now.progressPct : 0;
 
         panel.innerHTML = `
-            <div class="nf-sat-info-head">
-                <span class="nf-sat-ch-pill" style="border-color:${esc(ch.badgeColor)}">
+            <div class="sui-sat-info-head">
+                <span class="sui-sat-ch-pill" style="border-color:${esc(ch.badgeColor)}">
                     <strong>${ch.number}</strong> ${esc(ch.callSign)}
                 </span>
-                <span class="nf-sat-ch-full">${esc(ch.name)}</span>
-                ${isComm ? `<span class="nf-sat-ad-tag">COMMERCIAL BREAK</span>` : `<span class="nf-sat-hd-tag">HD</span>`}
-                ${now && now.officialRating ? `<span class="nf-sat-meta-tag">${esc(now.officialRating)}</span>` : ''}
-                ${now && now.year ? `<span class="nf-sat-meta-tag">${now.year}</span>` : ''}
-                ${now && now.communityRating ? `<span class="nf-sat-star">&#9733; ${Number(now.communityRating).toFixed(1)}</span>` : ''}
+                <span class="sui-sat-ch-full">${esc(ch.name)}</span>
+                ${isComm ? `<span class="sui-sat-ad-tag">COMMERCIAL BREAK</span>` : `<span class="sui-sat-hd-tag">HD</span>`}
+                ${now && now.officialRating ? `<span class="sui-sat-meta-tag">${esc(now.officialRating)}</span>` : ''}
+                ${now && now.year ? `<span class="sui-sat-meta-tag">${now.year}</span>` : ''}
+                ${now && now.communityRating ? `<span class="sui-sat-star">&#9733; ${Number(now.communityRating).toFixed(1)}</span>` : ''}
             </div>
-            <h2 class="nf-sat-info-title">${esc(title)}</h2>
-            ${epLine ? `<div class="nf-sat-info-sub">${epLine}</div>` : ''}
-            <div class="nf-sat-info-time">
+            <h2 class="sui-sat-info-title">${esc(title)}</h2>
+            ${epLine ? `<div class="sui-sat-info-sub">${epLine}</div>` : ''}
+            <div class="sui-sat-info-time">
                 <span>${timeRange}</span>
-                <div class="nf-sat-progress"><div class="nf-sat-progress-fill" style="width:${pct}%"></div></div>
+                <div class="sui-sat-progress"><div class="sui-sat-progress-fill" style="width:${pct}%"></div></div>
             </div>
-            <p class="nf-sat-info-desc">${esc((now && now.overview) || 'Spontaneous 24/7 broadcast from your Jellyfin library.')}</p>
-            <div class="nf-sat-info-actions">
-                <button class="nf-sat-btn primary" id="nf-sat-tune-btn" type="button">&#9654; Watch Channel ${ch.number} Full Screen</button>
-                <button class="nf-sat-btn" id="nf-sat-mute-guide" type="button">${sat.muted ? 'Unmute Audio' : 'Mute Audio'}</button>
+            <p class="sui-sat-info-desc">${esc((now && now.overview) || 'Spontaneous 24/7 broadcast from your Jellyfin library.')}</p>
+            <div class="sui-sat-info-actions">
+                <button class="sui-sat-btn primary" id="sui-sat-tune-btn" type="button">&#9654; Watch Channel ${ch.number} Full Screen</button>
+                <button class="sui-sat-btn" id="sui-sat-mute-guide" type="button">${sat.muted ? 'Unmute Audio' : 'Mute Audio'}</button>
             </div>
         `;
 
-        document.getElementById('nf-sat-tune-btn')?.addEventListener('click', () => tuneChannel(ch.id, true));
-        document.getElementById('nf-sat-mute-guide')?.addEventListener('click', toggleMute);
+        document.getElementById('sui-sat-tune-btn')?.addEventListener('click', () => tuneChannel(ch.id, true));
+        document.getElementById('sui-sat-mute-guide')?.addEventListener('click', toggleMute);
     }
 
     function renderEpgGrid() {
-        const wrap = document.getElementById('nf-sat-grid-wrap');
+        const wrap = document.getElementById('sui-sat-grid-wrap');
         if (!wrap || !sat.guideData) return;
 
         const winStart = sat.guideData._winStartMs;
@@ -1138,7 +1149,7 @@
 
         const list = getFilteredChannels();
         wrap.innerHTML = `
-            <div class="nf-sat-mobile-cards">
+            <div class="sui-sat-mobile-cards">
                 ${list.length ? list.map(ch => {
                     const isSel = ch.id === sat.selectedChannelId;
                     const isTuned = ch.id === sat.tunedChannelId;
@@ -1151,48 +1162,48 @@
                         ? `${nowProg.episodeCode ? esc(nowProg.episodeCode) : ''}${nowProg.episodeCode && nowProg.episodeTitle ? ' • ' : ''}${nowProg.episodeTitle ? esc(nowProg.episodeTitle) : ''}`
                         : '';
                     return `
-                        <button class="nf-sat-mcard ${isSel ? 'selected' : ''} ${isTuned ? 'tuned' : ''}" data-sat-row="${esc(ch.id)}" data-sat-mcard="${esc(ch.id)}" type="button">
-                            <div class="nf-sat-mcard-badge" style="border-color:${esc(ch.badgeColor)}">
-                                <span class="nf-sat-mcard-num">${ch.number}</span>
-                                <span class="nf-sat-mcard-call" style="color:${esc(ch.badgeColor)}">${esc(ch.callSign)}</span>
+                        <button class="sui-sat-mcard ${isSel ? 'selected' : ''} ${isTuned ? 'tuned' : ''}" data-sat-row="${esc(ch.id)}" data-sat-mcard="${esc(ch.id)}" type="button">
+                            <div class="sui-sat-mcard-badge" style="border-color:${esc(ch.badgeColor)}">
+                                <span class="sui-sat-mcard-num">${ch.number}</span>
+                                <span class="sui-sat-mcard-call" style="color:${esc(ch.badgeColor)}">${esc(ch.callSign)}</span>
                             </div>
-                            <div class="nf-sat-mcard-body">
-                                <div class="nf-sat-mcard-top">
-                                    <span class="nf-sat-mcard-title">${esc(nowProg ? nowProg.title : ch.name)}</span>
-                                    <span class="nf-sat-mcard-live">ON AIR</span>
+                            <div class="sui-sat-mcard-body">
+                                <div class="sui-sat-mcard-top">
+                                    <span class="sui-sat-mcard-title">${esc(nowProg ? nowProg.title : ch.name)}</span>
+                                    <span class="sui-sat-mcard-live">ON AIR</span>
                                 </div>
-                                ${epBits ? `<div class="nf-sat-mcard-ep">${epBits}</div>` : `<div class="nf-sat-mcard-ep">${esc(ch.name)}</div>`}
-                                <div class="nf-sat-mcard-prog">
-                                    <div class="nf-sat-progress"><div class="nf-sat-progress-fill" style="width:${pct}%"></div></div>
-                                    ${nowProg && nowProg.endUtc ? `<span class="nf-sat-mcard-end">until ${fmtTime(nowProg.endUtc)}</span>` : ''}
+                                ${epBits ? `<div class="sui-sat-mcard-ep">${epBits}</div>` : `<div class="sui-sat-mcard-ep">${esc(ch.name)}</div>`}
+                                <div class="sui-sat-mcard-prog">
+                                    <div class="sui-sat-progress"><div class="sui-sat-progress-fill" style="width:${pct}%"></div></div>
+                                    ${nowProg && nowProg.endUtc ? `<span class="sui-sat-mcard-end">until ${fmtTime(nowProg.endUtc)}</span>` : ''}
                                 </div>
-                                ${nextProg ? `<div class="nf-sat-mcard-next">Next ${fmtTime(nextProg._nextStartMs)}: ${esc(nextProg.title)}</div>` : ''}
+                                ${nextProg ? `<div class="sui-sat-mcard-next">Next ${fmtTime(nextProg._nextStartMs)}: ${esc(nextProg.title)}</div>` : ''}
                             </div>
                         </button>
                     `;
-                }).join('') : `<div class="nf-sat-mob-empty">No channels match "${esc(sat.searchQuery)}"</div>`}
+                }).join('') : `<div class="sui-sat-mob-empty">No channels match "${esc(sat.searchQuery)}"</div>`}
             </div>
-            <div class="nf-sat-grid-inner">
-                <div class="nf-sat-time-header">
-                    <div class="nf-sat-ch-col-head">CHANNELS (${list.length})</div>
-                    <div class="nf-sat-time-slots" style="grid-template-columns:repeat(${slots.length}, 1fr);">
-                        ${slots.map(s => `<div class="nf-sat-time-slot">${esc(s)}</div>`).join('')}
+            <div class="sui-sat-grid-inner">
+                <div class="sui-sat-time-header">
+                    <div class="sui-sat-ch-col-head">CHANNELS (${list.length})</div>
+                    <div class="sui-sat-time-slots" style="grid-template-columns:repeat(${slots.length}, 1fr);">
+                        ${slots.map(s => `<div class="sui-sat-time-slot">${esc(s)}</div>`).join('')}
                     </div>
                 </div>
-                <div class="nf-sat-rows">
-                    <div class="nf-sat-now-line" style="left:${nowLineLeft(nowPct)};"></div>
+                <div class="sui-sat-rows">
+                    <div class="sui-sat-now-line" style="left:${nowLineLeft(nowPct)};"></div>
                     ${list.map(ch => {
                         const isSel = ch.id === sat.selectedChannelId;
                         const isTuned = ch.id === sat.tunedChannelId;
                         const progs = ch.programs || [];
                         return `
-                            <div class="nf-sat-row ${isSel ? 'selected' : ''} ${isTuned ? 'tuned' : ''}" data-sat-row="${esc(ch.id)}">
-                                <button class="nf-sat-ch-cell" data-sat-select="${esc(ch.id)}" type="button">
-                                    <span class="nf-sat-ch-num">${ch.number}</span>
-                                    <span class="nf-sat-ch-call" style="color:${esc(ch.badgeColor)}">${esc(ch.callSign)}</span>
-                                    <span class="nf-sat-ch-sub">${esc(ch.name)}</span>
+                            <div class="sui-sat-row ${isSel ? 'selected' : ''} ${isTuned ? 'tuned' : ''}" data-sat-row="${esc(ch.id)}">
+                                <button class="sui-sat-ch-cell" data-sat-select="${esc(ch.id)}" type="button">
+                                    <span class="sui-sat-ch-num">${ch.number}</span>
+                                    <span class="sui-sat-ch-call" style="color:${esc(ch.badgeColor)}">${esc(ch.callSign)}</span>
+                                    <span class="sui-sat-ch-sub">${esc(ch.name)}</span>
                                 </button>
-                                <div class="nf-sat-prog-track">
+                                <div class="sui-sat-prog-track">
                                     ${progs.map(p => {
                                         const ps = p._startMs;
                                         const pe = p._endMs;
@@ -1200,9 +1211,9 @@
                                         const widthPct = Math.max(0.4, ((pe - ps) / winSpan) * 100);
                                         const isAiring = ps <= nowMs && pe > nowMs;
                                         return `
-                                            <button class="nf-sat-prog-cell ${isAiring ? 'airing' : ''}" data-sat-prog-ch="${esc(ch.id)}" data-start-ms="${ps}" data-end-ms="${pe}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;" title="${esc(p.title)}${p.episodeCode ? ' ' + esc(p.episodeCode) : ''}" type="button">
-                                                <span class="nf-sat-prog-title">${esc(p.title)}</span>
-                                                ${p.episodeCode ? `<span class="nf-sat-prog-ep">${esc(p.episodeCode)}</span>` : ''}
+                                            <button class="sui-sat-prog-cell ${isAiring ? 'airing' : ''}" data-sat-prog-ch="${esc(ch.id)}" data-start-ms="${ps}" data-end-ms="${pe}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;" title="${esc(p.title)}${p.episodeCode ? ' ' + esc(p.episodeCode) : ''}" type="button">
+                                                <span class="sui-sat-prog-title">${esc(p.title)}</span>
+                                                ${p.episodeCode ? `<span class="sui-sat-prog-ep">${esc(p.episodeCode)}</span>` : ''}
                                             </button>
                                         `;
                                     }).join('')}
@@ -1243,44 +1254,44 @@
     }
 
     function wireShellEvents() {
-        document.getElementById('nf-sat-exit')?.addEventListener('click', close);
+        document.getElementById('sui-sat-exit')?.addEventListener('click', close);
         // The full-screen exit button returns to the guide and its small preview (its title still says "Exit Live TV")
-        document.getElementById('nf-sat-fs-exit')?.addEventListener('click', switchToGuide);
-        document.getElementById('nf-sat-watch-fs')?.addEventListener('click', switchToFullscreen);
-        document.getElementById('nf-sat-pip-expand')?.addEventListener('click', switchToFullscreen);
-        document.getElementById('nf-sat-fs-guide')?.addEventListener('click', switchToGuide);
-        document.getElementById('nf-sat-random')?.addEventListener('click', () => { resumeAudioContextFromGesture(); randomSurf(); });
-        document.getElementById('nf-sat-fs-random')?.addEventListener('click', () => { resumeAudioContextFromGesture(); randomSurf(); });
-        document.getElementById('nf-sat-last')?.addEventListener('click', () => { resumeAudioContextFromGesture(); recallLastChannel(); });
-        document.getElementById('nf-sat-fs-last')?.addEventListener('click', () => { resumeAudioContextFromGesture(); recallLastChannel(); });
-        document.getElementById('nf-sat-ch-down')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(-1); });
-        document.getElementById('nf-sat-ch-up')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(1); });
-        document.getElementById('nf-sat-fs-mute')?.addEventListener('click', toggleMute);
-        document.getElementById('nf-sat-ads-toggle')?.addEventListener('click', toggleCommercials);
-        document.getElementById('nf-sat-fs-ads-toggle')?.addEventListener('click', toggleCommercials);
-        document.getElementById('nf-sat-mob-ads')?.addEventListener('click', toggleCommercials);
-        document.getElementById('nf-sat-cc-toggle')?.addEventListener('click', toggleCaptions);
-        document.getElementById('nf-sat-fs-cc-toggle')?.addEventListener('click', toggleCaptions);
-        document.getElementById('nf-sat-mob-cc')?.addEventListener('click', toggleCaptions);
-        document.getElementById('nf-sat-eq-toggle')?.addEventListener('click', toggleAudioEq);
-        document.getElementById('nf-sat-fs-eq-toggle')?.addEventListener('click', toggleAudioEq);
-        document.getElementById('nf-sat-mob-eq')?.addEventListener('click', toggleAudioEq);
-        document.getElementById('nf-sat-fs-rotate')?.addEventListener('click', (e) => {
+        document.getElementById('sui-sat-fs-exit')?.addEventListener('click', switchToGuide);
+        document.getElementById('sui-sat-watch-fs')?.addEventListener('click', switchToFullscreen);
+        document.getElementById('sui-sat-pip-expand')?.addEventListener('click', switchToFullscreen);
+        document.getElementById('sui-sat-fs-guide')?.addEventListener('click', switchToGuide);
+        document.getElementById('sui-sat-random')?.addEventListener('click', () => { resumeAudioContextFromGesture(); randomSurf(); });
+        document.getElementById('sui-sat-fs-random')?.addEventListener('click', () => { resumeAudioContextFromGesture(); randomSurf(); });
+        document.getElementById('sui-sat-last')?.addEventListener('click', () => { resumeAudioContextFromGesture(); recallLastChannel(); });
+        document.getElementById('sui-sat-fs-last')?.addEventListener('click', () => { resumeAudioContextFromGesture(); recallLastChannel(); });
+        document.getElementById('sui-sat-ch-down')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(-1); });
+        document.getElementById('sui-sat-ch-up')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(1); });
+        document.getElementById('sui-sat-fs-mute')?.addEventListener('click', toggleMute);
+        document.getElementById('sui-sat-ads-toggle')?.addEventListener('click', toggleCommercials);
+        document.getElementById('sui-sat-fs-ads-toggle')?.addEventListener('click', toggleCommercials);
+        document.getElementById('sui-sat-mob-ads')?.addEventListener('click', toggleCommercials);
+        document.getElementById('sui-sat-cc-toggle')?.addEventListener('click', toggleCaptions);
+        document.getElementById('sui-sat-fs-cc-toggle')?.addEventListener('click', toggleCaptions);
+        document.getElementById('sui-sat-mob-cc')?.addEventListener('click', toggleCaptions);
+        document.getElementById('sui-sat-eq-toggle')?.addEventListener('click', toggleAudioEq);
+        document.getElementById('sui-sat-fs-eq-toggle')?.addEventListener('click', toggleAudioEq);
+        document.getElementById('sui-sat-mob-eq')?.addEventListener('click', toggleAudioEq);
+        document.getElementById('sui-sat-fs-rotate')?.addEventListener('click', (e) => {
             e.stopPropagation();
             sat.iosRotated = !sat.iosRotated;
-            const shell = document.getElementById('nf-sat-shell');
+            const shell = document.getElementById('sui-sat-shell');
             if (shell) shell.classList.toggle('is-ios-rotated', sat.iosRotated);
             e.currentTarget.classList.toggle('eq-on', sat.iosRotated);
         });
 
         // Mobile channel surfing remote & bottom nav events
-        document.getElementById('nf-sat-mob-ch-down')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(-1); });
-        document.getElementById('nf-sat-mob-ch-up')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(1); });
-        document.getElementById('nf-sat-mob-now')?.addEventListener('click', switchToFullscreen);
-        document.getElementById('nf-sat-mob-exit')?.addEventListener('click', close);
+        document.getElementById('sui-sat-mob-ch-down')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(-1); });
+        document.getElementById('sui-sat-mob-ch-up')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(1); });
+        document.getElementById('sui-sat-mob-now')?.addEventListener('click', switchToFullscreen);
+        document.getElementById('sui-sat-mob-exit')?.addEventListener('click', close);
         // EPG grid and mobile cards: renderEpgGrid() replaces the wrap's content, so listen on the wrap itself.
         // A click on the tuned channel's cell (or card) goes fullscreen, any other click selects and tunes.
-        const gridWrap = document.getElementById('nf-sat-grid-wrap');
+        const gridWrap = document.getElementById('sui-sat-grid-wrap');
         gridWrap?.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-sat-select], [data-sat-prog-ch], [data-sat-mcard]');
             if (!btn) return;
@@ -1308,11 +1319,11 @@
             tuneChannel(btn.hasAttribute('data-sat-select') ? btn.dataset.satSelect : btn.dataset.satProgCh, true);
         });
 
-        document.getElementById('nf-sat-mob-view')?.addEventListener('click', () => {
+        document.getElementById('sui-sat-mob-view')?.addEventListener('click', () => {
             sat.mobileView = sat.mobileView === 'grid' ? 'cards' : 'grid';
             syncMobileViewToggle();
         });
-        document.getElementById('nf-sat-mob-search')?.addEventListener('input', (e) => {
+        document.getElementById('sui-sat-mob-search')?.addEventListener('input', (e) => {
             sat.searchQuery = e.target.value || '';
             // Rebuild the grid once typing pauses instead of on every keystroke
             clearTimeout(sat.searchTimer);
@@ -1321,7 +1332,7 @@
                 renderEpgGrid();
             }, 120);
         });
-        document.getElementById('nf-sat-season-jump')?.addEventListener('click', () => {
+        document.getElementById('sui-sat-season-jump')?.addEventListener('click', () => {
             const seasonNumber = sat.guideData && sat.guideData.season && sat.guideData.season.channelNumber;
             const seasonal = sat.channels.find(c => c.number === seasonNumber);
             if (seasonal) {
@@ -1343,11 +1354,11 @@
             });
         });
 
-        document.getElementById('nf-sat-unmute-pill')?.addEventListener('click', (e) => {
+        document.getElementById('sui-sat-unmute-pill')?.addEventListener('click', (e) => {
             e.stopPropagation();
             sat.autoMutedByBrowser = false;
             sat.muted = false;
-            const v = document.getElementById('nf-sat-video');
+            const v = document.getElementById('sui-sat-video');
             if (v) {
                 v.muted = false;
                 if (v.paused) v.play().catch(() => {});
@@ -1357,21 +1368,21 @@
             e.currentTarget.style.display = 'none';
         });
 
-        document.getElementById('nf-sat-osd-nextch')?.addEventListener('click', (e) => {
+        document.getElementById('sui-sat-osd-nextch')?.addEventListener('click', (e) => {
             e.stopPropagation();
             resumeAudioContextFromGesture();
             stepChannel(1);
         });
 
         let satSwipeOccurred = false;
-        const videoBox = document.getElementById('nf-sat-video-box');
+        const videoBox = document.getElementById('sui-sat-video-box');
         videoBox?.addEventListener('click', (e) => {
             if (satSwipeOccurred) {
                 satSwipeOccurred = false;
                 return;
             }
             if (e.target.closest('button')) return;
-            const v = document.getElementById('nf-sat-video');
+            const v = document.getElementById('sui-sat-video');
             if (v && v.paused && v.style.display !== 'none' && (v.currentSrc || v.src)) {
                 resumeAudioContextFromGesture();
                 v.play().catch(() => {});
@@ -1383,7 +1394,7 @@
             }
         });
 
-        const stage = document.getElementById('nf-sat-stage');
+        const stage = document.getElementById('sui-sat-stage');
         // Clicking anywhere on the stage outside the OSD banner hides the OSD if visible (or shows it if hidden)
         stage?.addEventListener('click', (e) => {
             if (satSwipeOccurred) {
@@ -1391,7 +1402,7 @@
                 return;
             }
             if (sat.mode !== 'fullscreen') return;
-            if (e.target.closest('#nf-sat-osd') || e.target.closest('#nf-sat-video-box') || e.target.closest('button')) return;
+            if (e.target.closest('#sui-sat-osd') || e.target.closest('#sui-sat-video-box') || e.target.closest('button')) return;
             toggleOsd();
         });
         stage?.addEventListener('mousemove', () => {
@@ -1407,7 +1418,7 @@
         let touchStartY = null;
         let touchOnStage = false;
         stage?.addEventListener('touchstart', (e) => {
-            if (e.touches.length === 1 && !e.target.closest('button') && !e.target.closest('#nf-sat-osd')) {
+            if (e.touches.length === 1 && !e.target.closest('button') && !e.target.closest('#sui-sat-osd')) {
                 touchStartX = e.touches[0].clientX;
                 touchStartY = e.touches[0].clientY;
                 touchOnStage = true;
@@ -1417,7 +1428,7 @@
         }, { passive: true });
         stage?.addEventListener('touchmove', (e) => {
             if (!touchOnStage || e.touches.length !== 1) return;
-            if (sat.mode === 'fullscreen' || e.target.closest('#nf-sat-video-box')) {
+            if (sat.mode === 'fullscreen' || e.target.closest('#sui-sat-video-box')) {
                 if (e.cancelable) e.preventDefault();
             }
         }, { passive: false });
@@ -1463,9 +1474,9 @@
         const isFromPop = fromHistoryPop === true;
         sat.mode = 'guide';
         sat.iosRotated = false;
-        const shell = document.getElementById('nf-sat-shell');
+        const shell = document.getElementById('sui-sat-shell');
         if (shell) shell.classList.remove('is-ios-rotated');
-        const rotBtn = document.getElementById('nf-sat-fs-rotate');
+        const rotBtn = document.getElementById('sui-sat-fs-rotate');
         if (rotBtn) rotBtn.classList.remove('eq-on');
         if (!isFromPop && sat.deps && typeof sat.deps.onHistoryPop === 'function') {
             sat.deps.onHistoryPop(1);
@@ -1493,25 +1504,25 @@
 
     function syncMobileViewToggle() {
         const grid = sat.mobileView === 'grid';
-        setButtonLabel(document.getElementById('nf-sat-mob-view'), grid ? 'Cards' : 'Grid');
-        const wrap = document.getElementById('nf-sat-grid-wrap');
+        setButtonLabel(document.getElementById('sui-sat-mob-view'), grid ? 'Cards' : 'Grid');
+        const wrap = document.getElementById('sui-sat-grid-wrap');
         if (wrap) wrap.classList.toggle('mobile-grid-mode', grid);
     }
 
     function syncMuteButtons() {
-        const fsBtn = document.getElementById('nf-sat-fs-mute');
+        const fsBtn = document.getElementById('sui-sat-fs-mute');
         if (fsBtn) fsBtn.textContent = sat.muted ? 'Unmute' : 'Mute';
-        const gBtn = document.getElementById('nf-sat-mute-guide');
+        const gBtn = document.getElementById('sui-sat-mute-guide');
         if (gBtn) gBtn.textContent = sat.muted ? 'Unmute Audio' : 'Mute Audio';
     }
 
     function syncTunedCardFromTuneData(data) {
         if (!data || !data.channel || !data.current) return;
-        const card = document.querySelector(`.nf-sat-mcard[data-sat-mcard="${CSS.escape(data.channel.id)}"]`);
+        const card = document.querySelector(`.sui-sat-mcard[data-sat-mcard="${CSS.escape(data.channel.id)}"]`);
         if (!card) return;
         const cur = data.current;
-        const titleEl = card.querySelector('.nf-sat-mcard-title');
-        const epEl = card.querySelector('.nf-sat-mcard-ep');
+        const titleEl = card.querySelector('.sui-sat-mcard-title');
+        const epEl = card.querySelector('.sui-sat-mcard-ep');
         if (titleEl) titleEl.textContent = cur.title || data.channel.name;
         if (epEl) {
             const epText = [cur.episodeCode, cur.episodeTitle].filter(Boolean).join(' • ');
@@ -1520,26 +1531,26 @@
     }
 
     function syncMobileNowBar() {
-        const chEl = document.getElementById('nf-sat-mob-now-ch');
-        const titleEl = document.getElementById('nf-sat-mob-now-title');
+        const chEl = document.getElementById('sui-sat-mob-now-ch');
+        const titleEl = document.getElementById('sui-sat-mob-now-title');
         if (!chEl || !titleEl || !sat.tuneData) return;
         const ch = sat.tuneData.channel;
         const cur = sat.tuneData.current;
-        chEl.innerHTML = `<strong style="color:${esc(ch.badgeColor)}">${ch.number} ${esc(ch.callSign)}</strong>${cur.isCommercial ? ' <span class="nf-sat-mob-ad-dot">AD</span>' : ''}`;
+        chEl.innerHTML = `<strong style="color:${esc(ch.badgeColor)}">${ch.number} ${esc(ch.callSign)}</strong>${cur.isCommercial ? ' <span class="sui-sat-mob-ad-dot">AD</span>' : ''}`;
         titleEl.textContent = cur.title + (cur.episodeCode ? ` • ${cur.episodeCode}` : '');
         syncTunedCardFromTuneData(sat.tuneData);
     }
 
     function toggleMute() {
         sat.muted = !sat.muted;
-        const v = document.getElementById('nf-sat-video');
+        const v = document.getElementById('sui-sat-video');
         if (v) v.muted = sat.muted;
         if (!sat.muted) resumeAudioContextFromGesture();
         syncMuteButtons();
     }
 
     function hideOsd() {
-        const osd = document.getElementById('nf-sat-osd');
+        const osd = document.getElementById('sui-sat-osd');
         clearTimeout(sat.osdTimer);
         sat.osdTimer = null;
         sat.osdPulsedAt = 0;
@@ -1547,7 +1558,7 @@
     }
 
     function toggleOsd() {
-        const osd = document.getElementById('nf-sat-osd');
+        const osd = document.getElementById('sui-sat-osd');
         if (!osd) return;
         if (osd.classList.contains('visible')) {
             hideOsd();
@@ -1557,7 +1568,7 @@
     }
 
     function pulseOsd() {
-        const osd = document.getElementById('nf-sat-osd');
+        const osd = document.getElementById('sui-sat-osd');
         if (!osd) return;
         sat.osdPulsedAt = Date.now();
         osd.classList.add('visible');
@@ -1566,7 +1577,7 @@
     }
 
     function showDigitHud(text) {
-        const hud = document.getElementById('nf-sat-digit-hud');
+        const hud = document.getElementById('sui-sat-digit-hud');
         if (!hud) return;
         hud.textContent = text;
         hud.classList.add('visible');
@@ -1575,7 +1586,7 @@
     }
 
     function triggerTuneFlash(channelLabel) {
-        const flash = document.getElementById('nf-sat-flash');
+        const flash = document.getElementById('sui-sat-flash');
         if (flash) {
             flash.classList.remove('active');
             void flash.offsetWidth;
@@ -1632,7 +1643,7 @@
             try { sat.hlsInstance.destroy(); } catch { /* ignore */ }
             sat.hlsInstance = null;
         }
-        const v = document.getElementById('nf-sat-video');
+        const v = document.getElementById('sui-sat-video');
         if (v) {
             v.onloadedmetadata = null;
             v.onloadeddata = null;
@@ -1669,7 +1680,7 @@
         const controller = new AbortController();
         sat.tuneAbort = controller;
 
-        const videoBox = document.getElementById('nf-sat-video-box');
+        const videoBox = document.getElementById('sui-sat-video-box');
         if (videoBox && !silentSegment) videoBox.classList.add('switching');
 
         if (goFullscreen && sat.mode !== 'fullscreen') enterFullscreenMode();
@@ -1780,8 +1791,8 @@
 
     function renderStationBumperCard(data) {
         const base = sat.deps.getServerBase();
-        const video = document.getElementById('nf-sat-video');
-        const bumper = document.getElementById('nf-sat-bumper');
+        const video = document.getElementById('sui-sat-video');
+        const bumper = document.getElementById('sui-sat-bumper');
         if (!bumper || !data || !data.current) return;
         const cur = data.current;
         const pb = cur.playback || {};
@@ -1794,22 +1805,22 @@
         const upNextTitle = data.upNext ? `${data.upNext.title}${data.upNext.episodeCode ? ' (' + data.upNext.episodeCode + ')' : ''}` : data.channel.name;
 
         bumper.innerHTML = `
-            <div class="nf-sat-bumper-bg" style="${bgImg ? `background-image:url('${esc(bgImg)}')` : ''}"></div>
-            <div class="nf-sat-bumper-card">
-                <div class="nf-sat-bumper-kicker">YOU'RE WATCHING &bull; CH ${data.channel.number}</div>
-                <div class="nf-sat-bumper-call" style="color:${esc(data.channel.badgeColor)}">${esc(data.channel.callSign)} HD</div>
-                <div class="nf-sat-bumper-sub">${esc(data.channel.name)}</div>
-                <div class="nf-sat-bumper-next">
+            <div class="sui-sat-bumper-bg" style="${bgImg ? `background-image:url('${esc(bgImg)}')` : ''}"></div>
+            <div class="sui-sat-bumper-card">
+                <div class="sui-sat-bumper-kicker">YOU'RE WATCHING &bull; CH ${data.channel.number}</div>
+                <div class="sui-sat-bumper-call" style="color:${esc(data.channel.badgeColor)}">${esc(data.channel.callSign)} HD</div>
+                <div class="sui-sat-bumper-sub">${esc(data.channel.name)}</div>
+                <div class="sui-sat-bumper-next">
                     <span>COMING UP NEXT</span>
                     <strong>${esc(upNextTitle)}</strong>
                 </div>
-                <div class="nf-sat-bumper-timer">
-                    Returns in <strong id="nf-sat-bumper-countdown" data-end-ms="${endMs}">${fmtCountdown(cur.remainingSec || 10)}</strong>
+                <div class="sui-sat-bumper-timer">
+                    Returns in <strong id="sui-sat-bumper-countdown" data-end-ms="${endMs}">${fmtCountdown(cur.remainingSec || 10)}</strong>
                 </div>
             </div>
         `;
         bumper.classList.add('active');
-        document.getElementById('nf-sat-video-box')?.classList.remove('switching');
+        document.getElementById('sui-sat-video-box')?.classList.remove('switching');
     }
 
     function attachSharedHlsStream(video, sharedUrl, cur) {
@@ -1911,11 +1922,11 @@
     }
 
     function applyTunedBroadcast(data) {
-        const video = document.getElementById('nf-sat-video');
-        const bumper = document.getElementById('nf-sat-bumper');
-        const bug = document.getElementById('nf-sat-bug');
-        const adPill = document.getElementById('nf-sat-ad-pill');
-        const pipCh = document.getElementById('nf-sat-pip-ch');
+        const video = document.getElementById('sui-sat-video');
+        const bumper = document.getElementById('sui-sat-bumper');
+        const bug = document.getElementById('sui-sat-bug');
+        const adPill = document.getElementById('sui-sat-ad-pill');
+        const pipCh = document.getElementById('sui-sat-pip-ch');
         if (!video || !bumper) return;
 
         const base = sat.deps.getServerBase();
@@ -1925,7 +1936,7 @@
         const shared = cur.sharedStream || null;
 
         if (bug) {
-            bug.innerHTML = `<span style="color:${esc(data.channel.badgeColor)}">${esc(data.channel.callSign)}</span> <span class="nf-sat-bug-hd">HD</span>`;
+            bug.innerHTML = `<span style="color:${esc(data.channel.badgeColor)}">${esc(data.channel.callSign)}</span> <span class="sui-sat-bug-hd">HD</span>`;
         }
         if (pipCh) {
             pipCh.textContent = `${data.channel.number} ${data.channel.callSign}`;
@@ -1933,7 +1944,7 @@
 
         // Hide & pause the previous segment's video frame at once and stop any stale Jellyfin FFmpeg transcode
         // (keep src intact until reassigned so iOS Safari never flashes the empty-video white/black play button)
-        const videoBox = document.getElementById('nf-sat-video-box');
+        const videoBox = document.getElementById('sui-sat-video-box');
         if (videoBox) videoBox.classList.add('switching');
         stopActiveVideo(false);
         cancelActiveTranscode();
@@ -1947,8 +1958,8 @@
                 const hostMatch = (cur.title || '').split('•')[1];
                 const watchingShow = (hostMatch && hostMatch.trim()) || (data.upNext && data.upNext.title) || '';
                 adPill.innerHTML = watchingShow
-                    ? `<span class="nf-sat-ad-pill-tag">${esc(kindTag)}</span><span class="nf-sat-ad-pill-show">Currently Watching: ${esc(watchingShow)}</span>`
-                    : `<span class="nf-sat-ad-pill-tag">${esc(kindTag)}</span>`;
+                    ? `<span class="sui-sat-ad-pill-tag">${esc(kindTag)}</span><span class="sui-sat-ad-pill-show">Currently Watching: ${esc(watchingShow)}</span>`
+                    : `<span class="sui-sat-ad-pill-tag">${esc(kindTag)}</span>`;
             }
 
             if ((pb.kind === 'file' || pb.kind === 'trailer') && !pb._commercialFailed) {
@@ -2035,7 +2046,7 @@
             // transcode so Apple AVPlayer never silently stalls on missing hvcC global headers
             const forceH264 = !!(pb.iosNeedsTranscode || pb._iosForceH264);
             video.src = buildTranscodeUrl(base, 'live.m3u8', pb, {
-                deviceId: 'nf_sat_ios',
+                deviceId: 'sui_sat_ios',
                 videoCodec: forceH264 ? 'h264' : 'hevc,h264',
                 hls: true,
                 allowVideoCopy: !(cur.isResumeAfterBreak || burnInSubs || forceH264),
@@ -2048,7 +2059,7 @@
             // for 5 s MP4 fragments), HEVC stream copy when the browser supports 10-bit HEVC in MSE, and an 18 s forward buffer.
             const useHevc = supportsHevc10Mse() && !pb._forceH264;
             const hlsUrl = buildTranscodeUrl(base, 'live.m3u8', pb, {
-                deviceId: 'nf_sat_web',
+                deviceId: 'sui_sat_web',
                 videoCodec: useHevc ? 'hevc,h264' : 'h264',
                 hls: true,
                 allowVideoCopy: !(cur.isResumeAfterBreak || burnInSubs),
@@ -2067,7 +2078,7 @@
         } else {
             // Fallback: stream.mp4 at exact StartTimeTicks (used only if hls.js is unavailable or hits a fatal error)
             video.src = buildTranscodeUrl(base, 'stream.mp4', pb, {
-                deviceId: 'nf_sat_web',
+                deviceId: 'sui_sat_web',
                 videoCodec: 'h264',
                 hls: false,
                 allowVideoCopy: !(cur.isResumeAfterBreak || burnInSubs),
@@ -2084,7 +2095,7 @@
         const iosHlsRemux = !!opts.iosHlsRemux;
         const isSharedStream = !!opts.sharedStream;
         const myToken = ++sat.switchToken;
-        const videoBox = document.getElementById('nf-sat-video-box');
+        const videoBox = document.getElementById('sui-sat-video-box');
         let seekApplied = false;
         let switched = false;
 
@@ -2121,14 +2132,14 @@
             if (!sat.muted) resumeIfSuspended(sat.audioGraph && sat.audioGraph.ctx);
             video.play().then(() => {
                 if (!isCurrent()) return;
-                const pill = document.getElementById('nf-sat-unmute-pill');
+                const pill = document.getElementById('sui-sat-unmute-pill');
                 if (pill && !sat.muted) pill.style.display = 'none';
                 if (video.readyState >= 2) finishSwitch();
             }).catch((err) => {
                 if (!isCurrent()) return;
                 // Only auto-mute if browser genuinely blocked unmuted autoplay (never on AbortError)
                 if (err && err.name === 'NotAllowedError') {
-                    const pill = document.getElementById('nf-sat-unmute-pill');
+                    const pill = document.getElementById('sui-sat-unmute-pill');
                     if (!video.muted) {
                         sat.muted = true;
                         sat.autoMutedByBrowser = true;
@@ -2278,7 +2289,7 @@
     }
 
     function updateOsd(shouldPulse = true) {
-        const info = document.getElementById('nf-sat-osd-info');
+        const info = document.getElementById('sui-sat-osd-info');
         if (!info || !sat.tuneData) return;
         const ch = sat.tuneData.channel;
         const cur = sat.tuneData.current;
@@ -2288,29 +2299,29 @@
             : '';
 
         info.innerHTML = `
-            <div class="nf-sat-osd-ch-badge" style="border-color:${esc(ch.badgeColor)}">
-                <div class="nf-sat-osd-num">${ch.number}</div>
-                <div class="nf-sat-osd-call" style="color:${esc(ch.badgeColor)}">${esc(ch.callSign)}</div>
+            <div class="sui-sat-osd-ch-badge" style="border-color:${esc(ch.badgeColor)}">
+                <div class="sui-sat-osd-num">${ch.number}</div>
+                <div class="sui-sat-osd-call" style="color:${esc(ch.badgeColor)}">${esc(ch.callSign)}</div>
             </div>
-            <div class="nf-sat-osd-meta">
-                <div class="nf-sat-osd-title-row">
-                    <span class="nf-sat-osd-title">${esc(cur.title)}</span>
-                    <span class="nf-sat-hd-tag">HD</span>
-                    ${cur.officialRating ? `<span class="nf-sat-meta-tag">${esc(cur.officialRating)}</span>` : ''}
-                    ${cur.isCommercial ? `<span class="nf-sat-ad-tag">AD BREAK</span>` : ''}
+            <div class="sui-sat-osd-meta">
+                <div class="sui-sat-osd-title-row">
+                    <span class="sui-sat-osd-title">${esc(cur.title)}</span>
+                    <span class="sui-sat-hd-tag">HD</span>
+                    ${cur.officialRating ? `<span class="sui-sat-meta-tag">${esc(cur.officialRating)}</span>` : ''}
+                    ${cur.isCommercial ? `<span class="sui-sat-ad-tag">AD BREAK</span>` : ''}
                 </div>
-                ${epSub ? `<div class="nf-sat-osd-ep">${epSub}</div>` : ''}
-                <div class="nf-sat-osd-progress-row">
+                ${epSub ? `<div class="sui-sat-osd-ep">${epSub}</div>` : ''}
+                <div class="sui-sat-osd-progress-row">
                     <span>${fmtTime(cur.programStartUtc)}</span>
-                    <div class="nf-sat-progress"><div class="nf-sat-progress-fill" style="width:${Math.round(cur.progressPct || 0)}%"></div></div>
+                    <div class="sui-sat-progress"><div class="sui-sat-progress-fill" style="width:${Math.round(cur.progressPct || 0)}%"></div></div>
                     <span>${fmtTime(cur.programEndUtc)}</span>
                 </div>
-                ${up ? `<div class="nf-sat-osd-next"><strong>UP NEXT:</strong> ${esc(up.title)}${up.episodeCode ? ' (' + esc(up.episodeCode) + ')' : ''} at ${fmtTime(up.startUtc)}</div>` : ''}
+                ${up ? `<div class="sui-sat-osd-next"><strong>UP NEXT:</strong> ${esc(up.title)}${up.episodeCode ? ' (' + esc(up.episodeCode) + ')' : ''} at ${fmtTime(up.startUtc)}</div>` : ''}
             </div>
         `;
 
         // Populate Next Channel Down preview card for landscape/wide OSD
-        const nextChEl = document.getElementById('nf-sat-osd-nextch');
+        const nextChEl = document.getElementById('sui-sat-osd-nextch');
         if (nextChEl) {
             const list = getFilteredChannels();
             const idx = list.findIndex(c => c.id === ch.id);
@@ -2321,8 +2332,8 @@
                 const npEp = np && np.episodeCode ? ` (${np.episodeCode})` : '';
                 nextChEl.style.display = '';
                 nextChEl.innerHTML = `
-                    <div class="nf-sat-nextch-kicker">NEXT CH &#9660; &bull; <strong style="color:${esc(nextCh.badgeColor)}">${nextCh.number} ${esc(nextCh.callSign)}</strong></div>
-                    <div class="nf-sat-nextch-title">${esc(npTitle)}${esc(npEp)}</div>
+                    <div class="sui-sat-nextch-kicker">NEXT CH &#9660; &bull; <strong style="color:${esc(nextCh.badgeColor)}">${nextCh.number} ${esc(nextCh.callSign)}</strong></div>
+                    <div class="sui-sat-nextch-title">${esc(npTitle)}${esc(npEp)}</div>
                 `;
             } else {
                 nextChEl.style.display = 'none';
@@ -2332,7 +2343,7 @@
         if (sat.mode === 'fullscreen' && shouldPulse) pulseOsd();
     }
 
-    window.NF_SAT_TV = {
+    window.SUI_SAT_TV = {
         open,
         close,
         isOpen: () => sat.open,
