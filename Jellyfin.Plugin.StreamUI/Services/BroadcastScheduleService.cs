@@ -72,6 +72,7 @@ public class BroadcastScheduleService
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly ILibraryManager _libraryManager;
+    private readonly Func<PluginConfiguration> _config;
     private readonly object _cacheLock = new();
     private DateTime _catalogCachedAt = DateTime.MinValue;
     private List<VirtualChannel> _cachedChannels = [];
@@ -85,8 +86,14 @@ public class BroadcastScheduleService
     private readonly ConcurrentDictionary<string, Lazy<DayBroadcastPlan>> _dayPlanCache = new();
 
     public BroadcastScheduleService(ILibraryManager libraryManager)
+        : this(libraryManager, () => Plugin.Config)
+    {
+    }
+
+    internal BroadcastScheduleService(ILibraryManager libraryManager, Func<PluginConfiguration> config)
     {
         _libraryManager = libraryManager;
+        _config = config;
     }
 
     public CommercialClip? GetCommercialByIndex(int index)
@@ -108,7 +115,7 @@ public class BroadcastScheduleService
     public object GetGuideResponse(DateTime utcNow, int windowHours, bool? commercialsOverride)
     {
         EnsureCatalogFresh();
-        var cfg = Plugin.Config;
+        var cfg = _config();
         var enableCommercials = commercialsOverride ?? cfg.EnableCommercialBreaks;
         List<VirtualChannel> channels;
         lock (_cacheLock)
@@ -175,7 +182,7 @@ public class BroadcastScheduleService
     public SharedStreamTarget? ResolveSharedStreamTarget(string channelId, DateTime utcNow, bool? commercialsOverride)
     {
         EnsureCatalogFresh();
-        var cfg = Plugin.Config;
+        var cfg = _config();
         var enableCommercials = commercialsOverride ?? cfg.EnableCommercialBreaks;
         List<VirtualChannel> channels;
         List<CommercialClip> commercials;
@@ -348,7 +355,7 @@ public class BroadcastScheduleService
         Func<string, bool, string, (string Url, double? ActiveBaseOffset)> buildSharedStream)
     {
         EnsureCatalogFresh();
-        var cfg = Plugin.Config;
+        var cfg = _config();
         var enableCommercials = commercialsOverride ?? cfg.EnableCommercialBreaks;
         List<VirtualChannel> channels;
         lock (_cacheLock)
@@ -746,7 +753,7 @@ public class BroadcastScheduleService
 
     private void EnsureCatalogFresh()
     {
-        var cfg = Plugin.Config;
+        var cfg = _config();
         var commercialsPath = (cfg.CommercialsFolderPath ?? string.Empty).Trim();
         var channelOverrides = (cfg.ChannelOverridesJson ?? string.Empty).Trim();
 
@@ -1587,7 +1594,7 @@ public class BroadcastScheduleService
 
     private DayBroadcastPlan GetOrBuildDayPlan(DateTime localBroadcastDate, bool enableCommercials)
     {
-        var cfg = Plugin.Config;
+        var cfg = _config();
         var key = $"{localBroadcastDate:yyyyMMdd}:{_cachedChannels.Count}:{enableCommercials}:{cfg.CommercialBreakSeconds}:{_allCommercials.Count}:{cfg.EnableSeasonalProgramming}";
 
         // Prune stale past-day schedules so RAM stays flat on 24/7 servers
