@@ -47,6 +47,7 @@
     };
 
     // Curated Categories (mapped dynamically to library genres/types)
+    const isDramaHistoryWar = genreMatcher(['Drama', 'History', 'War']);
     const CURATED_CATEGORIES = [
         {
             id: 'binge-tv',
@@ -56,53 +57,72 @@
         {
             id: 'mind-bending-scifi',
             title: 'Mind-Bending Sci-Fi & Fantasy',
-            match: (item) => hasAnyGenre(item, ['Science Fiction', 'Sci-Fi', 'Sci-Fi & Fantasy', 'Fantasy'])
+            match: genreMatcher(['Science Fiction', 'Sci-Fi', 'Sci-Fi & Fantasy', 'Fantasy'])
         },
         {
             id: 'action-adventure',
             title: 'Adrenaline-Pumping Action & Adventure',
-            match: (item) => hasAnyGenre(item, ['Action', 'Adventure', 'Action & Adventure'])
+            match: genreMatcher(['Action', 'Adventure', 'Action & Adventure'])
         },
         {
             id: 'crime-thrillers',
             title: 'Gritty Crime & Thrillers',
-            match: (item) => hasAnyGenre(item, ['Crime', 'Thriller', 'Mystery'])
+            match: genreMatcher(['Crime', 'Thriller', 'Mystery'])
         },
         {
             id: 'acclaimed-dramas',
             title: 'Award-Winning Dramas',
-            match: (item) => hasAnyGenre(item, ['Drama', 'History', 'War']) && (item.CommunityRating || 0) >= 7.5
+            match: (item) => isDramaHistoryWar(item) && (item.CommunityRating || 0) >= 7.5
         },
         {
             id: 'animation-anime',
             title: 'Animation & Anime',
-            match: (item) => hasAnyGenre(item, ['Animation', 'Anime'])
+            match: genreMatcher(['Animation', 'Anime'])
         },
         {
             id: 'comedies',
             title: 'Laugh-Out-Loud Comedies',
-            match: (item) => hasAnyGenre(item, ['Comedy'])
+            match: genreMatcher(['Comedy'])
         },
         {
             id: 'horror-supernatural',
             title: 'Horror & Supernatural',
-            match: (item) => hasAnyGenre(item, ['Horror'])
+            match: genreMatcher(['Horror'])
         },
         {
             id: 'docs-true',
             title: 'Documentaries & True Stories',
-            match: (item) => hasAnyGenre(item, ['Documentary', 'History', 'Biography'])
+            match: genreMatcher(['Documentary', 'History', 'Biography'])
         },
         {
             id: 'family-feelgood',
             title: 'Family & Feel-Good Favorites',
-            match: (item) => hasAnyGenre(item, ['Family', 'Romance', 'Music'])
+            match: genreMatcher(['Family', 'Romance', 'Music'])
         }
     ];
 
-    function hasAnyGenre(item, list) {
-        const g = item.Genres || [];
-        return list.some(target => g.some(x => x.toLowerCase() === target.toLowerCase()));
+    // Lowercased genre Set per item.Genres array (catalog genre arrays are replaced, never edited in place)
+    const lowerGenreSets = new WeakMap();
+    const NO_GENRES = new Set();
+
+    function lowerGenreSet(item) {
+        const g = item.Genres;
+        if (!g) return NO_GENRES;
+        let set = lowerGenreSets.get(g);
+        if (!set) {
+            set = new Set(g.map(x => x.toLowerCase()));
+            lowerGenreSets.set(g, set);
+        }
+        return set;
+    }
+
+    // Case-insensitive "item has any of these genres" test; the target list is lowercased once
+    function genreMatcher(list) {
+        const lowerList = list.map(target => target.toLowerCase());
+        return (item) => {
+            const set = lowerGenreSet(item);
+            return lowerList.some(target => set.has(target));
+        };
     }
 
     function loadTrackPrefs() {
@@ -295,6 +315,7 @@
         nextEpCloseTimer: null,
         nextEpData: null,
         nextEpDismissedForId: null,
+        nextEpNoneForId: null, // item id the server answered hasNext:false for during this playback
         cwRefreshToken: 0,
         nextEpCountdownTimer: null,
         nextEpShowing: false,
@@ -935,6 +956,7 @@
         state.currentPlayingItemId = targetId;
         state.nextEpData = null;
         state.nextEpDismissedForId = null;
+        state.nextEpNoneForId = null;
 
         // Preload Next Episode metadata immediately if playing an Episode
         if (targetItem.Type === 'Episode') {
@@ -1037,6 +1059,8 @@
                 state.nextEpData = res;
             } else {
                 state.nextEpData = null;
+                // The answer only changes if the library does, so the playback monitor stops asking for this item
+                if (res && res.hasNext === false) state.nextEpNoneForId = episodeId;
             }
         } catch {
             state.nextEpData = null;
@@ -1052,6 +1076,7 @@
             if (active && active.NowPlayingItem && active.NowPlayingItem.Id !== state.currentPlayingItemId) {
                 state.currentPlayingItemId = active.NowPlayingItem.Id;
                 state.nextEpDismissedForId = null;
+                state.nextEpNoneForId = null;
                 await preloadNextEpisode(active.NowPlayingItem.Id);
             }
         } catch { /* ignore */ }
@@ -1128,7 +1153,7 @@
             sessionCheckTick++;
             if (!state.nextEpData && sessionCheckTick % 4 === 1) {
                 if (state.currentPlayingItemId) {
-                    preloadNextEpisode(state.currentPlayingItemId);
+                    if (state.nextEpNoneForId !== state.currentPlayingItemId) preloadNextEpisode(state.currentPlayingItemId);
                 } else {
                     resolveNowPlayingEpisodeFromSession();
                 }
@@ -1934,12 +1959,21 @@
     // ----------------------------------------------------------------------
     // Navbar, Categories Popover, Mobile Pills & Bottom Bar
     // ----------------------------------------------------------------------
+    // Recomputed only when the catalog or genre list changes (state.items is only ever replaced or appended to)
+    let categoryNamesCache = null;
+
     function getAvailableCategoryNames() {
+        const cached = categoryNamesCache;
+        if (cached && cached.items === state.items && cached.count === state.items.length && cached.genres === state.genres) {
+            return cached.names.slice();
+        }
         const activeCurated = CURATED_CATEGORIES
             .filter(cat => state.items.some(cat.match))
             .map(cat => cat.title);
         const rawExtras = state.genres.filter(g => !activeCurated.some(c => c.toLowerCase().includes(g.toLowerCase())));
-        return [...activeCurated, ...rawExtras];
+        const names = [...activeCurated, ...rawExtras];
+        categoryNamesCache = { items: state.items, count: state.items.length, genres: state.genres, names };
+        return names.slice();
     }
 
     function renderNavbar() {
@@ -3344,7 +3378,8 @@
             });
         });
 
-        // Card interactions
+        // Card interactions (the pointer type cannot change while this loop runs)
+        const desktopPointer = isDesktopPointer();
         scope.querySelectorAll('[data-item-id]').forEach(card => {
             const itemId = card.dataset.itemId;
             const isResume = card.dataset.resumeCard === '1';
@@ -3381,7 +3416,7 @@
                 }
             });
 
-            if (isDesktopPointer()) {
+            if (desktopPointer) {
                 card.addEventListener('mouseenter', () => scheduleHoverPortal(card, itemId, isResume));
                 card.addEventListener('mouseleave', () => scheduleHideHoverPortal());
             }
@@ -3775,6 +3810,10 @@
             });
         }
 
+        // A cached Series needs its seasons too: request them alongside the item instead of after it
+        const fetchSeasons = () => apiFetch(`/Shows/${itemId}/Seasons?UserId=${uid}`).catch(() => ({ Items: [] }));
+        const seasonsPrefetch = (item && item.Type === 'Series') ? fetchSeasons() : null;
+
         try {
             const [fullItem, trailers, similarRes] = await Promise.all([
                 apiFetch(`/Users/${uid}/Items/${itemId}`),
@@ -3799,7 +3838,7 @@
             state.modalEpisodes = [];
 
             if (fullItem.Type === 'Series') {
-                const seasonsRes = await apiFetch(`/Shows/${itemId}/Seasons?UserId=${uid}`).catch(() => ({ Items: [] }));
+                const seasonsRes = await (seasonsPrefetch || fetchSeasons());
                 const rawSeasons = (seasonsRes && seasonsRes.Items) ? seasonsRes.Items : [];
                 // Put regular seasons (1, 2, 3...) first and Specials (Season 0) at the end!
                 const regularSeasons = rawSeasons.filter(s => (s.IndexNumber ?? 1) > 0);
