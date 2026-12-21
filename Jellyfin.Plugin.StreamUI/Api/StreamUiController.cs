@@ -117,7 +117,6 @@ public class StreamUiController : ControllerBase
         }).Select(i => i.Id).ToHashSet();
 
         var allowedBaseItems = baseItems.Where(b => allowedIds.Contains(b.Id)).ToList();
-        var top10Task = _top10Service.ResolveForLibraryAsync(allowedBaseItems, cancellationToken);
 
         var dtoList = new List<object>(allowedBaseItems.Count);
         foreach (var meta in cachedMeta)
@@ -160,13 +159,12 @@ public class StreamUiController : ControllerBase
             });
         }
 
-        var top10 = await top10Task.ConfigureAwait(false);
         Response.Headers.CacheControl = "no-cache";
 
         return Ok(new
         {
             items = dtoList,
-            top10 = FormatTop10Bundle(top10)
+            top10 = _top10Service.ResolveForLibrary(allowedBaseItems) is { } top10 ? FormatTop10Bundle(top10) : null
         });
     }
 

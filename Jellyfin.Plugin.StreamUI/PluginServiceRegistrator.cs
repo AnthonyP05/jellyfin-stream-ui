@@ -19,6 +19,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<BroadcastScheduleService>();
         serviceCollection.AddSingleton<LiveChannelStreamService>();
         serviceCollection.AddSingleton<Top10Service>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<Top10Service>());
         serviceCollection.AddTransient<IStartupFilter, StreamUiStartupFilter>();
     }
 }
