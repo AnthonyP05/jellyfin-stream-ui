@@ -88,7 +88,8 @@ public class StreamUiController : ControllerBase
             showMatchScore = cfg.ShowMatchScore,
             showRatings = cfg.ShowRatings,
             allowClassicToggle = cfg.AllowClassicToggle,
-            enableLiveTvMode = cfg.EnableLiveTvMode
+            enableLiveTvMode = cfg.EnableLiveTvMode,
+            defaultMaxStreamingBitrate = Math.Max(0, cfg.DefaultMaxStreamingBitrate)
         });
     }
 

@@ -89,7 +89,14 @@ public class PluginConfiguration : BasePluginConfiguration
     public string CommercialsFolderPath { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets a value indicating whether commercial / promo breaks are woven between and inside broadcasts.
+    /// Gets or sets the Live TV ad break mode: "Auto" (breaks only when ad clips or local trailer files exist),
+    /// "On" (always; time with nothing to play shows a Station Break card) or "Off".
+    /// </summary>
+    public string CommercialBreakMode { get; set; } = "Auto";
+
+    /// <summary>
+    /// Gets or sets the legacy on/off switch for ad breaks saved by version 2.0. When false, breaks are off
+    /// whatever <see cref="CommercialBreakMode"/> says; the settings page keeps it equal to (mode != "Off").
     /// </summary>
     public bool EnableCommercialBreaks { get; set; } = true;
 
@@ -97,6 +104,28 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the target commercial break duration in seconds (default 75s).
     /// </summary>
     public int CommercialBreakSeconds { get; set; } = 75;
+
+    /// <summary>
+    /// Gets or sets the longest single Live TV ad break in seconds (30-600, default 180).
+    /// </summary>
+    public int MaxCommercialBreakSeconds { get; set; } = 180;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether viewers get an Ads on/off button in Live TV.
+    /// </summary>
+    public bool AllowViewerAdsToggle { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the time zone the Live TV schedule runs in (an IANA id such as "America/New_York").
+    /// Empty uses the server's time zone.
+    /// </summary>
+    public string LiveTvTimeZone { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the default streaming quality cap in bits per second that each browser applies once whenever
+    /// this value changes (default 3,000,000). 0 leaves Jellyfin's own quality setting alone.
+    /// </summary>
+    public int DefaultMaxStreamingBitrate { get; set; } = 3000000;
 
     /// <summary>
     /// Gets or sets the maximum number of auto-generated themed and 24/7 channels (default 75).
@@ -114,4 +143,25 @@ public class PluginConfiguration : BasePluginConfiguration
     /// and preferredStudios so admins can customize channel branding locally in Jellyfin Dashboard settings.
     /// </summary>
     public string ChannelOverridesJson { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the effective ad break mode: "Auto", "On" or "Off". Unknown values count as "Auto",
+    /// and the legacy <see cref="EnableCommercialBreaks"/> switch set to false forces "Off".
+    /// </summary>
+    /// <returns>The effective mode.</returns>
+    public string GetEffectiveCommercialBreakMode()
+    {
+        if (!EnableCommercialBreaks || string.Equals(CommercialBreakMode, "Off", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Off";
+        }
+
+        return string.Equals(CommercialBreakMode, "On", StringComparison.OrdinalIgnoreCase) ? "On" : "Auto";
+    }
+
+    /// <summary>
+    /// Gets <see cref="MaxCommercialBreakSeconds"/> clamped to 30-600 seconds.
+    /// </summary>
+    /// <returns>The longest allowed break in seconds.</returns>
+    public int GetMaxCommercialBreakSeconds() => Math.Clamp(MaxCommercialBreakSeconds, 30, 600);
 }
