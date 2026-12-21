@@ -314,6 +314,12 @@
             .replace(/'/g, '&#39;');
     }
 
+    // Shared sort comparators
+    const byRatingDesc = (a, b) => (b.CommunityRating || 0) - (a.CommunityRating || 0);
+    const byDateCreatedDesc = (a, b) => new Date(b.DateCreated || 0) - new Date(a.DateCreated || 0);
+    const byYearDesc = (a, b) => (b.ProductionYear || 0) - (a.ProductionYear || 0);
+    const byNameAsc = (a, b) => (a.Name || '').localeCompare(b.Name || '');
+
     function isMobileViewport() {
         return window.innerWidth < 600;
     }
@@ -358,7 +364,8 @@
         return api && typeof api.serverId === 'function' ? api.serverId() : '';
     }
 
-    async function apiFetch(path, options = {}) {
+    // Shared by apiFetch / apiFetchText (also handed to sat-tv.js). Every caller passes a path starting with '/'.
+    async function apiRequest(path, options) {
         const base = getServerBase();
         const token = getToken();
         const headers = Object.assign({}, options.headers || {});
@@ -369,24 +376,17 @@
         if (!res.ok) {
             throw new Error(`HTTP ${res.status} for ${path}`);
         }
+        return res;
+    }
+
+    async function apiFetch(path, options = {}) {
+        const res = await apiRequest(path, options);
         const ct = res.headers.get('content-type') || '';
-        if (ct.includes('application/json')) {
-            return res.json();
-        }
-        return null;
+        return ct.includes('application/json') ? res.json() : null;
     }
 
     async function apiFetchText(path, options = {}) {
-        const base = getServerBase();
-        const token = getToken();
-        const headers = Object.assign({}, options.headers || {});
-        if (token) {
-            headers['Authorization'] = `MediaBrowser Token="${token}"`;
-        }
-        const res = await fetch(`${base}${path}`, Object.assign({}, options, { headers }));
-        if (!res.ok) {
-            throw new Error(`HTTP ${res.status} for ${path}`);
-        }
+        const res = await apiRequest(path, options);
         return res.text();
     }
 
@@ -399,53 +399,40 @@
         if (!item) return '';
         const base = getServerBase();
         const id = item.Id;
+        // Tagged image URL; every type except Logo also carries the quality parameter
+        const tagged = (ownerId, image, tag, withQuality = true) =>
+            `${base}/Items/${ownerId}/Images/${image}?tag=${encodeURIComponent(tag)}&maxWidth=${maxWidth}${withQuality ? `&quality=${quality}` : ''}`;
 
         if (type === 'Backdrop') {
             if (item.BackdropImageTags && item.BackdropImageTags.length > 0) {
-                return `${base}/Items/${id}/Images/Backdrop/0?tag=${encodeURIComponent(item.BackdropImageTags[0])}&maxWidth=${maxWidth}&quality=${quality}`;
+                return tagged(id, 'Backdrop/0', item.BackdropImageTags[0]);
             }
             if (item.ParentBackdropItemId && item.ParentBackdropImageTags && item.ParentBackdropImageTags.length > 0) {
-                return `${base}/Items/${item.ParentBackdropItemId}/Images/Backdrop/0?tag=${encodeURIComponent(item.ParentBackdropImageTags[0])}&maxWidth=${maxWidth}&quality=${quality}`;
+                return tagged(item.ParentBackdropItemId, 'Backdrop/0', item.ParentBackdropImageTags[0]);
             }
             if (item.SeriesId) {
                 return `${base}/Items/${item.SeriesId}/Images/Backdrop/0?maxWidth=${maxWidth}&quality=${quality}`;
             }
-            if (item.ImageTags && item.ImageTags.Thumb) {
-                return `${base}/Items/${id}/Images/Thumb?tag=${encodeURIComponent(item.ImageTags.Thumb)}&maxWidth=${maxWidth}&quality=${quality}`;
-            }
-            if (item.ImageTags && item.ImageTags.Primary) {
-                return `${base}/Items/${id}/Images/Primary?tag=${encodeURIComponent(item.ImageTags.Primary)}&maxWidth=${maxWidth}&quality=${quality}`;
-            }
+            if (item.ImageTags && item.ImageTags.Thumb) return tagged(id, 'Thumb', item.ImageTags.Thumb);
+            if (item.ImageTags && item.ImageTags.Primary) return tagged(id, 'Primary', item.ImageTags.Primary);
             return '';
         }
 
         if (type === 'Logo') {
-            if (item.ImageTags && item.ImageTags.Logo) {
-                return `${base}/Items/${id}/Images/Logo?tag=${encodeURIComponent(item.ImageTags.Logo)}&maxWidth=${maxWidth}`;
-            }
-            if (item.ParentLogoItemId && item.ParentLogoImageTag) {
-                return `${base}/Items/${item.ParentLogoItemId}/Images/Logo?tag=${encodeURIComponent(item.ParentLogoImageTag)}&maxWidth=${maxWidth}`;
-            }
+            if (item.ImageTags && item.ImageTags.Logo) return tagged(id, 'Logo', item.ImageTags.Logo, false);
+            if (item.ParentLogoItemId && item.ParentLogoImageTag) return tagged(item.ParentLogoItemId, 'Logo', item.ParentLogoImageTag, false);
             return '';
         }
 
         if (type === 'Primary') {
-            if (item.ImageTags && item.ImageTags.Primary) {
-                return `${base}/Items/${id}/Images/Primary?tag=${encodeURIComponent(item.ImageTags.Primary)}&maxWidth=${maxWidth}&quality=${quality}`;
-            }
-            if (item.SeriesId && item.SeriesPrimaryImageTag) {
-                return `${base}/Items/${item.SeriesId}/Images/Primary?tag=${encodeURIComponent(item.SeriesPrimaryImageTag)}&maxWidth=${maxWidth}&quality=${quality}`;
-            }
+            if (item.ImageTags && item.ImageTags.Primary) return tagged(id, 'Primary', item.ImageTags.Primary);
+            if (item.SeriesId && item.SeriesPrimaryImageTag) return tagged(item.SeriesId, 'Primary', item.SeriesPrimaryImageTag);
             return imgUrl(item, 'Backdrop', maxWidth, quality);
         }
 
         if (type === 'Thumb') {
-            if (item.ImageTags && item.ImageTags.Thumb) {
-                return `${base}/Items/${id}/Images/Thumb?tag=${encodeURIComponent(item.ImageTags.Thumb)}&maxWidth=${maxWidth}&quality=${quality}`;
-            }
-            if (item.Type === 'Episode' && item.ImageTags && item.ImageTags.Primary) {
-                return `${base}/Items/${id}/Images/Primary?tag=${encodeURIComponent(item.ImageTags.Primary)}&maxWidth=${maxWidth}&quality=${quality}`;
-            }
+            if (item.ImageTags && item.ImageTags.Thumb) return tagged(id, 'Thumb', item.ImageTags.Thumb);
+            if (item.Type === 'Episode' && item.ImageTags && item.ImageTags.Primary) return tagged(id, 'Primary', item.ImageTags.Primary);
             return imgUrl(item, 'Backdrop', maxWidth, quality);
         }
 
@@ -611,12 +598,22 @@
         ) || null;
     }
 
+    // "S1:E3" label for an episode (missing numbers shown as 1)
+    function epCode(ep) {
+        return `S${ep.ParentIndexNumber || 1}:E${ep.IndexNumber || 1}`;
+    }
+
+    // A Continue Watching entry that came from the Resume list with saved progress
+    function isResumable(cw) {
+        return cw._cwMode === 'resume' && getProgressPercent(cw) > 0;
+    }
+
     function getPlayCtaInfo(item) {
         const cw = findContinueEntryForItem(item);
         if (cw) {
             if (cw.Type === 'Episode') {
-                const code = `S${cw.ParentIndexNumber || 1}:E${cw.IndexNumber || 1}`;
-                const isResume = cw._cwMode === 'resume' && getProgressPercent(cw) > 0;
+                const code = epCode(cw);
+                const isResume = isResumable(cw);
                 return {
                     label: isResume ? `Resume ${code}` : `Play ${code}`,
                     targetItem: cw,
@@ -636,6 +633,11 @@
             targetItem: item,
             resume: selfResume
         };
+    }
+
+    // Play icon + label used inside the hero and modal play buttons
+    function playLabelHtml(label) {
+        return `${ICONS.play} <span>${esc(label)}</span>`;
     }
 
     function showToast(msg) {
@@ -764,6 +766,24 @@
         setTimeout(() => window.removeEventListener('message', onMsg), 15000);
     }
 
+    // Start a mounted trailer element and call onReveal once it is actually playing
+    function startTrailer(el, onReveal) {
+        if (el.tagName === 'VIDEO') {
+            el.addEventListener('playing', onReveal, { once: true });
+            el.play().catch(() => {});
+        } else {
+            attachYouTubePlayingReveal(el, onReveal);
+        }
+    }
+
+    // Flip one of the heroMuted / hoverMuted / modalMuted flags, update its button icon and the playing trailer
+    function toggleTrailerMute(flag, btnId, layer) {
+        state[flag] = !state[flag];
+        const btn = document.getElementById(btnId);
+        if (btn) btn.innerHTML = state[flag] ? ICONS.volumeOff : ICONS.volumeOn;
+        setTrailerMuted(layer, state[flag]);
+    }
+
     function setTrailerMuted(container, muted) {
         if (!container) return;
         const video = container.querySelector('video');
@@ -846,12 +866,7 @@
                 }
             };
 
-            if (el.tagName === 'VIDEO') {
-                el.addEventListener('playing', reveal, { once: true });
-                el.play().catch(() => {});
-            } else {
-                attachYouTubePlayingReveal(el, reveal);
-            }
+            startTrailer(el, reveal);
         }, delay);
     }
 
@@ -890,7 +905,7 @@
             if (cw && cw.Type === 'Episode') {
                 targetItem = cw;
                 targetId = cw.Id;
-                resume = cw._cwMode === 'resume' && getProgressPercent(cw) > 0;
+                resume = isResumable(cw);
             } else {
                 try {
                     const nextUp = await apiFetch(`/Shows/NextUp?SeriesId=${item.Id}&UserId=${uid}&Limit=1`);
@@ -933,12 +948,7 @@
         state.pendingAutoPlay = true;
         deactivateShellForNativeNavigation();
 
-        const routeUrl = `/details?id=${encodeURIComponent(targetId)}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ''}`;
-        if (window.Dashboard && typeof window.Dashboard.navigate === 'function') {
-            window.Dashboard.navigate(routeUrl);
-        } else {
-            window.location.hash = `#${routeUrl}`;
-        }
+        goNative(`/details?id=${encodeURIComponent(targetId)}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ''}`);
 
         let attempts = 0;
         let clickedPlay = false;
@@ -1242,6 +1252,11 @@
         closeModal(true);
         closeExploreModal(true);
         deactivateShellForNativeNavigation();
+        goNative(route);
+    }
+
+    // Navigate Jellyfin Web to a native route (router when available, hash otherwise)
+    function goNative(route) {
         if (window.Dashboard && typeof window.Dashboard.navigate === 'function') {
             window.Dashboard.navigate(route);
         } else {
@@ -1253,25 +1268,31 @@
     // My List (Favorites), Thumbs Up (Jellyfin Native Likes), Watched & CW
     // ----------------------------------------------------------------------
     function syncUserDataField(itemId, field, value) {
-        const mapped = state.itemMap.get(itemId);
-        if (mapped) {
-            if (!mapped.UserData) mapped.UserData = {};
-            mapped.UserData[field] = value;
-        }
-        const inList = state.items.find(i => i.Id === itemId);
-        if (inList) {
-            if (!inList.UserData) inList.UserData = {};
-            inList.UserData[field] = value;
-        }
-        if (state.modalItem && state.modalItem.Id === itemId) {
-            if (!state.modalItem.UserData) state.modalItem.UserData = {};
-            state.modalItem.UserData[field] = value;
-        }
-        const ep = state.modalEpisodes.find(e => e.Id === itemId);
-        if (ep) {
-            if (!ep.UserData) ep.UserData = {};
-            ep.UserData[field] = value;
-        }
+        // The same object can sit in several of these places; the Set visits each object once
+        const targets = new Set([
+            state.itemMap.get(itemId),
+            state.items.find(i => i.Id === itemId),
+            state.modalItem && state.modalItem.Id === itemId ? state.modalItem : null,
+            state.modalEpisodes.find(e => e.Id === itemId)
+        ]);
+        targets.forEach(target => {
+            if (!target) return;
+            if (!target.UserData) target.UserData = {};
+            target.UserData[field] = value;
+        });
+    }
+
+    // My List and likes on an Episode apply to its parent Series
+    function resolveSeriesTarget(itemId) {
+        const known = state.itemMap.get(itemId) || state.continueItems.find(c => c.Id === itemId);
+        return (known && known.Type === 'Episode' && known.SeriesId) ? known.SeriesId : itemId;
+    }
+
+    // Restart the button's .pop animation
+    function popAnim(el) {
+        el.classList.remove('pop');
+        void el.offsetWidth;
+        el.classList.add('pop');
     }
 
     function updateProfileMyListCount() {
@@ -1283,8 +1304,7 @@
         const uid = getUserId();
         if (!uid || !itemId) return;
         // If called on an Episode, favorite its parent Series so it appears cleanly in My List
-        const known = state.itemMap.get(itemId) || state.continueItems.find(c => c.Id === itemId);
-        const targetId = (known && known.Type === 'Episode' && known.SeriesId) ? known.SeriesId : itemId;
+        const targetId = resolveSeriesTarget(itemId);
         const isFav = state.favoriteIds.has(targetId);
 
         try {
@@ -1314,9 +1334,7 @@
             if (itemId !== targetId) updateAllFavoriteButtons(itemId);
             updateProfileMyListCount();
 
-            btnEl.classList.remove('pop');
-            void btnEl.offsetWidth;
-            btnEl.classList.add('pop');
+            popAnim(btnEl);
             if (state.section === 'mylist') {
                 renderMainContent();
             } else if (state.section === 'home' && !state.selectedGenre && !state.modalItem) {
@@ -1324,6 +1342,31 @@
             }
         } catch {
             showToast('Could not update My List');
+        }
+    }
+
+    function htmlToElement(html) {
+        const temp = document.createElement('div');
+        temp.innerHTML = html;
+        return temp.firstElementChild;
+    }
+
+    // Replace a rendered Home row, or add it via insertNewRow(container, row) when it is not on screen yet
+    function upsertHomeRow(existingRow, html, insertNewRow) {
+        if (existingRow) {
+            const replacement = htmlToElement(html);
+            if (replacement) {
+                existingRow.replaceWith(replacement);
+                wireRowEvents(replacement);
+            }
+            return;
+        }
+        const container = document.querySelector('.nf-rows-container');
+        if (!container) return;
+        const newRow = htmlToElement(html);
+        if (newRow) {
+            insertNewRow(container, newRow);
+            wireRowEvents(newRow);
         }
     }
 
@@ -1338,26 +1381,7 @@
             variant: 'continue',
             explorable: false
         });
-        if (existingRow) {
-            const temp = document.createElement('div');
-            temp.innerHTML = html;
-            const replacement = temp.firstElementChild;
-            if (replacement) {
-                existingRow.replaceWith(replacement);
-                wireRowEvents(replacement);
-            }
-        } else {
-            const container = document.querySelector('.nf-rows-container');
-            if (container) {
-                const temp = document.createElement('div');
-                temp.innerHTML = html;
-                const newRow = temp.firstElementChild;
-                if (newRow) {
-                    container.prepend(newRow);
-                    wireRowEvents(newRow);
-                }
-            }
-        }
+        upsertHomeRow(existingRow, html, (container, row) => container.prepend(row));
     }
 
     function refreshHomeMyListRow() {
@@ -1368,37 +1392,19 @@
             return;
         }
         const html = renderRowHtml('My List', favs, { isMyListRow: true });
-        if (existingRow) {
-            const temp = document.createElement('div');
-            temp.innerHTML = html;
-            const replacement = temp.firstElementChild;
-            if (replacement) {
-                existingRow.replaceWith(replacement);
-                wireRowEvents(replacement);
-            }
-        } else {
-            const container = document.querySelector('.nf-rows-container');
-            if (container) {
-                const temp = document.createElement('div');
-                temp.innerHTML = html;
-                const newRow = temp.firstElementChild;
-                if (newRow) {
-                    const top10Row = container.querySelector('.nf-row[data-top10-row="1"]');
-                    const cwRow = container.querySelector('.nf-row[data-cw-row="1"]');
-                    if (top10Row) top10Row.insertAdjacentElement('afterend', newRow);
-                    else if (cwRow) cwRow.insertAdjacentElement('afterend', newRow);
-                    else container.prepend(newRow);
-                    wireRowEvents(newRow);
-                }
-            }
-        }
+        upsertHomeRow(existingRow, html, (container, row) => {
+            const top10Row = container.querySelector('.nf-row[data-top10-row="1"]');
+            const cwRow = container.querySelector('.nf-row[data-cw-row="1"]');
+            if (top10Row) top10Row.insertAdjacentElement('afterend', row);
+            else if (cwRow) cwRow.insertAdjacentElement('afterend', row);
+            else container.prepend(row);
+        });
     }
 
     async function toggleLike(itemId, btnEl) {
         const uid = getUserId();
         if (!uid || !itemId) return;
-        const known = state.itemMap.get(itemId) || state.continueItems.find(c => c.Id === itemId);
-        const targetId = (known && known.Type === 'Episode' && known.SeriesId) ? known.SeriesId : itemId;
+        const targetId = resolveSeriesTarget(itemId);
         const wasLiked = state.likedIds.has(targetId);
 
         try {
@@ -1415,9 +1421,7 @@
             }
             updateAllLikeButtons(targetId);
             if (itemId !== targetId) updateAllLikeButtons(itemId);
-            btnEl.classList.remove('pop');
-            void btnEl.offsetWidth;
-            btnEl.classList.add('pop');
+            popAnim(btnEl);
         } catch {
             showToast('Could not save like rating');
         }
@@ -1457,9 +1461,7 @@
                 }
             }
 
-            btnEl.classList.remove('pop');
-            void btnEl.offsetWidth;
-            btnEl.classList.add('pop');
+            popAnim(btnEl);
 
             showToast(nextPlayed ? 'Marked as watched' : 'Marked as unwatched');
 
@@ -1470,7 +1472,7 @@
                     const playBtn = document.getElementById('nf-modal-play');
                     if (playBtn) {
                         const cta = getPlayCtaInfo(state.modalItem);
-                        playBtn.innerHTML = `${ICONS.play} <span>${esc(cta.label)}</span>`;
+                        playBtn.innerHTML = playLabelHtml(cta.label);
                     }
                 }
                 refreshHomeContinueWatchingRow();
@@ -1578,17 +1580,30 @@
         return merged;
     }
 
+    // Fields for list requests whose items feed cards, hero and hover (Continue Watching refresh, search)
+    const LIST_ITEM_FIELDS = 'Overview,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,RunTimeTicks,ChildCount';
+    const EPISODE_FIELDS = 'Overview,RunTimeTicks,OfficialRating,CommunityRating,PremiereDate,UserData';
+
+    // Episodes of one season; withStreams adds the stream info the track selector needs
+    function fetchSeasonEpisodes(seriesId, seasonId, uid, withStreams) {
+        return apiFetch(`/Shows/${seriesId}/Episodes?SeasonId=${seasonId}&UserId=${uid}&Fields=${EPISODE_FIELDS}${withStreams ? ',MediaStreams,MediaSources' : ''}`);
+    }
+
+    // The Resume + Next Up pair behind Continue Watching; each falls back to an empty list
+    function fetchContinueWatchingLists(uid, fields, fetchOptions) {
+        return Promise.all([
+            apiFetch(`/Users/${uid}/Items/Resume?Limit=24&MediaTypes=Video&Fields=${fields}`, fetchOptions).catch(() => ({ Items: [] })),
+            apiFetch(`/Shows/NextUp?UserId=${uid}&Limit=24&Fields=${fields}`, fetchOptions).catch(() => ({ Items: [] }))
+        ]);
+    }
+
     async function refreshContinueWatchingOnly() {
         const uid = getUserId();
         if (!uid) return false;
         const token = ++state.cwRefreshToken;
-        const fields = 'Overview,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,RunTimeTicks,ChildCount';
-        const ts = Date.now();
         try {
-            const [resumeRes, nextUpRes] = await Promise.all([
-                apiFetch(`/Users/${uid}/Items/Resume?Limit=24&MediaTypes=Video&Fields=${fields}&_t=${ts}`, { cache: 'no-store' }).catch(() => ({ Items: [] })),
-                apiFetch(`/Shows/NextUp?UserId=${uid}&Limit=24&Fields=${fields}&_t=${ts}`, { cache: 'no-store' }).catch(() => ({ Items: [] }))
-            ]);
+            // cache: 'no-store' always goes to the network, so no cache-busting query parameter is needed
+            const [resumeRes, nextUpRes] = await fetchContinueWatchingLists(uid, LIST_ITEM_FIELDS, { cache: 'no-store' });
 
             if (token !== state.cwRefreshToken) return false;
 
@@ -1614,11 +1629,10 @@
                 'DateCreated'
             ].join(',');
 
-            const [user, fullCatalogRes, resumeRes, nextUpRes, latestRes] = await Promise.all([
+            const [user, fullCatalogRes, [resumeRes, nextUpRes], latestRes] = await Promise.all([
                 apiFetch(`/Users/${uid}`),
                 apiFetch(`/StreamUI/catalog/${uid}`).catch(() => null),
-                apiFetch(`/Users/${uid}/Items/Resume?Limit=24&MediaTypes=Video&Fields=${fields}`).catch(() => ({ Items: [] })),
-                apiFetch(`/Shows/NextUp?UserId=${uid}&Limit=24&Fields=${fields}`).catch(() => ({ Items: [] })),
+                fetchContinueWatchingLists(uid, fields),
                 apiFetch(`/Users/${uid}/Items/Latest?Limit=24&IncludeItemTypes=Movie,Series&Fields=${fields}`).catch(() => [])
             ]);
 
@@ -1642,7 +1656,7 @@
             const rawLatest = (Array.isArray(latestRes) ? latestRes : []).map(it => state.itemMap.get(it.Id) || registerItem(it));
             state.latestItems = (rawLatest.length ? rawLatest : state.items.slice(0, 24))
                 .slice()
-                .sort((a, b) => new Date(b.DateCreated || 0) - new Date(a.DateCreated || 0));
+                .sort(byDateCreatedDesc);
 
             state.continueItems = mergeContinueWatchingLists(
                 resumeRes && resumeRes.Items,
@@ -1731,25 +1745,31 @@
         scored.sort((a, b) => b.s - a.s);
         // Balance movies and shows in the 6 hero spotlight slides on Home!
         const HERO_LIMIT = 6;
-        const picked = [];
-        if (state.section === 'home') {
-            const movies = scored.filter(e => e.x.Type === 'Movie').map(e => e.x);
-            const shows = scored.filter(e => e.x.Type === 'Series').map(e => e.x);
-            let mi = 0, si = 0;
-            while (picked.length < HERO_LIMIT && (mi < movies.length || si < shows.length)) {
-                if (picked.length % 2 === 0) {
-                    if (mi < movies.length) picked.push(movies[mi++]);
-                    else if (si < shows.length) picked.push(shows[si++]);
-                } else {
-                    if (si < shows.length) picked.push(shows[si++]);
-                    else if (mi < movies.length) picked.push(movies[mi++]);
-                }
-            }
-        } else {
-            picked.push(...scored.slice(0, HERO_LIMIT).map(e => e.x));
-        }
-        state.heroPool = picked;
+        state.heroPool = state.section === 'home'
+            ? interleaveByType(
+                scored.filter(e => e.x.Type === 'Movie').map(e => e.x),
+                scored.filter(e => e.x.Type === 'Series').map(e => e.x),
+                HERO_LIMIT,
+                true)
+            : scored.slice(0, HERO_LIMIT).map(e => e.x);
         state.heroIndex = 0;
+    }
+
+    // Alternate movies and shows (starting with a movie when startWithMovie) until limit;
+    // when one list runs out, the other fills the remaining slots
+    function interleaveByType(movies, shows, limit, startWithMovie) {
+        const mixed = [];
+        let mi = 0, si = 0;
+        while (mixed.length < limit && (mi < movies.length || si < shows.length)) {
+            if ((mixed.length % 2 === 0) === startWithMovie) {
+                if (mi < movies.length) mixed.push(movies[mi++]);
+                else if (si < shows.length) mixed.push(shows[si++]);
+            } else {
+                if (si < shows.length) mixed.push(shows[si++]);
+                else if (mi < movies.length) mixed.push(movies[mi++]);
+            }
+        }
+        return mixed;
     }
 
     // ----------------------------------------------------------------------
@@ -2203,21 +2223,21 @@
 
         document.getElementById('nf-open-livetv')?.addEventListener('click', openLiveTvOverlay);
 
-        // Categories dropdown (Desktop)
-        document.getElementById('nf-cat-btn')?.addEventListener('click', (e) => {
+        // Navbar dropdowns (categories, notifications, profile): opening one closes the other two
+        const toggleDropdown = (wrapId) => (e) => {
             e.stopPropagation();
-            const wrap = document.getElementById('nf-cat-wrap');
-            document.getElementById('nf-notif-wrap')?.classList.remove('open');
-            document.getElementById('nf-profile-wrap')?.classList.remove('open');
-            wrap.classList.toggle('open');
-        });
+            ['nf-cat-wrap', 'nf-notif-wrap', 'nf-profile-wrap'].forEach(id => {
+                if (id !== wrapId) document.getElementById(id)?.classList.remove('open');
+            });
+            document.getElementById(wrapId).classList.toggle('open');
+        };
+
+        // Categories dropdown (Desktop)
+        document.getElementById('nf-cat-btn')?.addEventListener('click', toggleDropdown('nf-cat-wrap'));
 
         document.querySelectorAll('[data-pick-cat]').forEach(btn => {
             btn.addEventListener('click', () => {
-                state.selectedGenre = btn.dataset.pickCat;
-                if (state.section === 'search' || state.section === 'mylist' || state.section === 'new') {
-                    state.section = 'home';
-                }
+                selectGenreFromMenu(btn.dataset.pickCat);
                 document.getElementById('nf-cat-wrap')?.classList.remove('open');
                 refreshHeroPool();
                 renderNavbar();
@@ -2235,10 +2255,7 @@
             if (!searchWrap.classList.contains('open')) {
                 searchWrap.classList.add('open');
                 if (state.section !== 'search') {
-                    state.preSearchSection = state.section;
-                    state.preSearchGenre = state.selectedGenre || '';
-                    const root = document.getElementById('nf-root');
-                    if (root && state.section) state.tabScrollTop[state.section] = root.scrollTop;
+                    const root = rememberPreSearchState();
                     pushUiHistory('search');
                     if (isMobileViewport()) {
                         state.section = 'search';
@@ -2273,21 +2290,8 @@
 
         searchClear?.addEventListener('click', clearSearch);
 
-        document.getElementById('nf-notif-btn')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const wrap = document.getElementById('nf-notif-wrap');
-            document.getElementById('nf-profile-wrap')?.classList.remove('open');
-            document.getElementById('nf-cat-wrap')?.classList.remove('open');
-            wrap.classList.toggle('open');
-        });
-
-        document.getElementById('nf-profile-btn')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const wrap = document.getElementById('nf-profile-wrap');
-            document.getElementById('nf-notif-wrap')?.classList.remove('open');
-            document.getElementById('nf-cat-wrap')?.classList.remove('open');
-            wrap.classList.toggle('open');
-        });
+        document.getElementById('nf-notif-btn')?.addEventListener('click', toggleDropdown('nf-notif-wrap'));
+        document.getElementById('nf-profile-btn')?.addEventListener('click', toggleDropdown('nf-profile-wrap'));
 
         document.querySelectorAll('#nf-notif-menu [data-open-modal]').forEach(el => {
             el.addEventListener('click', () => {
@@ -2326,6 +2330,23 @@
                 }
             });
         });
+    }
+
+    // Genre picked in the navbar menu or the mobile category sheet; pages without genre rows fall back to Home
+    function selectGenreFromMenu(genre) {
+        state.selectedGenre = genre;
+        if (state.section === 'search' || state.section === 'mylist' || state.section === 'new') {
+            state.section = 'home';
+        }
+    }
+
+    // Remember the tab, genre and scroll position search was opened from (state.section is never empty)
+    function rememberPreSearchState() {
+        state.preSearchSection = state.section;
+        state.preSearchGenre = state.selectedGenre || '';
+        const root = document.getElementById('nf-root');
+        if (root) state.tabScrollTop[state.section] = root.scrollTop;
+        return root;
     }
 
     function switchSection(section, options = {}) {
@@ -2399,10 +2420,7 @@
         }
         const enteredSearchNow = state.section !== 'search';
         if (enteredSearchNow) {
-            state.preSearchSection = state.section;
-            state.preSearchGenre = state.selectedGenre || '';
-            const root = document.getElementById('nf-root');
-            if (root && state.section) state.tabScrollTop[state.section] = root.scrollTop;
+            rememberPreSearchState();
             if (!window.location.hash.includes('v=search')) {
                 pushUiHistory('search');
             }
@@ -2412,8 +2430,7 @@
         clearTimeout(state.heroAutoTimer);
         const uid = getUserId();
         try {
-            const fields = 'Overview,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,RunTimeTicks,ChildCount';
-            const res = await apiFetch(`/Users/${uid}/Items?Recursive=true&IncludeItemTypes=Movie,Series&SearchTerm=${encodeURIComponent(trimmed)}&Fields=${fields}&Limit=60`);
+            const res = await apiFetch(`/Users/${uid}/Items?Recursive=true&IncludeItemTypes=Movie,Series&SearchTerm=${encodeURIComponent(trimmed)}&Fields=${LIST_ITEM_FIELDS}&Limit=60`);
             let found = ((res && res.Items) ? res.Items : []).map(it => state.itemMap.get(it.Id) || registerItem(it));
 
             const lower = trimmed.toLowerCase();
@@ -2471,10 +2488,7 @@
         });
         sheet.querySelectorAll('[data-cat]').forEach(btn => {
             btn.addEventListener('click', () => {
-                state.selectedGenre = btn.dataset.cat;
-                if (state.section === 'search' || state.section === 'mylist' || state.section === 'new') {
-                    state.section = 'home';
-                }
+                selectGenreFromMenu(btn.dataset.cat);
                 // Reuse the open 'cats' history entry if a genre filter is selected, or pop it if clearing to All Genres
                 closeCategorySheet(!!state.selectedGenre);
                 refreshHeroPool(true);
@@ -2618,6 +2632,11 @@
         const cta = getPlayCtaInfo(item);
         const kickerText = item.Type === 'Series' ? 'SERIES' : 'FILM';
         const genresLine = (item.Genres || []).slice(0, 3).join(' &bull; ');
+        // Shared by the mobile and desktop layouts
+        const logoOrTitleHtml = logo
+            ? `<img class="nf-hero-logo" src="${esc(logo)}" alt="${esc(item.Name)}">`
+            : `<h1 class="nf-hero-title">${esc(item.Name)}</h1>`;
+        const playBtnHtml = `<button class="nf-btn nf-btn-play" id="nf-hero-play" type="button">${playLabelHtml(cta.label)}</button>`;
 
         if (isMobileViewport()) {
             return `
@@ -2634,13 +2653,11 @@
                         </button>
                         <div class="nf-hero-content">
                             <div class="nf-hero-info">
-                                ${logo
-                                    ? `<img class="nf-hero-logo" src="${esc(logo)}" alt="${esc(item.Name)}">`
-                                    : `<h1 class="nf-hero-title">${esc(item.Name)}</h1>`}
+                                ${logoOrTitleHtml}
                                 <div class="nf-meta-row">${renderMetaPillsHtml(item, { compact: true })}</div>
                                 ${genresLine ? `<div class="nf-hero-mobile-genres">${genresLine}</div>` : ''}
                                 <div class="nf-hero-actions">
-                                    <button class="nf-btn nf-btn-play" id="nf-hero-play" type="button">${ICONS.play} <span>${esc(cta.label)}</span></button>
+                                    ${playBtnHtml}
                                     <button class="nf-btn nf-btn-info ${isFav ? 'active' : ''}" id="nf-hero-list" data-nf-fav-btn="${item.Id}" data-nf-fav-variant="pill" type="button">${isFav ? ICONS.check : ICONS.plus} <span>My List</span></button>
                                 </div>
                             </div>
@@ -2679,16 +2696,14 @@
                             <span>${kickerText}</span>
                         </div>
                         <div class="nf-hero-logo-wrap">
-                            ${logo
-                                ? `<img class="nf-hero-logo" src="${esc(logo)}" alt="${esc(item.Name)}">`
-                                : `<h1 class="nf-hero-title">${esc(item.Name)}</h1>`}
+                            ${logoOrTitleHtml}
                         </div>
                         <div class="nf-hero-collapsible">
                             <div class="nf-meta-row">${renderMetaPillsHtml(item)}</div>
                             ${item.Overview ? `<p class="nf-hero-overview">${esc(item.Overview)}</p>` : ''}
                         </div>
                         <div class="nf-hero-actions">
-                            <button class="nf-btn nf-btn-play" id="nf-hero-play" type="button">${ICONS.play} <span>${esc(cta.label)}</span></button>
+                            ${playBtnHtml}
                             <button class="nf-btn nf-btn-info" id="nf-hero-info" type="button">${ICONS.info} <span>More Info</span></button>
                             <button class="nf-btn-circle nf-tooltip-btn ${isFav ? 'active' : ''}" id="nf-hero-list" data-nf-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" aria-label="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">
                                 ${isFav ? ICONS.check : ICONS.plus}
@@ -2743,10 +2758,7 @@
         });
 
         document.getElementById('nf-hero-mute')?.addEventListener('click', () => {
-            state.heroMuted = !state.heroMuted;
-            const btn = document.getElementById('nf-hero-mute');
-            if (btn) btn.innerHTML = state.heroMuted ? ICONS.volumeOff : ICONS.volumeOn;
-            setTrailerMuted(document.querySelector('.nf-hero-trailer-layer'), state.heroMuted);
+            toggleTrailerMute('heroMuted', 'nf-hero-mute', document.querySelector('.nf-hero-trailer-layer'));
         });
 
         document.getElementById('nf-hero-replay')?.addEventListener('click', async () => {
@@ -2879,7 +2891,7 @@
         }
         return (fallbackCatalog || [])
             .slice()
-            .sort((a, b) => (b.CommunityRating || 0) - (a.CommunityRating || 0))
+            .sort(byRatingDesc)
             .slice(0, 10);
     }
 
@@ -2922,19 +2934,8 @@
             const movies = rankedFresh.filter(i => i.Type === 'Movie');
             const shows = rankedFresh.filter(i => i.Type === 'Series');
             if (movies.length >= 2 && shows.length >= 2) {
-                const mixed = [];
-                let mi = 0, si = 0;
                 const startWithMovie = hashDiscovery(`mix:${rowId}`, state.discoverySeed) < 0.5;
-                while (mixed.length < limit && (mi < movies.length || si < shows.length)) {
-                    if ((mixed.length % 2 === 0) === startWithMovie) {
-                        if (mi < movies.length) mixed.push(movies[mi++]);
-                        else if (si < shows.length) mixed.push(shows[si++]);
-                    } else {
-                        if (si < shows.length) mixed.push(shows[si++]);
-                        else if (mi < movies.length) mixed.push(movies[mi++]);
-                    }
-                }
-                picked = mixed;
+                picked = interleaveByType(movies, shows, limit, startWithMovie);
             }
         }
 
@@ -3003,12 +3004,12 @@
         if (!state.selectedGenre) {
             const recentSource = state.latestItems.length
                 ? state.latestItems
-                : catalog.slice().sort((a, b) => new Date(b.DateCreated || 0) - new Date(a.DateCreated || 0));
+                : catalog.slice().sort(byDateCreatedDesc);
             const recent = recentSource
                 .filter(i => state.section === 'home'
                     || (state.section === 'movies' && i.Type === 'Movie')
                     || (state.section === 'shows' && i.Type === 'Series'))
-                .sort((a, b) => new Date(b.DateCreated || 0) - new Date(a.DateCreated || 0))
+                .sort(byDateCreatedDesc)
                 .slice(0, 20);
             if (recent.length > 0) {
                 markUsed(recent);
@@ -3050,7 +3051,7 @@
             if (state.section === 'movies' && cat.id === 'binge-tv') return;
             const matches = catalog
                 .filter(cat.match)
-                .sort((a, b) => (b.CommunityRating || 0) - (a.CommunityRating || 0));
+                .sort(byRatingDesc);
             if (matches.length >= 2) {
                 const carouselItems = pickDiscoveryCarousel(
                     matches,
@@ -3066,7 +3067,7 @@
         // 8. Hidden Gems You Haven't Watched (fresh unwatched picks that haven't appeared in any row above)
         const hiddenGemsPool = catalog
             .filter(i => !(i.UserData && i.UserData.Played) && (i.CommunityRating || 0) >= 6.8)
-            .sort((a, b) => (b.CommunityRating || 0) - (a.CommunityRating || 0));
+            .sort(byRatingDesc);
         if (hiddenGemsPool.length >= 4) {
             const gemPicks = pickDiscoveryCarousel(hiddenGemsPool, 'hidden-gems', usedCarouselIds, 30, balanceHome);
             if (gemPicks.length >= 3) {
@@ -3077,7 +3078,7 @@
         // 9. Critically Acclaimed (deduped against rows above so it surfaces fresh acclaimed titles!)
         const acclaimed = catalog
             .filter(i => (i.CommunityRating || 0) >= 8.0)
-            .sort((a, b) => (b.CommunityRating || 0) - (a.CommunityRating || 0));
+            .sort(byRatingDesc);
         if (acclaimed.length >= 3) {
             const acclaimedPicks = pickDiscoveryCarousel(acclaimed, 'critically-acclaimed', usedCarouselIds, 30, balanceHome);
             rows.push(renderRowHtml('Critically Acclaimed', acclaimed, { carouselItems: acclaimedPicks }));
@@ -3085,7 +3086,7 @@
 
         // 10. Browse All in Movies / TV Shows tab so 100% of library is reachable in 1 click!
         if (state.section === 'movies' || state.section === 'shows') {
-            const sortedAll = catalog.slice().sort((a, b) => (a.Name || '').localeCompare(b.Name || ''));
+            const sortedAll = catalog.slice().sort(byNameAsc);
             rows.push(renderRowHtml(
                 state.section === 'movies' ? `All Movies (${sortedAll.length})` : `All TV Shows (${sortedAll.length})`,
                 sortedAll,
@@ -3178,9 +3179,9 @@
         const isEp = item.Type === 'Episode';
         const isUpNext = item._cwMode === 'upnext' || pct === 0;
         const title = isEp ? (item.SeriesName || item.Name) : item.Name;
-        const epCode = isEp ? `S${item.ParentIndexNumber || 1}:E${item.IndexNumber || 1}` : '';
+        const code = isEp ? epCode(item) : '';
         const sub = isEp
-            ? (isUpNext ? `${epCode} &bull; ${esc(item.Name)}` : `${epCode} &bull; ${getRemainingLabel(item)}`)
+            ? (isUpNext ? `${code} &bull; ${esc(item.Name)}` : `${code} &bull; ${getRemainingLabel(item)}`)
             : getRemainingLabel(item);
         const infoTargetId = (isEp && item.SeriesId) ? item.SeriesId : item.Id;
 
@@ -3242,7 +3243,7 @@
         state.rowRegistry.clear();
         const topMovies = resolveTop10List('movies', state.items.filter(i => i.Type === 'Movie'));
         const topShows = resolveTop10List('shows', state.items.filter(i => i.Type === 'Series'));
-        const newest = state.items.slice().sort((a, b) => (b.ProductionYear || 0) - (a.ProductionYear || 0)).slice(0, 24);
+        const newest = state.items.slice().sort(byYearDesc).slice(0, 24);
 
         main.innerHTML = `
             <div class="nf-rows-container no-hero">
@@ -3275,11 +3276,7 @@
                         <h1 class="nf-subpage-title">${hasQuery ? `Results for &ldquo;${esc(state.searchQuery)}&rdquo;` : 'Browse &amp; Search'}</h1>
                         <span class="nf-row-count">${filtered.length} titles</span>
                     </div>
-                    <div class="nf-type-filter-bar">
-                        <button class="nf-type-pill ${state.searchTypeFilter === 'all' ? 'active' : ''}" data-search-type="all" type="button">All (${basePool.length})</button>
-                        <button class="nf-type-pill ${state.searchTypeFilter === 'Movie' ? 'active' : ''}" data-search-type="Movie" type="button">Movies (${movieCount})</button>
-                        <button class="nf-type-pill ${state.searchTypeFilter === 'Series' ? 'active' : ''}" data-search-type="Series" type="button">TV Shows (${showCount})</button>
-                    </div>
+                    ${renderTypePillsHtml(state.searchTypeFilter, 'data-search-type', { all: basePool.length, movies: movieCount, shows: showCount })}
                 </div>
                 ${visibleList.length
                     ? `<div class="nf-grid">${visibleList.map(i => renderCardHtml(i)).join('')}</div>`
@@ -3293,6 +3290,19 @@
             });
         });
         wireRowEvents(main);
+    }
+
+    // All / Movies / TV Shows filter pills (search page with counts, Explore modal without)
+    function renderTypePillsHtml(current, attr, counts) {
+        const pill = (value, label, count) =>
+            `<button class="nf-type-pill ${current === value ? 'active' : ''}" ${attr}="${value}" type="button">${label}${counts ? ` (${count})` : ''}</button>`;
+        return `
+            <div class="nf-type-filter-bar">
+                ${pill('all', 'All', counts && counts.all)}
+                ${pill('Movie', 'Movies', counts && counts.movies)}
+                ${pill('Series', 'TV Shows', counts && counts.shows)}
+            </div>
+        `;
     }
 
     function wireRowEvents(scope = document) {
@@ -3345,7 +3355,7 @@
                     e.stopPropagation();
                     const cwItem = state.continueItems.find(i => i.Id === playBtn.dataset.cwPlay);
                     if (cwItem) {
-                        playItem(cwItem, { resume: cwItem._cwMode === 'resume' && getProgressPercent(cwItem) > 0 });
+                        playItem(cwItem, { resume: isResumable(cwItem) });
                     }
                     return;
                 }
@@ -3407,9 +3417,9 @@
             ? st.items.slice()
             : st.items.filter(i => i.Type === st.typeFilter);
 
-        if (st.sortBy === 'year') filtered.sort((a, b) => (b.ProductionYear || 0) - (a.ProductionYear || 0));
-        else if (st.sortBy === 'rating') filtered.sort((a, b) => (b.CommunityRating || 0) - (a.CommunityRating || 0));
-        else if (st.sortBy === 'az') filtered.sort((a, b) => (a.Name || '').localeCompare(b.Name || ''));
+        if (st.sortBy === 'year') filtered.sort(byYearDesc);
+        else if (st.sortBy === 'rating') filtered.sort(byRatingDesc);
+        else if (st.sortBy === 'az') filtered.sort(byNameAsc);
 
         const shown = filtered.slice(0, st.visibleCount);
         const remaining = Math.max(0, filtered.length - shown.length);
@@ -3419,13 +3429,7 @@
             <div class="nf-explore-head">
                 <div class="nf-explore-head-left">
                     <h2 class="nf-explore-title">${esc(st.title)} <span class="nf-row-count">${filtered.length}</span></h2>
-                    ${(hasMovies && hasShows) ? `
-                        <div class="nf-type-filter-bar">
-                            <button class="nf-type-pill ${st.typeFilter === 'all' ? 'active' : ''}" data-exp-type="all" type="button">All</button>
-                            <button class="nf-type-pill ${st.typeFilter === 'Movie' ? 'active' : ''}" data-exp-type="Movie" type="button">Movies</button>
-                            <button class="nf-type-pill ${st.typeFilter === 'Series' ? 'active' : ''}" data-exp-type="Series" type="button">TV Shows</button>
-                        </div>
-                    ` : ''}
+                    ${(hasMovies && hasShows) ? renderTypePillsHtml(st.typeFilter, 'data-exp-type') : ''}
                 </div>
                 <select class="nf-genre-select" id="nf-explore-sort" aria-label="Sort titles">
                     <option value="suggested" ${st.sortBy === 'suggested' ? 'selected' : ''}>Suggestions for You</option>
@@ -3627,7 +3631,7 @@
         const activeCw = cwItem || findContinueEntryForItem(item);
         const cwPct = activeCw ? getProgressPercent(activeCw) : 0;
         const hoverEpLabel = (activeCw && activeCw.Type === 'Episode')
-            ? `S${activeCw.ParentIndexNumber || 1}:E${activeCw.IndexNumber || 1}${activeCw.Name ? ' • ' + activeCw.Name : ''}`
+            ? `${epCode(activeCw)}${activeCw.Name ? ' • ' + activeCw.Name : ''}`
             : '';
         const hoverDesc = (activeCw && activeCw.Type === 'Episode' && activeCw.Overview)
             ? activeCw.Overview
@@ -3660,7 +3664,7 @@
                 ${activeCw && cwPct > 0 ? `
                     <div class="nf-hover-progress-wrap">
                         <div class="nf-progress-track"><div class="nf-progress-fill" style="width:${cwPct}%"></div></div>
-                        <span>${activeCw.Type === 'Episode' ? `S${activeCw.ParentIndexNumber || 1}:E${activeCw.IndexNumber || 1} &bull; ` : ''}${getRemainingLabel(activeCw)}</span>
+                        <span>${activeCw.Type === 'Episode' ? `${epCode(activeCw)} &bull; ` : ''}${getRemainingLabel(activeCw)}</span>
                     </div>
                 ` : ''}
                 <h4 class="nf-hover-title">${esc(item.Name)}</h4>
@@ -3702,10 +3706,7 @@
 
         document.getElementById('nf-hover-mute')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            state.hoverMuted = !state.hoverMuted;
-            const btn = document.getElementById('nf-hover-mute');
-            if (btn) btn.innerHTML = state.hoverMuted ? ICONS.volumeOff : ICONS.volumeOn;
-            setTrailerMuted(document.getElementById('nf-hover-trailer'), state.hoverMuted);
+            toggleTrailerMute('hoverMuted', 'nf-hover-mute', document.getElementById('nf-hover-trailer'));
         });
 
         if (state.config.enableHoverTrailers) {
@@ -3724,12 +3725,7 @@
             layer.appendChild(el);
             const muteBtn = document.getElementById('nf-hover-mute');
             if (muteBtn) muteBtn.style.display = 'inline-flex';
-            if (el.tagName === 'VIDEO') {
-                el.addEventListener('playing', () => layer.classList.add('playing'), { once: true });
-                el.play().catch(() => {});
-            } else {
-                attachYouTubePlayingReveal(el, () => layer.classList.add('playing'));
-            }
+            startTrailer(el, () => layer.classList.add('playing'));
         }
     }
 
@@ -3820,7 +3816,7 @@
                     const matchingSeason = explicitSeason
                         || (cw && cw.SeasonId ? state.modalSeasons.find(s => s.Id === cw.SeasonId) : null);
                     state.modalSelectedSeasonId = (matchingSeason || regularSeasons[0] || state.modalSeasons[0]).Id;
-                    const epsRes = await apiFetch(`/Shows/${itemId}/Episodes?SeasonId=${state.modalSelectedSeasonId}&UserId=${uid}&Fields=Overview,RunTimeTicks,OfficialRating,CommunityRating,PremiereDate,UserData,MediaStreams,MediaSources`).catch(() => ({ Items: [] }));
+                    const epsRes = await fetchSeasonEpisodes(itemId, state.modalSelectedSeasonId, uid, true).catch(() => ({ Items: [] }));
                     state.modalEpisodes = (epsRes && epsRes.Items) ? epsRes.Items : [];
                 }
             }
@@ -3877,13 +3873,12 @@
         });
     }
 
-    function renderModalSkeleton(item) {
-        const modal = document.getElementById('nf-modal');
-        const fallbacks = getModalHeroFallbacks(item);
-        const backdropImg = fallbacks[0] || '';
+    // Modal frame shared by the skeleton and the full render: close button, hero (backdrop, trailer layer,
+    // logo or title) with the action and right-hand slots, and the body
+    function renderModalFrameHtml(item, actionsHtml, rightHtml, bodyHtml) {
+        const backdropImg = getModalHeroFallbacks(item)[0] || '';
         const logo = imgUrl(item, 'Logo', 400);
-        modal.dataset.skeletonItemId = item.Id || '';
-        modal.innerHTML = `
+        return `
             <button class="nf-modal-close" id="nf-modal-close" aria-label="Close">${ICONS.close}</button>
             <div class="nf-modal-hero">
                 ${backdropImg ? `<img class="nf-modal-hero-img" src="${esc(backdropImg)}" alt="${esc(item.Name)}">` : ''}
@@ -3892,12 +3887,19 @@
                 <div class="nf-modal-hero-overlay">
                     <div>
                         ${logo ? `<img class="nf-modal-logo" src="${esc(logo)}" alt="${esc(item.Name)}">` : `<h2 class="nf-modal-title">${esc(item.Name)}</h2>`}
-                        <div id="nf-modal-hero-actions"></div>
+                        <div id="nf-modal-hero-actions">${actionsHtml}</div>
                     </div>
-                    <div id="nf-modal-hero-right"></div>
+                    <div id="nf-modal-hero-right">${rightHtml}</div>
                 </div>
             </div>
-            <div class="nf-modal-body" id="nf-modal-body">
+            <div class="nf-modal-body" id="nf-modal-body">${bodyHtml}</div>
+        `;
+    }
+
+    function renderModalSkeleton(item) {
+        const modal = document.getElementById('nf-modal');
+        modal.dataset.skeletonItemId = item.Id || '';
+        modal.innerHTML = renderModalFrameHtml(item, '', '', `
                 <div class="nf-modal-grid">
                     <div>
                         <div class="nf-shimmer-block" style="height:20px;width:55%;margin-bottom:14px;"></div>
@@ -3911,8 +3913,7 @@
                         <div class="nf-shimmer-block" style="height:14px;width:60%;"></div>
                     </div>
                 </div>
-            </div>
-        `;
+            `);
         wireModalHeroFallback(modal, item);
         document.getElementById('nf-modal-close')?.addEventListener('click', () => closeModal());
     }
@@ -3922,9 +3923,7 @@
         const modal = document.getElementById('nf-modal');
         if (!item || !modal) return;
 
-        const fallbacks = getModalHeroFallbacks(item);
-        const backdropImg = fallbacks[0] || '';
-        const logo = imgUrl(item, 'Logo', 400);
+        const backdropImg = getModalHeroFallbacks(item)[0] || '';
         const isFav = state.favoriteIds.has(item.Id);
         const isLiked = state.likedIds.has(item.Id);
         const isPlayed = !!(item.UserData && item.UserData.Played);
@@ -3940,7 +3939,7 @@
 
         const actionsHtml = `
             <div class="nf-hero-actions">
-                <button class="nf-btn nf-btn-play" id="nf-modal-play" type="button">${ICONS.play} <span>${esc(cta.label)}</span></button>
+                <button class="nf-btn nf-btn-play" id="nf-modal-play" type="button">${playLabelHtml(cta.label)}</button>
                 <button class="nf-btn-circle nf-tooltip-btn ${isFav ? 'active' : ''}" id="nf-modal-fav" data-nf-fav-btn="${item.Id}" data-tooltip="${isFav ? 'Remove from My List' : 'Add to My List'}" type="button">${isFav ? ICONS.check : ICONS.plus}</button>
                 <button class="nf-btn-circle nf-tooltip-btn ${isLiked ? 'active' : ''}" id="nf-modal-like" data-nf-like-btn="${item.Id}" data-tooltip="${isLiked ? 'Liked' : 'I like this'}" type="button">${isLiked ? ICONS.thumbUpFill : ICONS.thumbUp}</button>
                 <button class="nf-btn-circle nf-tooltip-btn ${isPlayed ? 'active watched-active' : ''}" id="nf-modal-watched" data-nf-watched-btn="${item.Id}" data-tooltip="${isPlayed ? 'Watched (click to undo)' : 'Mark watched'}" type="button">${isPlayed ? ICONS.eyeCheck : ICONS.eye}</button>
@@ -4013,24 +4012,7 @@
             }
         } else {
             modal.dataset.skeletonItemId = item.Id || '';
-            modal.innerHTML = `
-                <button class="nf-modal-close" id="nf-modal-close" aria-label="Close">${ICONS.close}</button>
-
-                <div class="nf-modal-hero">
-                    ${backdropImg ? `<img class="nf-modal-hero-img" src="${esc(backdropImg)}" alt="${esc(item.Name)}">` : ''}
-                    <div class="nf-modal-trailer-layer" id="nf-modal-trailer-layer"></div>
-                    <div class="nf-modal-hero-gradient"></div>
-                    <div class="nf-modal-hero-overlay">
-                        <div>
-                            ${logo ? `<img class="nf-modal-logo" src="${esc(logo)}" alt="${esc(item.Name)}">` : `<h2 class="nf-modal-title">${esc(item.Name)}</h2>`}
-                            <div id="nf-modal-hero-actions">${actionsHtml}</div>
-                        </div>
-                        <div id="nf-modal-hero-right">${rightHtml}</div>
-                    </div>
-                </div>
-
-                <div class="nf-modal-body" id="nf-modal-body">${bodyHtml}</div>
-            `;
+            modal.innerHTML = renderModalFrameHtml(item, actionsHtml, rightHtml, bodyHtml);
             wireModalHeroFallback(modal, item);
             // The in-place patch above keeps the skeleton's close button and its listener
             document.getElementById('nf-modal-close')?.addEventListener('click', () => closeModal());
@@ -4255,13 +4237,7 @@
         const el = buildTrailerElement(trailer, state.modalMuted);
         if (!el) return;
         layer.appendChild(el);
-
-        if (el.tagName === 'VIDEO') {
-            el.addEventListener('playing', () => layer.classList.add('playing'), { once: true });
-            el.play().catch(() => {});
-        } else {
-            attachYouTubePlayingReveal(el, () => layer.classList.add('playing'));
-        }
+        startTrailer(el, () => layer.classList.add('playing'));
     }
 
     function wireModalEvents() {
@@ -4275,10 +4251,7 @@
         document.getElementById('nf-modal-watched')?.addEventListener('click', (e) => toggleWatched(item, e.currentTarget));
 
         document.getElementById('nf-modal-mute')?.addEventListener('click', () => {
-            state.modalMuted = !state.modalMuted;
-            const btn = document.getElementById('nf-modal-mute');
-            if (btn) btn.innerHTML = state.modalMuted ? ICONS.volumeOff : ICONS.volumeOn;
-            setTrailerMuted(document.getElementById('nf-modal-trailer-layer'), state.modalMuted);
+            toggleTrailerMute('modalMuted', 'nf-modal-mute', document.getElementById('nf-modal-trailer-layer'));
         });
 
         document.getElementById('nf-modal-replay')?.addEventListener('click', () => {
@@ -4320,14 +4293,13 @@
             const epList = document.getElementById('nf-episode-list');
             if (epList) epList.innerHTML = '<div style="padding:20px;display:flex;justify-content:center;"><div class="nf-spinner"></div></div>';
             try {
-                const res = await apiFetch(`/Shows/${item.Id}/Episodes?SeasonId=${seasonId}&UserId=${getUserId()}&Fields=Overview,RunTimeTicks,OfficialRating,CommunityRating,PremiereDate,UserData,MediaStreams,MediaSources`);
+                const res = await fetchSeasonEpisodes(item.Id, seasonId, getUserId(), true);
                 state.modalEpisodes = (res && res.Items) ? res.Items : [];
                 const tracksSlot = document.getElementById('nf-modal-tracks-slot');
                 if (tracksSlot) {
-                    const tmp = document.createElement('div');
-                    tmp.innerHTML = renderModalTrackSelectorHtml(item);
-                    if (tmp.firstElementChild) {
-                        tracksSlot.replaceWith(tmp.firstElementChild);
+                    const newSlot = htmlToElement(renderModalTrackSelectorHtml(item));
+                    if (newSlot) {
+                        tracksSlot.replaceWith(newSlot);
                         wireModalTrackSelectors(item);
                     }
                 }
@@ -4465,7 +4437,7 @@
                 }
                 if (state.modalItem && state.modalItem.Type === 'Series' && state.modalSelectedSeasonId) {
                     const uid = getUserId();
-                    const epsRes = await apiFetch(`/Shows/${state.modalItem.Id}/Episodes?SeasonId=${state.modalSelectedSeasonId}&UserId=${uid}&Fields=Overview,RunTimeTicks,OfficialRating,CommunityRating,PremiereDate,UserData`).catch(() => null);
+                    const epsRes = await fetchSeasonEpisodes(state.modalItem.Id, state.modalSelectedSeasonId, uid, false).catch(() => null);
                     if (epsRes && Array.isArray(epsRes.Items) && state.modalItem) {
                         state.modalEpisodes = epsRes.Items;
                         const epList = document.getElementById('nf-episode-list');
