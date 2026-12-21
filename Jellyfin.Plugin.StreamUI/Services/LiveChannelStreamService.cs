@@ -174,13 +174,13 @@ public sealed class LiveChannelStreamService : IDisposable
     }
 
     /// <summary>
-    /// Ensures a shared HLS session is running for the channel's current broadcast segment and returns
+    /// Ensures a shared HLS session is running for the broadcast segment the viewer was tuned to and returns
     /// a wall-clock-synchronized live HLS playlist (.m3u8) with signed relative segment URLs.
     /// </summary>
     internal async Task<LivePlaylist> GetLivePlaylistAsync(
         string channelId,
         bool commercialsEnabled,
-        string? expectedSegmentKey,
+        string segmentKey,
         string querySuffix,
         CancellationToken cancellationToken)
     {
@@ -193,14 +193,18 @@ public sealed class LiveChannelStreamService : IDisposable
                 return new LivePlaylist(PlaylistStatus.NotAvailable);
             }
 
-            // Prefer the session of the segment the viewer was tuned to: a viewer polling the tail end of a segment that
-            // just crossed into a break gets its finishing playlist (with #EXT-X-ENDLIST) instead of a player instance
-            // whose MEDIA-SEQUENCE is reset mid-stream.
-            var session = string.IsNullOrWhiteSpace(expectedSegmentKey) ? null : JoinRunningSession(chKey, expectedSegmentKey);
+            // A running session keeps serving its segment to the end, so a viewer polling the tail of a segment that just
+            // crossed into a break still gets its finishing playlist (with #EXT-X-ENDLIST).
+            var session = JoinRunningSession(chKey, segmentKey);
             if (session is null)
             {
+                // A new session starts only for the segment that is on air right now. Once another one is, the viewer
+                // has to tune again; a playlist of the next segment would reset MEDIA-SEQUENCE in the running player.
                 var target = _resolveTarget(channelId, UtcNow, commercialsEnabled);
-                if (target is null || string.IsNullOrWhiteSpace(target.FilePath) || !File.Exists(target.FilePath))
+                if (target is null
+                    || !string.Equals(target.SegmentKey, segmentKey, StringComparison.Ordinal)
+                    || string.IsNullOrWhiteSpace(target.FilePath)
+                    || !File.Exists(target.FilePath))
                 {
                     return new LivePlaylist(PlaylistStatus.NotAvailable);
                 }
@@ -255,33 +259,50 @@ public sealed class LiveChannelStreamService : IDisposable
     }
 
     /// <summary>
-    /// Resolves a segment or init file path for an active/grace-period session with strict filename validation.
+    /// Opens an init or media segment of a running session, or returns null when the session does not belong to this
+    /// channel, ads setting and broadcast segment, or no longer has the file.
     /// </summary>
-    public string? TryGetSegmentPath(string sessionId, string fileName)
+    internal FileStream? OpenSegment(
+        string channelId,
+        bool commercialsEnabled,
+        string segmentKey,
+        string sessionId,
+        string fileName)
     {
-        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(fileName))
-        {
-            return null;
-        }
-
         if (!SafeSegmentFileRegex.IsMatch(fileName))
         {
             return null;
         }
 
-        ChannelSession? session;
+        string workDir;
         lock (_sync)
         {
-            if (!_sessions.TryGetValue(sessionId, out session))
+            if (!_sessions.TryGetValue(sessionId, out var session)
+                || !string.Equals(session.ChannelKey, BuildChannelKey(channelId, commercialsEnabled), StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(session.Target.SegmentKey, segmentKey, StringComparison.Ordinal))
             {
                 return null;
             }
 
             session.LastAccessUtc = UtcNow;
+            workDir = session.WorkDir;
         }
 
-        var fullPath = Path.Combine(session.WorkDir, fileName);
-        return File.Exists(fullPath) ? fullPath : null;
+        try
+        {
+            // Opened here rather than handed out as a path: the cleanup may delete the file at any moment
+            return new FileStream(
+                Path.Combine(workDir, fileName),
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 64 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 
     private static string BuildChannelKey(string channelId, bool commercialsEnabled) =>
@@ -500,9 +521,8 @@ public sealed class LiveChannelStreamService : IDisposable
         // Stop encoding shortly after this broadcast segment ends so breaks don't overrun
         if (target.RemainingSec > 1)
         {
-            var maxEncodeSec = Math.Min(target.RemainingSec + 10.0, 14400.0);
             args.Add("-t");
-            args.Add(maxEncodeSec.ToString("F2", CultureInfo.InvariantCulture));
+            args.Add((target.RemainingSec + 10.0).ToString("F2", CultureInfo.InvariantCulture));
         }
 
         args.Add("-map_metadata");

@@ -23,8 +23,10 @@ public class LiveTvController : ControllerBase
 {
     // Per-process HMAC key for the signed stream and commercial URLs.
     private static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
-    private static readonly TimeSpan StreamSignatureLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan CommercialSignatureLifetime = TimeSpan.FromMinutes(15);
+
+    // How long a stream link outlives its broadcast segment, for viewers who are a little behind the live edge
+    private static readonly TimeSpan StreamLinkGrace = TimeSpan.FromMinutes(1);
 
     private readonly BroadcastScheduleService _broadcastSchedule;
     private readonly LiveChannelStreamService _liveStreams;
@@ -59,16 +61,17 @@ public class LiveTvController : ControllerBase
     public ActionResult TuneTvChannel([FromRoute] string channelId, [FromQuery] bool? commercials = null)
     {
         Response.Headers.CacheControl = "no-cache";
+        var now = DateTime.UtcNow;
         var result = _broadcastSchedule.TuneChannel(
             channelId,
-            DateTime.UtcNow,
-            index => Sign(CommercialPayload(index), CommercialSignatureLifetime),
+            now,
+            index => Sign(CommercialPayload(index), now + CommercialSignatureLifetime),
             commercials,
             (resolvedChannelId, commEnabled, segKey) =>
             {
-                var (exp, sig) = Sign(StreamPayload(resolvedChannelId, commEnabled), StreamSignatureLifetime);
-                var cFlag = commEnabled ? "1" : "0";
-                var url = $"/StreamUI/tv/stream/{Uri.EscapeDataString(resolvedChannelId)}/live.m3u8?c={cFlag}&seg={Uri.EscapeDataString(segKey)}&exp={exp}&sig={Uri.EscapeDataString(sig)}";
+                var target = _broadcastSchedule.ResolveSharedStreamTarget(resolvedChannelId, now, commEnabled);
+                var url = $"/StreamUI/tv/stream/{Uri.EscapeDataString(resolvedChannelId)}/live.m3u8"
+                    + StreamLinkQuery(resolvedChannelId, commEnabled, segKey, StreamLinkExpiry(target, segKey, now));
                 var activeBase = _liveStreams.GetActiveSessionBaseOffset(resolvedChannelId, commEnabled, segKey);
                 return (url, activeBase);
             });
@@ -89,18 +92,19 @@ public class LiveTvController : ControllerBase
     public async Task<ActionResult> GetSharedLivePlaylist(
         [FromRoute] string channelId,
         [FromQuery] int c = 1,
-        [FromQuery] string? seg = null,
+        [FromQuery] string seg = "",
         [FromQuery] long exp = 0,
         [FromQuery] string sig = "",
         CancellationToken cancellationToken = default)
     {
         var commercialsEnabled = c != 0;
-        if (!Verify(StreamPayload(channelId, commercialsEnabled), exp, sig))
+        if (!Verify(StreamPayload(channelId, commercialsEnabled, seg), exp, sig, DateTime.UtcNow))
         {
             return Unauthorized();
         }
 
-        var querySuffix = $"?c={(commercialsEnabled ? "1" : "0")}&exp={exp}&sig={Uri.EscapeDataString(sig)}";
+        // The segment URLs inside the playlist carry the same signature
+        var querySuffix = StreamLinkQuery(commercialsEnabled, seg, exp, sig);
         var playlist = await _liveStreams
             .GetLivePlaylistAsync(channelId, commercialsEnabled, seg, querySuffix, cancellationToken)
             .ConfigureAwait(false);
@@ -129,23 +133,24 @@ public class LiveTvController : ControllerBase
         [FromRoute] string sessionId,
         [FromRoute] string fileName,
         [FromQuery] int c = 1,
+        [FromQuery] string seg = "",
         [FromQuery] long exp = 0,
         [FromQuery] string sig = "")
     {
         var commercialsEnabled = c != 0;
-        if (!Verify(StreamPayload(channelId, commercialsEnabled), exp, sig))
+        if (!Verify(StreamPayload(channelId, commercialsEnabled, seg), exp, sig, DateTime.UtcNow))
         {
             return Unauthorized();
         }
 
-        var path = _liveStreams.TryGetSegmentPath(sessionId, fileName);
-        if (path is null)
+        var file = _liveStreams.OpenSegment(channelId, commercialsEnabled, seg, sessionId, fileName);
+        if (file is null)
         {
             return NotFound();
         }
 
         Response.Headers.CacheControl = "public, max-age=30";
-        return PhysicalFile(path, "video/mp4", enableRangeProcessing: true);
+        return File(file, "video/mp4", enableRangeProcessing: true);
     }
 
     /// <summary>
@@ -156,7 +161,7 @@ public class LiveTvController : ControllerBase
     [AllowAnonymous]
     public ActionResult StreamCommercial([FromRoute] int index, [FromQuery] long exp = 0, [FromQuery] string sig = "")
     {
-        if (!Verify(CommercialPayload(index), exp, sig))
+        if (!Verify(CommercialPayload(index), exp, sig, DateTime.UtcNow))
         {
             return Unauthorized();
         }
@@ -178,20 +183,41 @@ public class LiveTvController : ControllerBase
         return PhysicalFile(clip.FilePath, mime, enableRangeProcessing: true);
     }
 
-    private static string StreamPayload(string channelId, bool commercialsEnabled) =>
-        $"stream:{channelId}:{(commercialsEnabled ? 1 : 0)}";
+    /// <summary>
+    /// When a stream link expires: shortly after its broadcast segment ends, however long that is, so a viewer can watch
+    /// a programme of several hours on one link.
+    /// </summary>
+    internal static DateTime StreamLinkExpiry(BroadcastScheduleService.SharedStreamTarget? target, string segmentKey, DateTime utcNow)
+    {
+        var onAir = target is not null && string.Equals(target.SegmentKey, segmentKey, StringComparison.Ordinal);
+        return utcNow.AddSeconds(onAir ? target!.RemainingSec : 0) + StreamLinkGrace;
+    }
+
+    /// <summary>The query string of a signed link to one channel, ads setting and broadcast segment.</summary>
+    internal static string StreamLinkQuery(string channelId, bool commercialsEnabled, string segmentKey, DateTime expiresUtc)
+    {
+        var (exp, sig) = Sign(StreamPayload(channelId, commercialsEnabled, segmentKey), expiresUtc);
+        return StreamLinkQuery(commercialsEnabled, segmentKey, exp, sig);
+    }
+
+    private static string StreamLinkQuery(bool commercialsEnabled, string segmentKey, long exp, string sig) =>
+        $"?c={(commercialsEnabled ? "1" : "0")}&seg={Uri.EscapeDataString(segmentKey)}&exp={exp}&sig={Uri.EscapeDataString(sig)}";
+
+    // The segment key comes last because it contains colons itself; channel ids don't
+    private static string StreamPayload(string channelId, bool commercialsEnabled, string segmentKey) =>
+        $"stream:{channelId}:{(commercialsEnabled ? 1 : 0)}:{segmentKey}";
 
     private static string CommercialPayload(int index) => $"{index}";
 
-    private static (long Exp, string Sig) Sign(string payload, TimeSpan lifetime)
+    private static (long Exp, string Sig) Sign(string payload, DateTime expiresUtc)
     {
-        var exp = DateTimeOffset.UtcNow.Add(lifetime).ToUnixTimeSeconds();
+        var exp = new DateTimeOffset(expiresUtc, TimeSpan.Zero).ToUnixTimeSeconds();
         return (exp, ComputeSignature(payload, exp));
     }
 
-    private static bool Verify(string payload, long exp, string sig)
+    private static bool Verify(string payload, long exp, string sig, DateTime utcNow)
     {
-        if (string.IsNullOrWhiteSpace(sig) || exp < DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+        if (string.IsNullOrWhiteSpace(sig) || exp < new DateTimeOffset(utcNow, TimeSpan.Zero).ToUnixTimeSeconds())
         {
             return false;
         }
