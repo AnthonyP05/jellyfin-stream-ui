@@ -211,6 +211,28 @@ public class StreamSessionTests(FakeEncoder encoder)
     }
 
     [UnixFact]
+    public async Task ThePlaylistSaysWhenItsFirstSegmentIsOnAir()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Long);
+        var start = tv.Time.UtcNow;
+        Assert.Equal(start, FirstSegmentDate(await tv.Watch("ch-1")));
+
+        // 30 s in, the window of ten 1.5 s segments ends at 33 s and so begins at 18 s
+        tv.Time.Advance(30);
+        var playlist = await tv.Watch("ch-1");
+
+        Assert.Contains("#EXT-X-MEDIA-SEQUENCE:12\n", playlist.Content!.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Equal(start.AddSeconds(18), FirstSegmentDate(playlist));
+    }
+
+    private static DateTime FirstSegmentDate(LivePlaylist playlist)
+    {
+        const string Tag = "#EXT-X-PROGRAM-DATE-TIME:";
+        var line = Assert.Single(playlist.Content!.Split('\n'), l => l.StartsWith(Tag, StringComparison.Ordinal));
+        return DateTime.Parse(line[Tag.Length..].Trim(), null, System.Globalization.DateTimeStyles.RoundtripKind);
+    }
+
+    [UnixFact]
     public async Task DisposingEndsAllProcesses()
     {
         var tv = new StreamHarness(encoder, encoder.Working);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Jellyfin.Plugin.StreamUI.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -43,25 +44,18 @@ internal sealed class ManualTime : TimeProvider
 /// </summary>
 public sealed class FakeEncoder : IDisposable
 {
-    private const string WriteStream = """
-        echo $$ > pid
-        for i in 0 1 2; do printf data$i > seg$i.mp4; done
-        printf data > init.mp4
-        printf '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1.0,\nseg0.mp4\n#EXTINF:1.0,\nseg1.mp4\n#EXTINF:1.0,\nseg2.mp4\n' > index.tmp
-        mv index.tmp index.m3u8
-        """;
-
     public FakeEncoder()
     {
         Root = Directory.CreateTempSubdirectory("sui-stream-tests").FullName;
         MediaFile = Path.Combine(Root, "programme.mkv");
         File.WriteAllText(MediaFile, "not a real video");
 
-        Working = WriteScript("working", $"{WriteStream}\nread line\n");
-        Slow = WriteScript("slow", $"sleep 0.6\n{WriteStream}\nread line\n");
+        Working = WriteScript("working", $"{WriteStream()}\nread line\n");
+        Long = WriteScript("long", $"{WriteStream(40, 1.5)}\nread line\n");
+        Slow = WriteScript("slow", $"sleep 0.6\n{WriteStream()}\nread line\n");
         Failing = WriteScript("failing", "echo broken >&2\nexit 1\n");
-        FailingWithVaapi = WriteScript("failing-vaapi", $"case \"$*\" in *h264_vaapi*) exit 1;; esac\n{WriteStream}\nread line\n");
-        StuckWithVaapi = WriteScript("stuck-vaapi", $"case \"$*\" in *h264_vaapi*) read line; exit 0;; esac\n{WriteStream}\nread line\n");
+        FailingWithVaapi = WriteScript("failing-vaapi", $"case \"$*\" in *h264_vaapi*) exit 1;; esac\n{WriteStream()}\nread line\n");
+        StuckWithVaapi = WriteScript("stuck-vaapi", $"case \"$*\" in *h264_vaapi*) read line; exit 0;; esac\n{WriteStream()}\nread line\n");
     }
 
     public string Root { get; }
@@ -69,6 +63,9 @@ public sealed class FakeEncoder : IDisposable
     public string MediaFile { get; }
 
     public string Working { get; }
+
+    /// <summary>Gets a script that writes 40 segments of 1.5 seconds.</summary>
+    public string Long { get; }
 
     public string Slow { get; }
 
@@ -80,6 +77,20 @@ public sealed class FakeEncoder : IDisposable
     public string StuckWithVaapi { get; }
 
     public void Dispose() => Directory.Delete(Root, recursive: true);
+
+    private static string WriteStream(int segments = 3, double seconds = 1) =>
+        $$"""
+        echo $$ > pid
+        printf data > init.mp4
+        printf '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n' > index.tmp
+        i=0
+        while [ $i -lt {{segments}} ]; do
+          printf data$i > seg$i.mp4
+          printf '#EXTINF:{{seconds.ToString(CultureInfo.InvariantCulture)}},\nseg%d.mp4\n' $i >> index.tmp
+          i=$((i+1))
+        done
+        mv index.tmp index.m3u8
+        """;
 
     private string WriteScript(string name, string body)
     {

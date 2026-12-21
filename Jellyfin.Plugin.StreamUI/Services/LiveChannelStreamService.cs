@@ -205,7 +205,8 @@ public sealed class LiveChannelStreamService : IDisposable
             {
                 // A new session starts only for the segment that is on air right now. Once another one is, the viewer
                 // has to tune again; a playlist of the next segment would reset MEDIA-SEQUENCE in the running player.
-                var target = _resolveTarget(channelId, UtcNow, commercialsEnabled);
+                var onAirUtc = UtcNow;
+                var target = _resolveTarget(channelId, onAirUtc, commercialsEnabled);
                 if (target is null
                     || !string.Equals(target.SegmentKey, segmentKey, StringComparison.Ordinal)
                     || string.IsNullOrWhiteSpace(target.FilePath)
@@ -214,7 +215,7 @@ public sealed class LiveChannelStreamService : IDisposable
                     return new LivePlaylist(PlaylistStatus.NotAvailable);
                 }
 
-                session = JoinOrStartSession(chKey, target);
+                session = JoinOrStartSession(chKey, target, onAirUtc);
                 if (session is null)
                 {
                     return new LivePlaylist(PlaylistStatus.TryAgain);
@@ -365,9 +366,9 @@ public sealed class LiveChannelStreamService : IDisposable
         }
     }
 
-    // Returns null when no slot is free. The new session is registered before its process starts, so concurrent
+    // `onAirUtc` is the time `target` was resolved for. Returns null when no slot is free. The new session is registered before its process starts, so concurrent
     // requests join it, the slot count stays right, and the orphan sweep knows its folder.
-    private ChannelSession? JoinOrStartSession(string chKey, BroadcastScheduleService.SharedStreamTarget target)
+    private ChannelSession? JoinOrStartSession(string chKey, BroadcastScheduleService.SharedStreamTarget target, DateTime onAirUtc)
     {
         ChannelSession session;
         lock (_sync)
@@ -405,7 +406,7 @@ public sealed class LiveChannelStreamService : IDisposable
 
             var sessionId = Guid.NewGuid().ToString("N")[..12];
             var useVaapi = _vaapiDevicePresent && !target.IsH264CopySafe && _vaapiHealth.CanUse(target.FilePath, now);
-            session = new ChannelSession(sessionId, chKey, target, Path.Combine(_rootTempDir, sessionId), useVaapi, now);
+            session = new ChannelSession(sessionId, chKey, target, Path.Combine(_rootTempDir, sessionId), useVaapi, onAirUtc);
             session.Join(now);
             _sessions[sessionId] = session;
         }
@@ -781,6 +782,12 @@ public sealed class LiveChannelStreamService : IDisposable
         sb.Append("#EXT-X-MEDIA-SEQUENCE:").AppendLine(slice[0].Seq.ToString(CultureInfo.InvariantCulture));
         sb.Append("#EXT-X-MAP:URI=\"").Append(session.SessionId).Append("/init.mp4").Append(querySuffix).AppendLine("\"");
 
+        // When the first segment of the window is on air. A player's own clock starts wherever it joined the stream, so
+        // the client needs this date to know its position in the programme and time the captions.
+        var firstSegmentUtc = session.StartedUtc.AddSeconds(slice[0].EndSec - slice[0].Duration);
+        sb.Append("#EXT-X-PROGRAM-DATE-TIME:")
+            .AppendLine(firstSegmentUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+
         foreach (var seg in slice)
         {
             sb.Append("#EXTINF:").Append(seg.Duration.ToString("F6", CultureInfo.InvariantCulture)).AppendLine(",");
@@ -1118,22 +1125,25 @@ public sealed class LiveChannelStreamService : IDisposable
             BroadcastScheduleService.SharedStreamTarget target,
             string workDir,
             bool usesVaapi,
-            DateTime nowUtc)
+            DateTime startedUtc)
         {
             SessionId = sessionId;
             ChannelKey = channelKey;
             Target = target;
             WorkDir = workDir;
             UsesVaapi = usesVaapi;
-            StartedUtc = nowUtc;
-            LastAccessUtc = nowUtc;
+            StartedUtc = startedUtc;
+            LastAccessUtc = startedUtc;
         }
 
         public string SessionId { get; }
         public string ChannelKey { get; }
         public BroadcastScheduleService.SharedStreamTarget Target { get; }
         public string WorkDir { get; }
+
+        /// <summary>Gets the moment the stream's first frame (<c>Target.MediaOffsetSec</c>) is on air.</summary>
         public DateTime StartedUtc { get; }
+
         public bool UsesVaapi { get; }
 
         // Request bookkeeping: read and written only while the service's lock is held
