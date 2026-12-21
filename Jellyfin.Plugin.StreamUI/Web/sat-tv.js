@@ -77,6 +77,8 @@
         mobileView: 'cards', // 'cards' | 'grid' on <= 860px mobile
         searchQuery: '',
         searchTimer: null,
+        digitHudTimer: null,
+        lastMismatchSyncAt: 0,
         guideFetchedAt: 0,
         cueCache: new Map(),
         hlsLoading: false,
@@ -85,7 +87,7 @@
         tuneAbort: null,
         guideRefreshTimer: null,
         switchToken: 0,
-        iosStallTimer: null,
+        stallTimer: null,
         deps: null
     };
 
@@ -152,7 +154,7 @@
         if (!sat.open) return;
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
-        // Direct channel number typing (e.g. 204) just like a 2012 satellite remote!
+        // Direct channel number typing (e.g. 204), like a 2012 satellite remote
         if (/^[0-9]$/.test(e.key)) {
             sat.digitBuffer = (sat.digitBuffer + e.key).slice(-3);
             showDigitHud(sat.digitBuffer);
@@ -222,7 +224,8 @@
         document.body.classList.add('nf-sat-open');
         pushHistory('sat-guide');
 
-        // Synchronously prime Web Audio while still inside the user's tap gesture so mobile never blocks sound!
+        // Create and close a throwaway AudioContext while still inside the user's tap, meant to unlock audio on mobile.
+        // Unverified: the context closes at once, and the EQ graph later creates its own (never on iOS).
         try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx && !sat.audioGraph) {
@@ -480,7 +483,8 @@
             const source = ctx.createMediaElementSource(video);
             const eq = sat.eqEnabled ? EQ_ON : EQ_OFF;
 
-            // AGC pre-gain (ramps up to +20dB on quiet 5.1 shows, cuts loud commercials down)
+            // AGC pre-gain: the AGC loop ramps it up to +20 dB (x10) on quiet 5.1 shows and cuts loud commercials down;
+            // applyAudioEqMode() clamps it to x4 when it re-applies the EQ
             const preGain = ctx.createGain();
             preGain.gain.value = eq.preGain;
 
@@ -560,7 +564,7 @@
 
     function runAudioAgcTick() {
         const g = sat.audioGraph;
-        // Skip client-side Web Audio AGC when playing a shared stream that already has server-side broadcast EQ baked in!
+        // Skip client-side Web Audio AGC when playing a shared stream that already has server-side broadcast EQ baked in
         if (!g || !sat.eqEnabled || sat.usingServerEq || !g.video || g.video.paused || g.video.muted || g.ctx.state !== 'running') return;
 
         g.analyser.getFloatTimeDomainData(g.buf);
@@ -602,7 +606,7 @@
         const g = sat.audioGraph;
         if (g && g.fadeGain && g.ctx) {
             const now = g.ctx.currentTime;
-            // Only ramp audio up if we actually faded out at a show/break boundary (keeps back-to-back ads crisp!)
+            // Only ramp audio up if we actually faded out at a show/break boundary (keeps back-to-back ads crisp)
             if (g.fadeGain.gain.value < 0.85) {
                 g.fadeGain.gain.cancelScheduledValues(now);
                 g.fadeGain.gain.setValueAtTime(Math.max(0.0001, g.fadeGain.gain.value), now);
@@ -651,7 +655,7 @@
         syncEqButtons();
         const { cur } = currentSegment();
         const hasShared = !!(cur && cur.sharedStream && cur.sharedStream.url && !cur._disableSharedStream);
-        // Re-tune cleanly when switching into or out of a server-EQ shared stream (makes Vol EQ work identically on iOS too!)
+        // Re-tune cleanly when switching into or out of a server-EQ shared stream (so Vol EQ works the same on iOS)
         if (sat.open && sat.tunedChannelId && (sat.usingServerEq || (sat.eqEnabled && hasShared))) {
             triggerBroadcastFadeOut(0.2);
             tuneChannel(sat.tunedChannelId, sat.mode === 'fullscreen', { silentSegment: true });
@@ -807,7 +811,7 @@
             sat.captionBaseOffsetSec = Number(pb.offsetSec || 0);
             renderCaptionCueForTime();
         } catch {
-            // If Jellyfin cannot extract text VTT for this file, smoothly fall back to per-viewer burn-in!
+            // If Jellyfin cannot extract text VTT for this file, fall back to per-viewer burn-in
             if (token === sat.captionFetchToken && sat.open && sat.captionsEnabled && sat.burnInFallbackItemId !== pb.itemId) {
                 sat.burnInFallbackItemId = pb.itemId;
                 if (sat.tunedChannelId) {
@@ -834,7 +838,7 @@
 
         if (sub && (!sub.isText || (pb && sat.burnInFallbackItemId === pb.itemId)) && sat.tunedChannelId) {
             syncCaptionButtons();
-            // Image-only subtitle (PGS/VobSub) or burn-in stream: re-tune THIS viewer only with burn-in on/off
+            // Image-only subtitle (PGS/VobSub) or burn-in stream: re-tune this viewer only, with burn-in on/off
             triggerBroadcastFadeOut(0.22);
             tuneChannel(sat.tunedChannelId, sat.mode === 'fullscreen');
             return;
@@ -903,7 +907,7 @@
         const iosClass = IS_IOS ? 'is-ios' : '';
         root.innerHTML = `
             <div class="nf-sat-shell ${iosClass}" id="nf-sat-shell">
-                <!-- Persistent Video Stage (PiP inside Guide OR Full-Screen Live TV!) -->
+                <!-- Persistent video stage (PiP inside the guide, or full-screen Live TV) -->
                 <div class="nf-sat-stage" id="nf-sat-stage">
                     <div class="nf-sat-video-box" id="nf-sat-video-box">
                         <video id="nf-sat-video" class="nf-sat-video" autoplay playsinline webkit-playsinline="true" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs="></video>
@@ -987,7 +991,7 @@
 
                     <div class="nf-sat-grid-wrap" id="nf-sat-grid-wrap"></div>
 
-                    <!-- Mobile Live TV Bottom Navigation Bar (matches main Stream UI bottom nav!) -->
+                    <!-- Mobile Live TV bottom navigation bar (matches the main Stream UI bottom nav) -->
                     <nav class="nf-sat-mob-bnav" aria-label="Live TV Controls">
                         <button class="nf-sat-bnav-btn" id="nf-sat-mob-cc" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 10a2.5 2.5 0 1 0 0 4"/><path d="M16 10a2.5 2.5 0 1 0 0 4"/></svg>
@@ -1046,7 +1050,7 @@
             pulseOsd();
         }
 
-        // Smooth GPU-accelerated FLIP zoom animation between PiP and Full Screen!
+        // FLIP zoom animation (transform only) between PiP and full screen
         if (animateFlip && firstRect && firstRect.width > 20 && firstRect.height > 20) {
             const lastRect = videoBox.getBoundingClientRect();
             if (lastRect.width > 20 && lastRect.height > 20) {
@@ -1240,7 +1244,7 @@
 
     function wireShellEvents() {
         document.getElementById('nf-sat-exit')?.addEventListener('click', close);
-        // Full-Screen Exit returns cleanly to the Live TV Guide with the small previewer!
+        // The full-screen exit button returns to the guide and its small preview (its title still says "Exit Live TV")
         document.getElementById('nf-sat-fs-exit')?.addEventListener('click', switchToGuide);
         document.getElementById('nf-sat-watch-fs')?.addEventListener('click', switchToFullscreen);
         document.getElementById('nf-sat-pip-expand')?.addEventListener('click', switchToFullscreen);
@@ -1380,7 +1384,7 @@
         });
 
         const stage = document.getElementById('nf-sat-stage');
-        // Clicking anywhere on the stage OUTSIDE the OSD banner hides the OSD if visible (or shows it if hidden)
+        // Clicking anywhere on the stage outside the OSD banner hides the OSD if visible (or shows it if hidden)
         stage?.addEventListener('click', (e) => {
             if (satSwipeOccurred) {
                 satSwipeOccurred = false;
@@ -1397,8 +1401,8 @@
             }
         });
 
-        // Mobile touch swipe channel surfing (left/right OR up/down in fullscreen, left/right on sticky mobile video!)
-        // Non-passive touchmove prevents iOS Safari / WKWebView pull-to-refresh when swiping down to change channels!
+        // Mobile touch swipe channel surfing (left/right or up/down in fullscreen, left/right on the sticky mobile video)
+        // Non-passive touchmove prevents iOS Safari / WKWebView pull-to-refresh when swiping down to change channels
         let touchStartX = null;
         let touchStartY = null;
         let touchOnStage = false;
@@ -1566,8 +1570,8 @@
         if (!hud) return;
         hud.textContent = text;
         hud.classList.add('visible');
-        clearTimeout(showDigitHud._t);
-        showDigitHud._t = setTimeout(() => hud.classList.remove('visible'), 1600);
+        clearTimeout(sat.digitHudTimer);
+        sat.digitHudTimer = setTimeout(() => hud.classList.remove('visible'), 1600);
     }
 
     function triggerTuneFlash(channelLabel) {
@@ -1622,8 +1626,8 @@
     }
 
     function stopActiveVideo(clearSrc = true) {
-        clearTimeout(sat.iosStallTimer);
-        sat.iosStallTimer = null;
+        clearTimeout(sat.stallTimer);
+        sat.stallTimer = null;
         if (sat.hlsInstance) {
             try { sat.hlsInstance.destroy(); } catch { /* ignore */ }
             sat.hlsInstance = null;
@@ -1647,14 +1651,14 @@
     }
 
     // ----------------------------------------------------------------------
-    // Live Broadcast Tuning (Real-Time Mid-Episode Seek + Commercial Breaks!)
+    // Live Broadcast Tuning (Real-Time Mid-Episode Seek + Commercial Breaks)
     // ----------------------------------------------------------------------
     async function tuneChannel(channelId, goFullscreen = false, options = {}) {
         if (!sat.open) return;
         const silentSegment = !!options.silentSegment;
         clearTimeout(sat.segmentTimer);
         clearTimeout(sat.fadeOutTimer);
-        // Immediately wipe previous channel's captions so stale cues never linger on channel flip!
+        // Immediately wipe previous channel's captions so stale cues never linger on channel flip
         clearCaptions();
 
         // Cancel any previous in-flight tune request so rapid channel surfing never races
@@ -1677,7 +1681,7 @@
         sat.selectedChannelId = channelId;
         highlightSelectedRow(!silentSegment);
 
-        // Immediately flash target channel badge & OSD ONLY on explicit channel flips (never on auto ad transitions!)
+        // Flash the target channel badge & OSD at once, only on explicit channel flips (never on automatic ad transitions)
         const quickCh = sat.channels.find(c => c.id === channelId);
         if (quickCh && !silentSegment) {
             triggerTuneFlash(`${quickCh.number}  ${quickCh.callSign}`);
@@ -1691,7 +1695,7 @@
                 if (!sat.open || controller.signal.aborted) return;
             }
             let data = null;
-            // Use pre-fetched next-channel tune JSON when fresh (< 8s) for ZERO network round-trip on channel surf!
+            // Use the prefetched next-channel tune when it is under 8 s old: no tune request for that channel surf
             if (sat.prefetchedTune
                 && sat.prefetchedTune.channelId === channelId
                 && sat.prefetchedTune.commercials === sat.commercialsEnabled
@@ -1714,7 +1718,7 @@
             if (!sat.open || sat.tunedChannelId !== channelId || controller.signal.aborted) return;
             sat.tuneData = data;
 
-            // Video-first priority: launch the new broadcast video stream IMMEDIATELY before updating OSD, badges, captions, or guide!
+            // Video first: start the new stream before updating the OSD, badges, captions and guide
             applyTunedBroadcast(data);
 
             requestAnimationFrame(() => {
@@ -1727,8 +1731,8 @@
             });
 
             const nextMs = Math.max(1500, Math.min(3600000, Math.ceil((data.current.remainingSec || 30) * 1000) + 250));
-            // Smooth 2012-2016 broadcast fade-to-black + audio dip ONLY when entering or leaving a commercial break
-            // (never fade out in the middle of back-to-back commercials!)
+            // Smooth 2012-2016 broadcast fade-to-black + audio dip only when entering or leaving a commercial break
+            // (never fade out in the middle of back-to-back commercials)
             const isBreakBoundary = (!!data.current.isCommercial) !== (!!data.nextIsCommercial);
             if (isBreakBoundary && nextMs > 1800) {
                 sat.fadeOutTimer = setTimeout(() => {
@@ -1747,7 +1751,6 @@
         }
     }
 
-    let lastMismatchSyncAt = 0;
     function syncGuideIfTuneMismatched(tuneData) {
         if (!tuneData || !tuneData.channel || !tuneData.current || !sat.channels.length) return;
         const cur = tuneData.current;
@@ -1763,8 +1766,8 @@
             || (cachedNow.title || '') !== (cur.title || '')
             || (cachedNow.episodeCode || '') !== (cur.episodeCode || '');
 
-        if (titleMismatch && (Date.now() - lastMismatchSyncAt) > 5000) {
-            lastMismatchSyncAt = Date.now();
+        if (titleMismatch && (Date.now() - sat.lastMismatchSyncAt) > 5000) {
+            sat.lastMismatchSyncAt = Date.now();
             refreshGuide().then(() => {
                 if (sat.open) {
                     renderEpgGrid();
@@ -1871,7 +1874,7 @@
             VideoCodec: o.videoCodec,
             AudioCodec: 'aac',
             AudioBitrate: '192000',
-            // WAN-friendly bitrate caps: <= 5 Mbps remuxes at 0% GPU/CPU; heavy > 5 Mbps movies/shows cap at 2.5 Mbps!
+            // WAN-friendly bitrate caps: 5 Mbps, or 2.5 Mbps for heavy files the server flags with needsBitrateCap
             VideoBitrate: pb.needsBitrateCap ? '2500000' : '5000000',
             MaxWidth: '1920',
             TranscodingMaxAudioChannels: '2'
@@ -1928,8 +1931,8 @@
             pipCh.textContent = `${data.channel.number} ${data.channel.callSign}`;
         }
 
-        // Immediately hide & pause the previous segment's video frame AND kill any stale Jellyfin FFmpeg transcode
-        // (keep src intact until reassigned so iOS Safari never flashes the empty-video white/black play button!)
+        // Hide & pause the previous segment's video frame at once and stop any stale Jellyfin FFmpeg transcode
+        // (keep src intact until reassigned so iOS Safari never flashes the empty-video white/black play button)
         const videoBox = document.getElementById('nf-sat-video-box');
         if (videoBox) videoBox.classList.add('switching');
         stopActiveVideo(false);
@@ -1955,7 +1958,7 @@
                 video.muted = sat.muted;
                 ensureAudioEq(video);
 
-                // Route commercials through the shared broadcast-EQ HLS stream when Vol EQ is ON so commercials match show loudness on iOS & all devices!
+                // Route commercials through the shared broadcast-EQ HLS stream when Vol EQ is on, so they match show loudness on every device
                 if (sat.eqEnabled && shared && shared.url && !cur._disableSharedStream) {
                     resetAudioAgcForNewChannel();
                     if (attachSharedHlsStream(video, `${base}${shared.url}`, cur)) {
@@ -1984,7 +1987,7 @@
             return;
         }
 
-        // Case 2: Live Show / Movie Broadcast (Exact Mid-Episode Offset!)
+        // Case 2: Live Show / Movie Broadcast (Exact Mid-Episode Offset)
         if (adPill) adPill.style.display = 'none';
         bumper.classList.remove('active');
         bumper.innerHTML = '';
@@ -1997,8 +2000,8 @@
         const ios = IS_IOS;
 
         // Shared on-demand per-channel HLS stream with server-side broadcast audio EQ:
-        // Used on ALL devices (iOS, Android, tablets, Desktop) when Vol EQ is ON and no image subtitle burn-in is needed!
-        // 2nd+ viewers on the same channel join in 0ms with 0 extra GPU load, and iOS gets identical broadcast loudness EQ!
+        // Used on all devices (iOS, Android, tablets, desktop) when Vol EQ is on and no subtitle burn-in is needed.
+        // Later viewers on the same channel join the stream that is already running, and iOS gets the same loudness EQ.
         if (sat.eqEnabled && !burnInSubs && shared && shared.url && !cur._disableSharedStream) {
             sat.captionDirectPlay = false;
             sat.captionBaseOffsetSec = Number(shared.baseOffsetSec ?? pb.offsetSec ?? 0);
@@ -2009,7 +2012,7 @@
             }
         }
 
-        // Fallback / Vol EQ OFF / Burn-in Subtitles path: proven Jellyfin per-viewer Direct Play or live.m3u8
+        // Fallback / Vol EQ off / burn-in subtitles path: Jellyfin per-viewer Direct Play, live.m3u8 or stream.mp4
         sat.usingServerEq = false;
         applyAudioEqMode();
         resetAudioAgcForNewChannel();
@@ -2027,9 +2030,9 @@
             video.src = `${base}/Videos/${pb.itemId}/stream?static=true&ApiKey=${encodeURIComponent(token)}`;
             attachSeekAndPlay(video, pb.offsetSec || 0, true);
         } else if (ios) {
-            // iOS AVPlayer: live.m3u8 with StartTimeTicks starts ONE single FFmpeg directly at live offset (0-segment IS live time!).
+            // iOS AVPlayer: live.m3u8 with StartTimeTicks starts one FFmpeg directly at the live offset (segment 0 is the live position).
             // For 'hev1' HEVC MP4s, 10-bit H.264, DV Profile 7, or post-break resumes, force clean VAAPI H.264
-            // transcode so Apple AVPlayer never silently stalls on missing hvcC global headers!
+            // transcode so Apple AVPlayer never silently stalls on missing hvcC global headers
             const forceH264 = !!(pb.iosNeedsTranscode || pb._iosForceH264);
             video.src = buildTranscodeUrl(base, 'live.m3u8', pb, {
                 deviceId: 'nf_sat_ios',
@@ -2041,8 +2044,8 @@
             });
             attachSeekAndPlay(video, 0, false, { iosHlsRemux: !forceH264 });
         } else if (window.Hls && window.Hls.isSupported() && !pb._forceMp4) {
-            // Laptop / Desktop / Android: 1-second live.m3u8 via self-hosted hls.js (starts in ~1s instead of waiting on 5s MP4 fragments,
-            // uses hardware HEVC stream-copy when browser supports 10-bit HEVC MSE, and cushions 18s for smooth playback states away!).
+            // Laptop / Desktop / Android: 1-second live.m3u8 segments via the self-hosted hls.js (starts in ~1 s instead of waiting
+            // for 5 s MP4 fragments), HEVC stream copy when the browser supports 10-bit HEVC in MSE, and an 18 s forward buffer.
             const useHevc = supportsHevc10Mse() && !pb._forceH264;
             const hlsUrl = buildTranscodeUrl(base, 'live.m3u8', pb, {
                 deviceId: 'nf_sat_web',
@@ -2105,8 +2108,8 @@
             if (!isCurrent()) return;
             if (switched) return;
             switched = true;
-            clearTimeout(sat.iosStallTimer);
-            sat.iosStallTimer = null;
+            clearTimeout(sat.stallTimer);
+            sat.stallTimer = null;
             if (videoBox) videoBox.classList.remove('switching');
             triggerBroadcastFadeIn(0.48);
             scheduleNextChannelPrefetch();
@@ -2123,7 +2126,7 @@
                 if (video.readyState >= 2) finishSwitch();
             }).catch((err) => {
                 if (!isCurrent()) return;
-                // Only auto-mute if browser genuinely blocked unmuted autoplay (NEVER on AbortError!)
+                // Only auto-mute if browser genuinely blocked unmuted autoplay (never on AbortError)
                 if (err && err.name === 'NotAllowedError') {
                     const pill = document.getElementById('nf-sat-unmute-pill');
                     if (!video.muted) {
@@ -2180,7 +2183,7 @@
             resumeIfSuspended(sat.audioGraph && sat.audioGraph.ctx);
             finishSwitch();
         };
-        // Seamless auto-advance when a commercial or act finishes — wait past exact endUtc so we never re-tune the finishing clip!
+        // Seamless auto-advance when a commercial or act finishes — wait past exact endUtc so we never re-tune the finishing clip
         video.onended = () => {
             if (!isCurrent() || !sat.tunedChannelId) return;
             clearTimeout(sat.segmentTimer);
@@ -2224,11 +2227,12 @@
             }
         };
 
-        // Silent-stall watchdog for shared stream or iOS HLS remux: automatically falls back if AVPlayer stalls without firing onerror!
-        clearTimeout(sat.iosStallTimer);
-        sat.iosStallTimer = null;
+        // Silent-stall watchdog for the shared stream (any platform) and the iOS HLS remux: falls back if playback stalls
+        // without firing onerror
+        clearTimeout(sat.stallTimer);
+        sat.stallTimer = null;
         if (isSharedStream || iosHlsRemux) {
-            sat.iosStallTimer = setTimeout(() => {
+            sat.stallTimer = setTimeout(() => {
                 if (!isCurrent() || switched) return;
                 if (video.readyState < 2 || (video.currentTime === 0 && video.paused)) {
                     const { cur, pb } = currentSegment();
@@ -2246,7 +2250,7 @@
         if (!skipLoad) {
             video.load();
             // On iOS Safari, invoking play() immediately after load() keeps the media element actively loading HLS
-            // instead of stalling at HAVE_NOTHING waiting for loadedmetadata!
+            // instead of stalling at HAVE_NOTHING waiting for loadedmetadata
             if (IS_IOS) {
                 attemptPlay();
             }
@@ -2305,7 +2309,7 @@
             </div>
         `;
 
-        // Populate Next Channel Down preview card for landscape/wide OSD!
+        // Populate Next Channel Down preview card for landscape/wide OSD
         const nextChEl = document.getElementById('nf-sat-osd-nextch');
         if (nextChEl) {
             const list = getFilteredChannels();
