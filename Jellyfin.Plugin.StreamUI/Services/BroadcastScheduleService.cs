@@ -80,7 +80,7 @@ public class BroadcastScheduleService
     private List<CommercialClip> _kidsCommercials = [];
     private string _cachedCommercialFolder = string.Empty;
     private string _cachedChannelOverrides = string.Empty;
-    private readonly ConcurrentDictionary<string, DayBroadcastPlan> _dayPlanCache = new();
+    private readonly ConcurrentDictionary<string, Lazy<DayBroadcastPlan>> _dayPlanCache = new();
 
     public BroadcastScheduleService(ILibraryManager libraryManager)
     {
@@ -280,9 +280,10 @@ public class BroadcastScheduleService
         var isHdr = video?.VideoRange == VideoRange.HDR
             || colorTransfer is "smpte2084" or "arib-std-b67";
 
-        var primaryMediaSource = (item as IHasMediaSources)?
-            .GetMediaSources(false)?.FirstOrDefault();
-        var effectiveBitrate = video?.BitRate ?? primaryMediaSource?.Bitrate ?? 0;
+        // The media sources are only needed when the video stream carries no bitrate
+        var effectiveBitrate = video?.BitRate
+            ?? (item as IHasMediaSources)?.GetMediaSources(false)?.FirstOrDefault()?.Bitrate
+            ?? 0;
         var withinRemuxCap = effectiveBitrate <= RemuxBitrateCap;
         var vWidth = video?.Width ?? 0;
         var vHeight = video?.Height ?? 0;
@@ -1164,7 +1165,7 @@ public class BroadcastScheduleService
         // Classic Broadcast Channels (2 - 13)
         // =====================================================================
         // Channels 2 and 4 share one pool (same genre set; pools are never modified after this point)
-        var crimeComedyDramaEps = FilterGenres(episodes, "Crime", "Comedy", "Drama").Where(x => !IsHardAdult(x)).ToList();
+        var crimeComedyDramaEps = episodes.Where(x => HasGenre(x, "Crime", "Comedy", "Drama") && !IsHardAdult(x)).ToList();
         AddCh(2, "WNET", "Metro 2 HD", "Broadcast", "#38bdf8",
             crimeComedyDramaEps,
             doubleRuns: true, minItems: 2);
@@ -1174,15 +1175,15 @@ public class BroadcastScheduleService
             doubleRuns: true, minItems: 2);
 
         AddCh(5, "CITY", "City 5 HD", "Broadcast", "#60a5fa",
-            FilterGenres(episodes, "Comedy", "Animation", "Crime", "Drama").Where(x => !IsHardAdult(x)).ToList(),
+            episodes.Where(x => HasGenre(x, "Comedy", "Animation", "Crime", "Drama") && !IsHardAdult(x)).ToList(),
             doubleRuns: true, minItems: 2);
 
         AddCh(7, "PRME", "Prime 7 HD", "Broadcast", "#e2e8f0",
-            FilterGenres(episodes, "Drama", "Comedy", "Family", "Mystery").Where(x => !IsHardAdult(x)).ToList(),
+            episodes.Where(x => HasGenre(x, "Drama", "Comedy", "Family", "Mystery") && !IsHardAdult(x)).ToList(),
             doubleRuns: true, minItems: 2);
 
         AddCh(11, "PULS", "Pulse 11 HD", "Broadcast", "#4ade80",
-            FilterGenres(episodes, "Sci-Fi & Fantasy", "Science Fiction", "Fantasy", "Action & Adventure", "Drama").Where(x => !IsHardAdult(x)).ToList(),
+            episodes.Where(x => HasGenre(x, "Sci-Fi & Fantasy", "Science Fiction", "Fantasy", "Action & Adventure", "Drama") && !IsHardAdult(x)).ToList(),
             minItems: 2);
 
         AddCh(13, "PUB", "Public TV HD", "Broadcast", "#93c5fd",
@@ -1217,15 +1218,15 @@ public class BroadcastScheduleService
             minItems: 3);
 
         AddCh(242, "CRME", "Crime & Drama HD", "Entertainment", "#38bdf8",
-            FilterGenres(all, "Crime", "Mystery", "Action", "Drama").Where(x => !x.IsKidsFriendly).ToList(),
+            all.Where(x => HasGenre(x, "Crime", "Mystery", "Action", "Drama") && !x.IsKidsFriendly).ToList(),
             minItems: 2);
 
         AddCh(244, "SCFI", "Sci-Fi Zone HD", "Sci-Fi", "#a855f7",
-            FilterGenres(all, "Science Fiction", "Sci-Fi", "Sci-Fi & Fantasy", "Fantasy").Where(x => !x.IsKidsFriendly).ToList(),
+            all.Where(x => HasGenre(x, "Science Fiction", "Sci-Fi", "Sci-Fi & Fantasy", "Fantasy") && !x.IsKidsFriendly).ToList(),
             minItems: 2);
 
         AddCh(245, "THRL", "Thrill TV HD", "Entertainment", "#f97316",
-            FilterGenres(all, "Action", "Adventure", "Crime", "Thriller").Where(x => !x.IsKidsFriendly).ToList(),
+            all.Where(x => HasGenre(x, "Action", "Adventure", "Crime", "Thriller") && !x.IsKidsFriendly).ToList(),
             minItems: 2);
 
         AddCh(246, "REAL", "Unscripted HD", "Comedy", "#a3e635",
@@ -1236,7 +1237,7 @@ public class BroadcastScheduleService
             sitcomPool, doubleRuns: true, minItems: 2);
 
         AddCh(248, "EDGE", "Edge TV HD", "Entertainment", "#e2e8f0",
-            FilterGenres(all, "Crime", "Drama", "Thriller", "Action").Where(x => !x.IsKidsFriendly).ToList(),
+            all.Where(x => HasGenre(x, "Crime", "Drama", "Thriller", "Action") && !x.IsKidsFriendly).ToList(),
             minItems: 2);
 
         var comedyAdultPool = comedyAll.Where(x => !x.IsKidsFriendly).ToList();
@@ -1244,13 +1245,13 @@ public class BroadcastScheduleService
             comedyAdultPool.Count > 0 ? comedyAdultPool : comedyAll,
             doubleRuns: true, minItems: 2);
 
-        var edge2Pool = FilterGenres(all, "Comedy", "Animation", "Action").Where(x => !x.IsKidsFriendly).ToList();
+        var edge2Pool = all.Where(x => HasGenre(x, "Comedy", "Animation", "Action") && !x.IsKidsFriendly).ToList();
         AddCh(252, "EDG2", "Edge 2 HD", "Comedy", "#94a3b8",
             edge2Pool.Count > 0 ? edge2Pool : comedyAll,
             doubleRuns: true, minItems: 2);
 
         AddCh(254, "PRST", "Prestige Drama HD", "Drama", "#eab308",
-            FilterGenres(all, "Drama", "Crime", "Western", "Horror", "Thriller").Where(x => !x.IsKidsFriendly).ToList(),
+            all.Where(x => HasGenre(x, "Drama", "Crime", "Western", "Horror", "Thriller") && !x.IsKidsFriendly).ToList(),
             minItems: 2);
 
         var classicPool = movies.Where(m => (m.Year ?? 2020) <= 2005).ToList();
@@ -1265,7 +1266,7 @@ public class BroadcastScheduleService
             minItems: 3);
 
         AddCh(265, "CASE", "Case Files HD", "Crime & Docs", "#3b82f6",
-            FilterGenres(all, "Crime", "Mystery", "Documentary").Where(x => !x.IsKidsFriendly).ToList(),
+            all.Where(x => HasGenre(x, "Crime", "Mystery", "Documentary") && !x.IsKidsFriendly).ToList(),
             minItems: 2);
 
         var histPool = FilterGenres(all, "History", "War", "Biography");
@@ -1279,7 +1280,7 @@ public class BroadcastScheduleService
             FilterGenres(all, "Documentary", "History", "Biography"), minItems: 2);
 
         AddCh(285, "MYST", "Mystery Files HD", "Crime & Docs", "#ef4444",
-            FilterGenres(all, "Crime", "Mystery", "Thriller").Where(x => !x.IsKidsFriendly && !HasGenre(x, "Animation")).ToList(),
+            all.Where(x => HasGenre(x, "Crime", "Mystery", "Thriller") && !x.IsKidsFriendly && !HasGenre(x, "Animation")).ToList(),
             minItems: 2);
 
         // =====================================================================
@@ -1391,7 +1392,7 @@ public class BroadcastScheduleService
             isPremium: true, minItems: 2);
 
         AddCh(545, "SHOW", "Showcase HD", "Premium", "#ef4444",
-            FilterGenres(all, "Drama", "Crime", "Thriller", "Comedy").Where(x => !x.IsKidsFriendly).ToList(),
+            all.Where(x => HasGenre(x, "Drama", "Crime", "Thriller", "Comedy") && !x.IsKidsFriendly).ToList(),
             isPremium: true, minItems: 2);
 
         AddCh(555, "INDE", "Indie Film HD", "Movies", "#a3e635",
@@ -1403,7 +1404,7 @@ public class BroadcastScheduleService
             minItems: 3);
 
         AddCh(560, "FRGT", "Fright Night HD", "Sci-Fi", "#dc2626",
-            FilterGenres(all, "Horror", "Thriller", "Mystery").Where(x => !x.IsKidsFriendly).ToList(),
+            all.Where(x => HasGenre(x, "Horror", "Thriller", "Mystery") && !x.IsKidsFriendly).ToList(),
             minItems: 1);
 
         AddCh(599, "WILD", "Wild Card Shuffle", "Variety", "#ec4899", all);
@@ -1432,11 +1433,33 @@ public class BroadcastScheduleService
         _cachedChannels = channels.OrderBy(c => c.Number).ToList();
     }
 
-    private static bool HasGenre(ProgramItem item, params string[] genres)
-        => item.Genres.Any(g => genres.Any(t => g.Equals(t, StringComparison.OrdinalIgnoreCase)));
+    // Plain loops over a params span: these run for every pool item and every pick candidate,
+    // and the LINQ form allocated an array and two closures per call.
+    private static bool HasGenre(ProgramItem item, params ReadOnlySpan<string> genres)
+    {
+        foreach (var g in item.Genres)
+        {
+            foreach (var t in genres)
+            {
+                if (g.Equals(t, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
 
-    private static bool HasStudio(ProgramItem item, params string[] studios)
-        => item.Studios.Any(s => studios.Any(t => s.Contains(t, StringComparison.OrdinalIgnoreCase)));
+        return false;
+    }
+
+    private static bool HasStudio(ProgramItem item, params ReadOnlySpan<string> studios)
+    {
+        foreach (var s in item.Studios)
+        {
+            foreach (var t in studios)
+            {
+                if (s.Contains(t, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool IsHardAdult(ProgramItem item)
         => item.OfficialRating.Equals("TV-MA", StringComparison.OrdinalIgnoreCase)
@@ -1624,7 +1647,19 @@ public class BroadcastScheduleService
             }
         }
 
-        return _dayPlanCache.GetOrAdd(key, _ => BuildCoordinatedDayPlan(localBroadcastDate, cfg, enableCommercials));
+        // Lazy makes concurrent first requests (guide, tune and stream arrive together on a zap) share one
+        // build instead of each building every channel. Plans are deterministic, so the result is the same.
+        var lazyPlan = _dayPlanCache.GetOrAdd(key, _ => new Lazy<DayBroadcastPlan>(() => BuildCoordinatedDayPlan(localBroadcastDate, cfg, enableCommercials)));
+        try
+        {
+            return lazyPlan.Value;
+        }
+        catch
+        {
+            // Lazy caches exceptions; drop the failed entry so the next request retries the build
+            _dayPlanCache.TryRemove(new KeyValuePair<string, Lazy<DayBroadcastPlan>>(key, lazyPlan));
+            throw;
+        }
     }
 
     /// <summary>
@@ -1794,7 +1829,7 @@ public class BroadcastScheduleService
         var dayEndUtc = BroadcastDayStartUtc(localBroadcastDate.AddDays(1));
         var cursor = dayStartUtc;
 
-        var recentKeys = new Queue<string>();
+        var recentKeys = new Queue<Guid>();
         var maxRecent = Math.Min(10, Math.Max(1, ch.Pool.Count - 1));
         var targetBreakSec = Math.Clamp(cfg.CommercialBreakSeconds, 15, 240);
         var seasonalEnabled = cfg.EnableSeasonalProgramming;
@@ -1858,7 +1893,7 @@ public class BroadcastScheduleService
                 }
                 blockIndex++;
 
-                var recencyKey = item.IsEpisode ? item.SeriesId.ToString() : item.Id.ToString();
+                var recencyKey = RecencyKey(item);
                 if (!recentKeys.Contains(recencyKey))
                 {
                     recentKeys.Enqueue(recencyKey);
@@ -2328,6 +2363,9 @@ public class BroadcastScheduleService
         }
     }
 
+    // Recently-aired key: the series for episodes, the item itself for movies
+    private static Guid RecencyKey(ProgramItem p) => p.IsEpisode ? p.SeriesId : p.Id;
+
     private static ProgramItem PickUniqueSpontaneousItem(
         VirtualChannel ch,
         List<ProgramItem> pool,
@@ -2336,7 +2374,7 @@ public class BroadcastScheduleService
         SeasonInfo season,
         bool seasonalEnabled,
         Random rng,
-        Queue<string> recentKeys,
+        Queue<Guid> recentKeys,
         Dictionary<Guid, List<(DateTime Start, DateTime End)>> occupiedItems,
         Dictionary<Guid, List<(DateTime Start, DateTime End)>> occupiedSeries)
     {
@@ -2357,8 +2395,7 @@ public class BroadcastScheduleService
         // Tier 1: Not recently aired here AND neither exact ItemId nor SeriesId currently airing on any other channel
         var candidates = workingPool.Where(p =>
         {
-            var rKey = p.IsEpisode ? p.SeriesId.ToString() : p.Id.ToString();
-            return !recentKeys.Contains(rKey)
+            return !recentKeys.Contains(RecencyKey(p))
                 && !IsOccupied(occupiedItems, p.Id, cursorUtc, cursorUtc.AddSeconds(SlotSpanSec(p)))
                 && (p.SeriesId == Guid.Empty || !IsOccupied(occupiedSeries, p.SeriesId, cursorUtc, estEnd));
         }).ToList();
