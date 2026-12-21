@@ -2215,11 +2215,12 @@
             }
         });
 
+        // In the capture phase, so that buttons which stop their click from going further close the menus too
         root.addEventListener('click', (e) => {
             if (!e.target.closest('.sui-dropdown-wrap')) {
                 document.querySelectorAll('.sui-dropdown-wrap.open').forEach(el => el.classList.remove('open'));
             }
-        });
+        }, true);
 
         ['pointerover', 'pointerdown'].forEach(type => {
             document.addEventListener(type, (e) => { state.lastPointerType = e.pointerType; }, { capture: true, passive: true });
