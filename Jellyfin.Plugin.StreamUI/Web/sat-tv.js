@@ -44,6 +44,7 @@
     const CLOCK_FMT = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
     const FINE_POINTER_QUERY = window.matchMedia ? window.matchMedia('(pointer: fine)') : null;
+    const NARROW_QUERY = window.matchMedia ? window.matchMedia('(max-width: 860px)') : null; // as in stream-ui.css
 
     const PILL_TAP_FOR_SOUND = '&#128263; Tap for Sound';
     const PILL_TAP_TO_PLAY = '&#9654; Tap to Play';
@@ -1060,7 +1061,8 @@
         let list = sat.filteredCategory === 'All'
             ? sat.channels
             : sat.channels.filter(c => c.category === sat.filteredCategory);
-        const q = sat.searchQuery.trim().toLowerCase();
+        // The search box only exists in the narrow layout; a filter nobody can see or clear must not apply
+        const q = NARROW_QUERY && NARROW_QUERY.matches ? sat.searchQuery.trim().toLowerCase() : '';
         if (q) {
             list = list.filter(c => {
                 const nowTitle = (c.nowPlaying && c.nowPlaying.title) || (c.programs && c.programs[0] && c.programs[0].title) || '';
@@ -1426,7 +1428,8 @@
             const isSel = id === sat.selectedChannelId;
             row.classList.toggle('selected', isSel);
             row.classList.toggle('tuned', id === sat.tunedChannelId);
-            if (isSel) selectedRow = row;
+            // Every channel has a grid row and a card, and the stylesheet hides one of them
+            if (isSel && row.getClientRects().length) selectedRow = row;
         });
         if (scrollIntoView && selectedRow) {
             selectedRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -1483,7 +1486,8 @@
         document.getElementById('sui-sat-mob-now')?.addEventListener('click', switchToFullscreen);
         document.getElementById('sui-sat-mob-exit')?.addEventListener('click', close);
         // EPG grid and mobile cards: renderEpgGrid() replaces the wrap's content, so listen on the wrap itself.
-        // A click on the tuned channel's cell (or card) goes fullscreen, any other click selects and tunes.
+        // A click on the tuned channel's cell (or card) goes fullscreen, any other click selects and tunes; so a
+        // double-click does both.
         const gridWrap = document.getElementById('sui-sat-grid-wrap');
         gridWrap?.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-sat-select], [data-sat-prog-ch], [data-sat-mcard]');
@@ -1504,12 +1508,6 @@
             } else {
                 selectAndTune(id, false);
             }
-        });
-        gridWrap?.addEventListener('dblclick', (e) => {
-            const btn = e.target.closest('[data-sat-select], [data-sat-prog-ch]');
-            if (!btn) return;
-            resumeAudioContextFromGesture();
-            tuneChannel(btn.hasAttribute('data-sat-select') ? btn.dataset.satSelect : btn.dataset.satProgCh, true);
         });
 
         document.getElementById('sui-sat-mob-view')?.addEventListener('click', () => {
@@ -1567,14 +1565,12 @@
             stepChannel(1);
         });
 
-        let satSwipeOccurred = false;
+        // Some browsers send a click after a swipe; it must not count as a tap on the video
+        let swipedAt = 0;
+        const isSwipeClick = () => Date.now() - swipedAt < 400;
         const videoBox = document.getElementById('sui-sat-video-box');
         videoBox?.addEventListener('click', (e) => {
-            if (satSwipeOccurred) {
-                satSwipeOccurred = false;
-                return;
-            }
-            if (e.target.closest('button')) return;
+            if (isSwipeClick() || e.target.closest('button')) return;
             const v = document.getElementById('sui-sat-video');
             if (v && v.paused && v.style.display !== 'none' && (v.currentSrc || v.src)) {
                 resumeAudioContextFromGesture();
@@ -1590,11 +1586,7 @@
         const stage = document.getElementById('sui-sat-stage');
         // Clicking anywhere on the stage outside the OSD banner hides the OSD if visible (or shows it if hidden)
         stage?.addEventListener('click', (e) => {
-            if (satSwipeOccurred) {
-                satSwipeOccurred = false;
-                return;
-            }
-            if (sat.mode !== 'fullscreen') return;
+            if (isSwipeClick() || sat.mode !== 'fullscreen') return;
             if (e.target.closest('#sui-sat-osd') || e.target.closest('#sui-sat-video-box') || e.target.closest('button')) return;
             toggleOsd();
         });
@@ -1633,11 +1625,11 @@
             touchStartY = null;
             touchOnStage = false;
             if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-                satSwipeOccurred = true;
+                swipedAt = Date.now();
                 resumeAudioContextFromGesture();
                 stepChannel(dx < 0 ? 1 : -1);
             } else if (sat.mode === 'fullscreen' && Math.abs(dy) > 55 && Math.abs(dy) > Math.abs(dx) * 1.25) {
-                satSwipeOccurred = true;
+                swipedAt = Date.now();
                 resumeAudioContextFromGesture();
                 stepChannel(dy < 0 ? 1 : -1);
             }
