@@ -2982,7 +2982,7 @@
         `;
 
         wireHeroEvents(heroItem);
-        wireRowEvents();
+        wireRowEvents(main);
         triggerEnterAnim();
 
         if (state.selectedGenre) wireGrid(main, getFilteredCatalog());
@@ -3821,7 +3821,7 @@
         `;
     }
 
-    function wireRowEvents(scope = document) {
+    function wireRowEvents(scope) {
         // Explore All header buttons
         scope.querySelectorAll('[data-explore-row]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -3866,7 +3866,7 @@
             const itemId = card.dataset.itemId;
             const isResume = card.dataset.resumeCard === '1';
 
-            card.addEventListener('click', (e) => {
+            onActivate(card, (e) => {
                 const playBtn = e.target.closest('[data-cw-play]');
                 if (playBtn) {
                     e.stopPropagation();
@@ -3891,12 +3891,6 @@
                 openModal(itemId);
             });
 
-            card.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    openModal(isResume ? (card.dataset.infoId || itemId) : itemId);
-                }
-            });
 
             if (desktopPointer) {
                 card.addEventListener('mouseenter', () => scheduleHoverPortal(card, itemId, isResume));
@@ -4826,7 +4820,7 @@
         });
 
         document.querySelectorAll('[data-open-similar]').forEach(card => {
-            card.addEventListener('click', () => openModal(card.dataset.openSimilar));
+            onActivate(card, () => openModal(card.dataset.openSimilar));
         });
 
         document.querySelectorAll('[data-search-term]').forEach(btn => {
@@ -4900,7 +4894,7 @@
         });
 
         document.querySelectorAll('[data-play-episode]').forEach(row => {
-            row.addEventListener('click', (e) => {
+            onActivate(row, (e) => {
                 if (e.target.closest('[data-ep-watched]')) return;
                 const epId = row.dataset.playEpisode;
                 const ep = state.modalEpisodes.find(x => x.Id === epId) || { Id: epId, Type: 'Episode' };
