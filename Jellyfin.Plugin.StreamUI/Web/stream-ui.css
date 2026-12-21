@@ -1527,6 +1527,10 @@ body.sui-active::-webkit-scrollbar {
     color: #fff;
 }
 
+.sui-empty-state .sui-btn {
+    margin-top: 16px;
+}
+
 /* ==========================================================================
    Floating Hover Mini-Modal (Smooth Expand & Collapse)
    ========================================================================== */

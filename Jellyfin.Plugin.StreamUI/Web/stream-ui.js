@@ -359,6 +359,7 @@
         hoverCloseTimer: null,
         hoverOpenToken: 0,
         hoverMuted: true,
+        modalToken: 0,           // goes up when the details open or close; a request that sees another value is too late
         modalCloseTimer: null,
         modalMuted: true,
         exploreCloseTimer: null,
@@ -817,6 +818,7 @@
     function resetSession() {
         state.sessionEpoch++;
         state.cwRefreshToken++;
+        state.modalToken++;
         deactivateShellForNativeNavigation();
         if (window.SUI_SAT_TV && typeof window.SUI_SAT_TV.reset === 'function') window.SUI_SAT_TV.reset();
         stopPlaybackMonitor();
@@ -1669,7 +1671,7 @@
                     if (nextPlayed) ep.UserData.PlaybackPositionTicks = 0;
                 });
                 const epList = document.getElementById('sui-episode-list');
-                if (epList) {
+                if (epList && state.modalEpisodes.length) { // empty while another season is loading
                     epList.innerHTML = renderEpisodeRowsHtml(state.modalEpisodes);
                     wireEpisodeClicks();
                 }
@@ -3989,8 +3991,18 @@
         const modal = document.getElementById('sui-modal');
         if (!backdrop || !modal) return;
 
-        const alreadyOpen = backdrop.classList.contains('open');
+        const token = ++state.modalToken;
+        const isCurrent = () => token === state.modalToken;
+        const alreadyOpen = !!state.modalItem;
         const openedAt = Date.now();
+
+        // Nothing of the title that was open before may be used while this one loads
+        state.modalTrailers = [];
+        state.modalActiveTrailerIdx = 0;
+        state.modalSimilar = [];
+        state.modalSeasons = [];
+        state.modalSelectedSeasonId = null;
+        state.modalEpisodes = [];
 
         let item = state.itemMap.get(itemId) || state.continueItems.find(i => i.Id === itemId);
         if (item) {
@@ -4014,7 +4026,7 @@
         } else {
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
-                    if (state.modalItem) backdrop.classList.add('open'); // not when it was closed before the first frame
+                    if (isCurrent()) backdrop.classList.add('open'); // not when it was closed before the first frame
                 });
             });
         }
@@ -4030,7 +4042,7 @@
                 apiFetch(`/Items/${itemId}/Similar?UserId=${uid}&Limit=9&Fields=Overview,OfficialRating,CommunityRating,CriticRating,ProductionYear,RunTimeTicks`).catch(() => ({ Items: [] }))
             ]);
 
-            if (!backdrop.classList.contains('mounted')) return;
+            if (!isCurrent()) return;
             registerItem(fullItem);
             // Sync live server favorite & like flags from fullItem.UserData
             if (fullItem.UserData) {
@@ -4041,13 +4053,11 @@
             }
             state.modalItem = fullItem;
             state.modalTrailers = trailers || [];
-            state.modalActiveTrailerIdx = 0;
             state.modalSimilar = ((similarRes && similarRes.Items) ? similarRes.Items : []).map(x => state.itemMap.get(x.Id) || registerItem(x));
-            state.modalSeasons = [];
-            state.modalEpisodes = [];
 
             if (fullItem.Type === 'Series') {
                 const seasonsRes = await (seasonsPrefetch || fetchSeasons());
+                if (!isCurrent()) return;
                 const rawSeasons = (seasonsRes && seasonsRes.Items) ? seasonsRes.Items : [];
                 // Put regular seasons (1, 2, 3...) first and Specials (Season 0) at the end!
                 const regularSeasons = rawSeasons.filter(s => (s.IndexNumber ?? 1) > 0);
@@ -4065,6 +4075,7 @@
                         || (cw && cw.SeasonId ? state.modalSeasons.find(s => s.Id === cw.SeasonId) : null);
                     state.modalSelectedSeasonId = (matchingSeason || regularSeasons[0] || state.modalSeasons[0]).Id;
                     const epsRes = await fetchSeasonEpisodes(itemId, state.modalSelectedSeasonId, uid, true).catch(() => ({ Items: [] }));
+                    if (!isCurrent()) return;
                     state.modalEpisodes = (epsRes && epsRes.Items) ? epsRes.Items : [];
                 }
             }
@@ -4077,12 +4088,33 @@
                     await new Promise(r => setTimeout(r, settleMs - elapsed));
                 }
             }
-            if (!backdrop.classList.contains('mounted') || !state.modalItem || state.modalItem.Id !== fullItem.Id) return;
+            if (!isCurrent()) return;
 
             renderFullModal();
-        } catch {
-            if (!item) closeModal(false, true);
+        } catch (err) {
+            if (!isCurrent()) return;
+            console.warn('[StreamUI] Could not load the details:', err);
+            if (item) {
+                renderModalLoadError(itemId, options);
+            } else {
+                closeModal();
+                showToast('Could not load this title');
+            }
         }
+    }
+
+    // Takes the place of the skeleton's shimmer; picture, title and close button stay
+    function renderModalLoadError(itemId, options) {
+        const body = document.getElementById('sui-modal-body');
+        if (!body) return;
+        body.innerHTML = `
+            <div class="sui-empty-state">
+                <h3>The details couldn't be loaded</h3>
+                <p>Check the connection to the server and try again.</p>
+                <button class="sui-btn sui-btn-info" id="sui-modal-retry" type="button">Try again</button>
+            </div>
+        `;
+        document.getElementById('sui-modal-retry')?.addEventListener('click', () => openModal(itemId, options));
     }
 
     function getModalHeroFallbacks(item) {
@@ -4537,11 +4569,15 @@
 
         document.getElementById('sui-season-select')?.addEventListener('change', async (e) => {
             const seasonId = e.target.value;
+            const token = state.modalToken;
+            const isCurrent = () => token === state.modalToken && state.modalSelectedSeasonId === seasonId;
             state.modalSelectedSeasonId = seasonId;
+            state.modalEpisodes = [];
             const epList = document.getElementById('sui-episode-list');
             if (epList) epList.innerHTML = '<div style="padding:20px;display:flex;justify-content:center;"><div class="sui-spinner"></div></div>';
             try {
                 const res = await fetchSeasonEpisodes(item.Id, seasonId, getUserId(), true);
+                if (!isCurrent()) return;
                 state.modalEpisodes = (res && res.Items) ? res.Items : [];
                 const tracksSlot = document.getElementById('sui-modal-tracks-slot');
                 if (tracksSlot) {
@@ -4556,7 +4592,7 @@
                     wireEpisodeClicks();
                 }
             } catch {
-                if (epList) epList.innerHTML = '<div style="padding:16px;color:#999;">Failed to load episodes.</div>';
+                if (epList && isCurrent()) epList.innerHTML = '<div style="padding:16px;color:#999;">Failed to load episodes.</div>';
             }
         });
 
@@ -4592,6 +4628,7 @@
     function closeModal(skipHeroResume = false, fromHistoryPop = false) {
         clearTimeout(state.modalCloseTimer);
         state.modalCloseTimer = null;
+        state.modalToken++;
         const backdrop = document.getElementById('sui-modal-backdrop');
         const modal = document.getElementById('sui-modal');
         const wasOpen = !!state.modalItem;
@@ -4693,9 +4730,10 @@
                     refreshHomeContinueWatchingRow();
                 }
                 if (state.modalItem && state.modalItem.Type === 'Series' && state.modalSelectedSeasonId) {
-                    const uid = getUserId();
-                    const epsRes = await fetchSeasonEpisodes(state.modalItem.Id, state.modalSelectedSeasonId, uid, false).catch(() => null);
-                    if (epsRes && Array.isArray(epsRes.Items) && state.modalItem) {
+                    const token = state.modalToken;
+                    const seasonId = state.modalSelectedSeasonId;
+                    const epsRes = await fetchSeasonEpisodes(state.modalItem.Id, seasonId, getUserId(), false).catch(() => null);
+                    if (epsRes && Array.isArray(epsRes.Items) && token === state.modalToken && seasonId === state.modalSelectedSeasonId) {
                         state.modalEpisodes = epsRes.Items;
                         const epList = document.getElementById('sui-episode-list');
                         if (epList) {
