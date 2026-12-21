@@ -4,7 +4,8 @@
    - Unified Continue Watching + Next Up + Remove from Row
    - In-Player "Next Episode" Countdown Overlay (inside #/video)
    - Curated Categories, "Because You Watched", and Explore All Modal
-   - Zero external dependencies; native Web / iOS / Android WebView support
+   - No bundled libraries: uses Jellyfin Web's globals (ApiClient, Dashboard) and
+     YouTube embeds for remote trailers; native Web / iOS / Android WebView support
    ========================================================================== */
 (function () {
     'use strict';
@@ -299,7 +300,7 @@
         modalSelectedSeasonId: null,
         modalEpisodes: [],
         modalSimilar: [],
-        exploreState: null, // { title, items, sortBy }
+        exploreState: null, // { title, items, sortBy, typeFilter, visibleCount }
         exploreCloseTimer: null,
         wasOnVideo: false,
         playedFromShell: false,
@@ -472,7 +473,7 @@
         if (!item || !item.Id) return item;
         const existing = state.itemMap.get(item.Id);
         if (existing) {
-            // Preserve backend-enriched fields (exact non-Special SeasonCount/EpisodeCount, Resolution, IsHdr, AudioBadge, EndYear)
+            // Preserve backend-enriched fields (exact non-Special SeasonCount/EpisodeCount, Resolution, IsHdr, AudioBadge, EndYear, Status)
             if (item.SeasonCount == null && existing.SeasonCount != null) item.SeasonCount = existing.SeasonCount;
             if (item.EpisodeCount == null && existing.EpisodeCount != null) item.EpisodeCount = existing.EpisodeCount;
             if (!item.Resolution && existing.Resolution) item.Resolution = existing.Resolution;
@@ -871,7 +872,7 @@
 
             const reveal = () => {
                 layer.classList.add('playing');
-                // Smooth trailer collapse: after 2.6s of playback, gently scale logo & fold synopsis
+                // Smooth trailer collapse: after 2.4s of playback, gently scale logo & fold synopsis
                 clearTimeout(state.heroCollapseTimer);
                 state.heroCollapseTimer = setTimeout(() => {
                     if (state.heroTrailerActive && hero.isConnected) {
@@ -1663,11 +1664,11 @@
             state.itemMap.clear();
 
             if (fullCatalogRes && Array.isArray(fullCatalogRes.items)) {
-                // Full library loaded with zero 350-item cap + exact non-Special season/episode counts + real U.S. Top 10!
+                // Full library + exact non-Special season/episode counts + real U.S. Top 10!
                 state.items = fullCatalogRes.items;
                 state.top10 = fullCatalogRes.top10 || null;
             } else {
-                // Safe fallback to native Jellyfin API (no 350 cap)
+                // Safe fallback to native Jellyfin API
                 const fallback = await apiFetch(`/Users/${uid}/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=${fields},EndDate,Status,MediaStreams,RemoteTrailers,LocalTrailerCount&SortBy=CommunityRating,DateCreated&SortOrder=Descending`);
                 state.items = (fallback && fallback.Items) ? fallback.Items : [];
                 state.top10 = null;
@@ -1956,7 +1957,7 @@
     }
 
     // ----------------------------------------------------------------------
-    // Navbar, Categories Popover, Mobile Pills & Bottom Bar
+    // Navbar, Categories Popover & Bottom Bar
     // ----------------------------------------------------------------------
     // Recomputed only when the catalog or genre list changes (state.items is only ever replaced or appended to)
     let categoryNamesCache = null;
