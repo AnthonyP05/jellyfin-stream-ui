@@ -110,7 +110,7 @@ public sealed class LiveChannelStreamService : IDisposable
     /// Ensures a shared HLS session is running for the channel's current broadcast segment and returns
     /// a wall-clock-synchronized live HLS playlist (.m3u8) with signed relative segment URLs.
     /// </summary>
-    public async Task<(string? Playlist, double BaseOffsetSec)> GetLivePlaylistAsync(
+    public async Task<string?> GetLivePlaylistAsync(
         string channelId,
         bool commercialsEnabled,
         string? expectedSegmentKey,
@@ -119,7 +119,7 @@ public sealed class LiveChannelStreamService : IDisposable
     {
         if (_disposed)
         {
-            return (null, 0);
+            return null;
         }
 
         // If a viewer is polling the tail end of a segment that just crossed into a break,
@@ -138,7 +138,7 @@ public sealed class LiveChannelStreamService : IDisposable
                 var readyExisting = await WaitForFirstSegmentAsync(matching, cancellationToken).ConfigureAwait(false);
                 if (readyExisting)
                 {
-                    return (BuildWallClockPlaylist(matching, querySuffix, DateTime.UtcNow), matching.Target.MediaOffsetSec);
+                    return BuildWallClockPlaylist(matching, querySuffix, DateTime.UtcNow);
                 }
             }
         }
@@ -147,13 +147,13 @@ public sealed class LiveChannelStreamService : IDisposable
         var target = _schedule.ResolveSharedStreamTarget(channelId, nowUtc, commercialsEnabled);
         if (target is null || string.IsNullOrWhiteSpace(target.FilePath) || !File.Exists(target.FilePath))
         {
-            return (null, 0);
+            return null;
         }
 
         var session = await GetOrStartSessionAsync(channelId, commercialsEnabled, target, cancellationToken).ConfigureAwait(false);
         if (session is null)
         {
-            return (null, 0);
+            return null;
         }
 
         session.Touch();
@@ -166,7 +166,7 @@ public sealed class LiveChannelStreamService : IDisposable
             {
                 session.MarkRetired();
             }
-            return (null, 0);
+            return null;
         }
 
         if (!ready && session.UsedVaapi && !session.TriedSoftwareFallback)
@@ -182,13 +182,12 @@ public sealed class LiveChannelStreamService : IDisposable
 
         if (!ready || session is null)
         {
-            return (null, 0);
+            return null;
         }
 
         session.Touch();
         session.MarkServedPlaylist();
-        var playlist = BuildWallClockPlaylist(session, querySuffix, DateTime.UtcNow);
-        return (playlist, session.Target.MediaOffsetSec);
+        return BuildWallClockPlaylist(session, querySuffix, DateTime.UtcNow);
     }
 
     /// <summary>

@@ -62,23 +62,6 @@ public class StreamUiController : ControllerBase
     }
 
     /// <summary>
-    /// Health check endpoint to verify plugin installation.
-    /// </summary>
-    [HttpGet("health")]
-    [AllowAnonymous]
-    public ActionResult GetHealth()
-    {
-        var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        return Ok(new
-        {
-            status = "ok",
-            plugin = Plugin.Instance?.Name ?? "Stream UI",
-            version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "1.0.0",
-            enabled = cfg.Enabled
-        });
-    }
-
-    /// <summary>
     /// Returns public UI configuration consumed by the frontend script.
     /// </summary>
     [HttpGet("config")]
@@ -93,7 +76,6 @@ public class StreamUiController : ControllerBase
             brandName = string.IsNullOrWhiteSpace(cfg.BrandName) ? "STREAMUI" : cfg.BrandName.Trim(),
             logoUrl = cfg.LogoUrl ?? string.Empty,
             accentColor = string.IsNullOrWhiteSpace(cfg.AccentColor) ? "#E50914" : cfg.AccentColor.Trim(),
-            trailerSourceMode = string.IsNullOrWhiteSpace(cfg.TrailerSourceMode) ? "Auto" : cfg.TrailerSourceMode,
             enableHeroTrailers = cfg.EnableHeroTrailers,
             enableHoverTrailers = cfg.EnableHoverTrailers,
             heroTrailerDelayMs = Math.Clamp(cfg.HeroTrailerDelayMs, 400, 15000),
@@ -102,10 +84,7 @@ public class StreamUiController : ControllerBase
             showMatchScore = cfg.ShowMatchScore,
             showRatings = cfg.ShowRatings,
             allowClassicToggle = cfg.AllowClassicToggle,
-            enableLiveTvMode = cfg.EnableLiveTvMode,
-            enableCommercialBreaks = cfg.EnableCommercialBreaks,
-            enableSeasonalProgramming = cfg.EnableSeasonalProgramming,
-            pluginVersion = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "1.5.0"
+            enableLiveTvMode = cfg.EnableLiveTvMode
         });
     }
 
@@ -159,7 +138,6 @@ public class StreamUiController : ControllerBase
                 meta.RunTimeTicks,
                 meta.SeasonCount,
                 meta.EpisodeCount,
-                meta.ChildCount,
                 meta.Resolution,
                 meta.IsHdr,
                 meta.AudioBadge,
@@ -167,7 +145,7 @@ public class StreamUiController : ControllerBase
                 meta.ImageTags,
                 meta.BackdropImageTags,
                 meta.LocalTrailerCount,
-                meta.RemoteTrailers,
+                meta.RemoteTrailerCount,
                 UserData = new
                 {
                     IsFavorite = userData?.IsFavorite ?? false,
@@ -183,37 +161,9 @@ public class StreamUiController : ControllerBase
 
         return Ok(new
         {
-            totalCount = dtoList.Count,
             items = dtoList,
             top10 = FormatTop10Bundle(top10)
         });
-    }
-
-    /// <summary>
-    /// Returns live U.S. Top 10 rankings (All, Movies, TV Shows) resolved in strict rank order
-    /// against the user's entire Jellyfin library (skipping unavailable titles and pulling the next in line).
-    /// </summary>
-    [HttpGet("top10/{userId:guid}")]
-    [Authorize]
-    [Produces(MediaTypeNames.Application.Json)]
-    public async Task<ActionResult> GetUsTop10([FromRoute] Guid userId, CancellationToken cancellationToken)
-    {
-        var user = _userManager.GetUserById(userId);
-        if (user is null)
-        {
-            return NotFound();
-        }
-
-        var items = _libraryManager.GetItemList(new InternalItemsQuery(user)
-        {
-            IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Series],
-            Recursive = true,
-            IsVirtualItem = false
-        });
-
-        var bundle = await _top10Service.ResolveForLibraryAsync(items, cancellationToken).ConfigureAwait(false);
-        Response.Headers.CacheControl = "no-cache";
-        return Ok(FormatTop10Bundle(bundle));
     }
 
     private static object FormatTop10Bundle(Top10Service.Top10Bundle bundle)
@@ -222,21 +172,12 @@ public class StreamUiController : ControllerBase
             list.Select(x => (object)new
             {
                 itemId = x.Item.Id.ToString("N"),
-                name = x.Item.Name ?? string.Empty,
-                type = x.Item is Series ? "Series" : "Movie",
-                year = x.Item.ProductionYear,
-                displayRank = x.DisplayRank,
                 usChartRank = x.UsChartRank,
-                source = x.Source,
                 isFallback = x.IsFallback
             });
 
         return new
         {
-            source = bundle.Source,
-            updatedUtc = bundle.UpdatedUtc?.ToString("O"),
-            usMoviesChartSize = bundle.UsMoviesChartSize,
-            usTvChartSize = bundle.UsTvChartSize,
             all = MapEntries(bundle.All),
             movies = MapEntries(bundle.Movies),
             shows = MapEntries(bundle.Shows)
@@ -304,19 +245,20 @@ public class StreamUiController : ControllerBase
 
     private static CachedItemMeta BuildCachedItemMeta(BaseItem item, Dictionary<Guid, SeriesMediaStats> seriesStats)
     {
+        // Empty values stay null so the serializer omits them from the catalog JSON.
         var type = "Movie";
         int? seasonCount = null;
         int? episodeCount = null;
-        string resolution = string.Empty;
+        string? resolution = null;
         bool isHdr = false;
-        string audioBadge = string.Empty;
+        string? audioBadge = null;
         int? endYear = item.EndDate?.Year;
-        string status = string.Empty;
+        string? status = null;
 
         if (item is Series series)
         {
             type = "Series";
-            status = series.Status?.ToString() ?? string.Empty;
+            status = series.Status?.ToString();
             if (seriesStats.TryGetValue(series.Id, out var st))
             {
                 seasonCount = st.SeasonCount;
@@ -349,8 +291,8 @@ public class StreamUiController : ControllerBase
             overview = overview[..337].TrimEnd() + "...";
         }
 
-        var localTrailers = item.GetExtras([ExtraType.Trailer]);
-        var hasRemoteTrailer = item.RemoteTrailers is { Count: > 0 };
+        var localTrailerCount = item.GetExtras([ExtraType.Trailer]).Count();
+        int? remoteTrailerCount = item.RemoteTrailers is { Count: > 0 } remoteTrailers ? remoteTrailers.Count : null;
 
         return new CachedItemMeta(
             item,
@@ -370,15 +312,14 @@ public class StreamUiController : ControllerBase
             item.RunTimeTicks,
             seasonCount,
             episodeCount,
-            seasonCount,
             resolution,
-            isHdr,
+            isHdr ? true : null,
             audioBadge,
             item.DateCreated,
             imageTags,
             backdropTags,
-            localTrailers.Count(),
-            hasRemoteTrailer ? new object[] { new { Url = item.RemoteTrailers[0].Url } } : Array.Empty<object>());
+            localTrailerCount > 0 ? localTrailerCount : null,
+            remoteTrailerCount);
     }
 
     private sealed record CachedItemMeta(
@@ -395,19 +336,18 @@ public class StreamUiController : ControllerBase
         float? CriticRating,
         int? ProductionYear,
         int? EndYear,
-        string Status,
+        string? Status,
         long? RunTimeTicks,
         int? SeasonCount,
         int? EpisodeCount,
-        int? ChildCount,
-        string Resolution,
-        bool IsHdr,
-        string AudioBadge,
+        string? Resolution,
+        bool? IsHdr,
+        string? AudioBadge,
         DateTime DateCreated,
         Dictionary<string, string> ImageTags,
         List<string> BackdropImageTags,
-        int LocalTrailerCount,
-        object[] RemoteTrailers);
+        int? LocalTrailerCount,
+        int? RemoteTrailerCount);
 
     private static void AddImageTag(Dictionary<string, string> dict, BaseItem item, ImageType type, string key)
     {
@@ -416,16 +356,16 @@ public class StreamUiController : ControllerBase
         dict[key] = info is not null ? info.DateModified.Ticks.ToString("x") : "1";
     }
 
-    private static (string Resolution, bool IsHdr, string AudioBadge) InspectMediaStreams(IReadOnlyList<MediaStream>? streams)
+    private static (string? Resolution, bool IsHdr, string? AudioBadge) InspectMediaStreams(IReadOnlyList<MediaStream>? streams)
     {
         if (streams is null || streams.Count == 0)
         {
-            return (string.Empty, false, string.Empty);
+            return (null, false, null);
         }
 
-        string resolution = string.Empty;
+        string? resolution = null;
         bool isHdr = false;
-        string audioBadge = string.Empty;
+        string? audioBadge = null;
 
         var video = streams.FirstOrDefault(s => s.Type == MediaStreamType.Video);
         if (video is not null)
@@ -454,7 +394,7 @@ public class StreamUiController : ControllerBase
         return (resolution, isHdr, audioBadge);
     }
 
-    private sealed record SeriesMediaStats(int SeasonCount, int EpisodeCount, string Resolution, bool IsHdr, string AudioBadge);
+    private sealed record SeriesMediaStats(int SeasonCount, int EpisodeCount, string? Resolution, bool IsHdr, string? AudioBadge);
 
     /// <summary>
     /// Serves embedded CSS and JS assets from the plugin assembly.
@@ -531,8 +471,7 @@ public class StreamUiController : ControllerBase
                 {
                     source = "local",
                     itemId = trailerItem.Id.ToString("N"),
-                    name = string.IsNullOrWhiteSpace(trailerItem.Name) ? $"{item.Name} - Trailer" : trailerItem.Name,
-                    runTimeTicks = trailerItem.RunTimeTicks
+                    name = string.IsNullOrWhiteSpace(trailerItem.Name) ? $"{item.Name} - Trailer" : trailerItem.Name
                 });
             }
         }
@@ -563,19 +502,12 @@ public class StreamUiController : ControllerBase
                 {
                     source = "youtube",
                     videoId,
-                    name = string.IsNullOrWhiteSpace(remote.Name) ? $"{item.Name} - Official Trailer" : remote.Name,
-                    url = remote.Url
+                    name = string.IsNullOrWhiteSpace(remote.Name) ? $"{item.Name} - Official Trailer" : remote.Name
                 });
             }
         }
 
-        return Ok(new
-        {
-            itemId = item.Id.ToString("N"),
-            mode,
-            primary = trailers.FirstOrDefault(),
-            trailers
-        });
+        return Ok(new { trailers });
     }
 
     /// <summary>
@@ -628,9 +560,7 @@ public class StreamUiController : ControllerBase
             seasonNumber = next.ParentIndexNumber ?? 1,
             episodeNumber = next.IndexNumber ?? (idx + 2),
             overview = next.Overview ?? string.Empty,
-            runTimeTicks = next.RunTimeTicks,
-            hasPrimaryImage = next.HasImage(ImageType.Primary),
-            hasSeriesBackdrop = series.HasImage(ImageType.Backdrop)
+            hasPrimaryImage = next.HasImage(ImageType.Primary)
         });
     }
 
@@ -648,8 +578,6 @@ public class StreamUiController : ControllerBase
             return NotFound();
         }
 
-        var cleared = 0;
-
         void ClearItemProgress(BaseItem target)
         {
             var data = _userDataManager.GetUserData(user, target);
@@ -662,7 +590,6 @@ public class StreamUiController : ControllerBase
             {
                 data.PlaybackPositionTicks = 0;
                 _userDataManager.SaveUserData(user, target, data, UserDataSaveReason.UpdateUserData, CancellationToken.None);
-                cleared++;
             }
         }
 
@@ -683,7 +610,7 @@ public class StreamUiController : ControllerBase
             }
         }
 
-        return Ok(new { removed = true, cleared });
+        return NoContent();
     }
 
     /// <summary>
@@ -750,10 +677,9 @@ public class StreamUiController : ControllerBase
 
         var querySuffix = $"?c={(commercialsEnabled ? "1" : "0")}&exp={exp}&sig={Uri.EscapeDataString(sig)}";
         string? playlist;
-        double baseOffsetSec;
         try
         {
-            (playlist, baseOffsetSec) = await _liveStreams
+            playlist = await _liveStreams
                 .GetLivePlaylistAsync(channelId, commercialsEnabled, seg, querySuffix, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -768,7 +694,6 @@ public class StreamUiController : ControllerBase
         }
 
         Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
-        Response.Headers["X-NF-Base-Offset"] = baseOffsetSec.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
         return Content(playlist, "application/vnd.apple.mpegurl", Encoding.UTF8);
     }
 

@@ -29,12 +29,11 @@ public sealed class Top10Service
     private sealed record ChartSnapshot(
         List<ChartEntry> MovieChart,
         List<ChartEntry> TvChart,
-        string Source,
         DateTime FetchedAt,
         string TmdbKey);
 
     private readonly SemaphoreSlim _fetchLock = new(1, 1);
-    private volatile ChartSnapshot _snapshot = new([], [], "fallback", DateTime.MinValue, string.Empty);
+    private volatile ChartSnapshot _snapshot = new([], [], DateTime.MinValue, string.Empty);
 
     private static HttpClient CreateHttpClient()
     {
@@ -48,26 +47,18 @@ public sealed class Top10Service
 
     private sealed record ChartEntry(
         int Rank,
-        string Title,
         string NormalizedTitle,
         string LooseTitle,
         int? Year,
         string? TmdbId,
-        string MediaKind,
-        string Source);
+        string MediaKind);
 
     public sealed record ResolvedTop10Item(
         BaseItem Item,
-        int DisplayRank,
         int? UsChartRank,
-        string Source,
         bool IsFallback);
 
     public sealed record Top10Bundle(
-        string Source,
-        DateTime? UpdatedUtc,
-        int UsMoviesChartSize,
-        int UsTvChartSize,
         List<ResolvedTop10Item> All,
         List<ResolvedTop10Item> Movies,
         List<ResolvedTop10Item> Shows);
@@ -104,14 +95,7 @@ public sealed class Top10Service
         var allIndex = BuildLibraryIndex(userLibraryItems);
         var topAll = ResolveChartAgainstIndex(combinedChart, allIndex, userLibraryItems, requireKindMatch: true);
 
-        return new Top10Bundle(
-            snap.Source,
-            snap.FetchedAt == DateTime.MinValue ? null : snap.FetchedAt,
-            movieChart.Count,
-            tvChart.Count,
-            topAll,
-            topMovies,
-            topShows);
+        return new Top10Bundle(topAll, topMovies, topShows);
     }
 
     private async Task EnsureChartsFreshAsync(PluginConfiguration cfg, CancellationToken ct)
@@ -141,22 +125,13 @@ public sealed class Top10Service
 
             var movieChart = new List<ChartEntry>();
             var tvChart = new List<ChartEntry>();
-            var sources = new List<string>();
 
             // 1. Optional TMDb US Trending + Popular (if user supplied an API key)
             if (!string.IsNullOrWhiteSpace(tmdbKey))
             {
                 var (tmdbMovies, tmdbTv) = await TryFetchTmdbUsChartsAsync(tmdbKey, ct).ConfigureAwait(false);
-                if (tmdbMovies.Count > 0)
-                {
-                    movieChart.AddRange(tmdbMovies);
-                    if (!sources.Contains("TMDb US")) sources.Add("TMDb US");
-                }
-                if (tmdbTv.Count > 0)
-                {
-                    tvChart.AddRange(tmdbTv);
-                    if (!sources.Contains("TMDb US")) sources.Add("TMDb US");
-                }
+                movieChart.AddRange(tmdbMovies);
+                tvChart.AddRange(tmdbTv);
             }
 
             // 2. Zero-config Apple US Top 200 Movies & Top 200 TV Shows RSS feeds
@@ -167,24 +142,13 @@ public sealed class Top10Service
             var appleMovies = appleMoviesTask.Result;
             var appleTv = appleTvTask.Result;
 
-            if (appleMovies.Count > 0)
-            {
-                AppendDeduplicated(movieChart, appleMovies);
-                if (!sources.Contains("US Charts")) sources.Add("US Charts");
-            }
-            if (appleTv.Count > 0)
-            {
-                AppendDeduplicated(tvChart, appleTv);
-                if (!sources.Contains("US Charts")) sources.Add("US Charts");
-            }
+            if (appleMovies.Count > 0) AppendDeduplicated(movieChart, appleMovies);
+            if (appleTv.Count > 0) AppendDeduplicated(tvChart, appleTv);
 
             var nextMovies = (movieChart.Count > 0 || tvChart.Count > 0) ? movieChart : cur.MovieChart;
             var nextTv = (movieChart.Count > 0 || tvChart.Count > 0) ? tvChart : cur.TvChart;
-            var nextSource = (movieChart.Count > 0 || tvChart.Count > 0)
-                ? string.Join(" + ", sources)
-                : (cur.MovieChart.Count == 0 && cur.TvChart.Count == 0 ? "Library" : cur.Source);
 
-            _snapshot = new ChartSnapshot(nextMovies, nextTv, nextSource, DateTime.UtcNow, tmdbKey);
+            _snapshot = new ChartSnapshot(nextMovies, nextTv, DateTime.UtcNow, tmdbKey);
         }
         finally
         {
@@ -258,13 +222,11 @@ public sealed class Top10Service
 
                 list.Add(new ChartEntry(
                     rank++,
-                    clean,
                     norm,
                     StripLeadingArticle(norm),
                     year,
                     null,
-                    mediaKind,
-                    "Apple US"));
+                    mediaKind));
             }
         }
         catch
@@ -324,13 +286,11 @@ public sealed class Top10Service
 
                         dest.Add(new ChartEntry(
                             dest.Count + 1,
-                            clean,
                             norm,
                             StripLeadingArticle(norm),
                             year,
                             tmdbId,
-                            kind,
-                            "TMDb US"));
+                            kind));
                     }
                 }
                 catch
@@ -426,12 +386,7 @@ public sealed class Top10Service
             var match = FindBestMatch(entry, index, requireKindMatch);
             if (match is null || !seenIds.Add(match.Id)) continue;
 
-            resolved.Add(new ResolvedTop10Item(
-                match,
-                resolved.Count + 1,
-                entry.Rank,
-                entry.Source,
-                IsFallback: false));
+            resolved.Add(new ResolvedTop10Item(match, entry.Rank, IsFallback: false));
         }
 
         // Backfill remaining slots ONLY if fewer than 10 U.S. chart items exist in the library
@@ -446,12 +401,7 @@ public sealed class Top10Service
             {
                 if (resolved.Count >= Top10Size) break;
                 seenIds.Add(item.Id);
-                resolved.Add(new ResolvedTop10Item(
-                    item,
-                    resolved.Count + 1,
-                    UsChartRank: null,
-                    Source: "Library",
-                    IsFallback: true));
+                resolved.Add(new ResolvedTop10Item(item, UsChartRank: null, IsFallback: true));
             }
         }
 
