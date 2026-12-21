@@ -765,20 +765,45 @@
         return localStorage.getItem(CLASSIC_KEY) === '1';
     }
 
-    function getCurrentRoute() {
-        const h = (window.location.hash || '').toLowerCase();
-        const p = (window.location.pathname || '').toLowerCase();
-        return `${p}${h}`;
+    // Which page Jellyfin Web shows: 'home', 'details', 'video', 'dashboard', ... ('' before its first navigation).
+    // Only the first part of the hash counts. The path in front of it is the server's own and ids or titles follow
+    // behind, so looking for a word anywhere in the address could match a normal page.
+    function getRoutePage() {
+        return (window.location.hash || '').toLowerCase().replace(/^#!?\/*/, '').split(/[/?&#]/)[0];
     }
 
+    function isVideoRoute() {
+        return getRoutePage() === 'video';
+    }
+
+    function isDetailsRouteOf(itemId) {
+        return getRoutePage() === 'details' && window.location.hash.toLowerCase().includes(String(itemId).toLowerCase());
+    }
+
+    // Jellyfin Web 12.4 pages that Stream UI has nothing for, so Jellyfin's own page stays visible
+    const NATIVE_PAGES = new Set([
+        // signing in and setup
+        'login', 'selectserver', 'addserver', 'wizard', 'forgotpassword', 'forgotpasswordpin', 'quickconnect',
+        // administration
+        'dashboard', 'metadata', 'configurationpage',
+        // the account (the preference pages are matched by their common start below)
+        'userprofile',
+        // players
+        'video', 'queue', 'lyrics', 'livetv',
+        // libraries other than movies and shows
+        'music', 'musicvideos', 'homevideos', 'books', 'playlists'
+    ]);
+
     function isRestrictedJellyfinRoute() {
-        const r = getCurrentRoute();
-        const blocked = [
-            '/login', '/selectserver', '/addserver', '/wizard', '/forgotpassword',
-            '/dashboard', '/configurationpage', '/mypreferences', '/userprofile',
-            '/video', '/playback', '/queue', '/edititemmetadata', '/livetv'
-        ];
-        return blocked.some(seg => r.includes(seg));
+        const page = getRoutePage();
+        return NATIVE_PAGES.has(page) || page.startsWith('mypreferences');
+    }
+
+    // Whether the shell belongs on screen right now. For a server whose settings aren't loaded yet the answer is yes:
+    // evaluateRouteAndSync() loads them first and then decides.
+    function canShowShell() {
+        return isAuthenticated() && Date.now() >= state.signingOutUntil && !isRestrictedJellyfinRoute()
+            && !isClassicModePreferred() && (state.config.enabled || state.configServer !== getServerBase());
     }
 
     function isAuthenticated() {
@@ -1138,7 +1163,7 @@
         }
 
         const serverId = getServerId();
-        const startedOnVideo = getCurrentRoute().includes('/video');
+        const startedOnVideo = isVideoRoute();
         const activeTrackPref = getTrackPref(targetItem) || getTrackPref(item);
         state.playedFromShell = true;
         state.pendingAutoPlay = true;
@@ -1148,7 +1173,7 @@
 
         let attempts = 0;
         let clickedPlay = false;
-        let sawDetailsRoute = !startedOnVideo && getCurrentRoute().includes(targetId.toLowerCase());
+        let sawDetailsRoute = !startedOnVideo && isDetailsRouteOf(targetId);
         let clickedAt = 0;
 
         const finishToVideo = () => {
@@ -1164,13 +1189,11 @@
                 clearInterval(poll);
                 return;
             }
-            const curRoute = getCurrentRoute();
-            const onTargetDetails = curRoute.includes('/details') && curRoute.includes(targetId.toLowerCase());
-            if (onTargetDetails) sawDetailsRoute = true;
+            if (isDetailsRouteOf(targetId)) sawDetailsRoute = true;
 
             // Only treat /video as playback-ready AFTER we navigated through target /details and clicked play
             // (prevents Next Episode from aborting immediately while still on the previous episode's /video route!)
-            if (clickedPlay && curRoute.includes('/video')) {
+            if (clickedPlay && isVideoRoute()) {
                 const vid = document.querySelector('video');
                 const ready = vid && (vid.readyState >= 1 || !vid.paused);
                 if (ready || (Date.now() - clickedAt) > 1400) {
@@ -1212,7 +1235,7 @@
             if (attempts > 55) {
                 state.pendingAutoPlay = false;
                 if (curtain) curtain.classList.remove('visible');
-                if (curRoute.includes('/video')) {
+                if (isVideoRoute()) {
                     state.wasOnVideo = true;
                     startPlaybackMonitor();
                 } else if (clickedPlay) {
@@ -1291,7 +1314,7 @@
     }
 
     function exitVideoPlayerToShell() {
-        if (!getCurrentRoute().includes('/video')) return;
+        if (!isVideoRoute()) return;
         const backBtn = document.querySelector('#reactRoot button.headerBackButton');
         if (backBtn) {
             backBtn.click();
@@ -1299,7 +1322,7 @@
             try { window.history.back(); } catch { /* ignore */ }
         }
         setTimeout(() => {
-            if (getCurrentRoute().includes('/video')) {
+            if (isVideoRoute()) {
                 try { window.history.back(); } catch { /* ignore */ }
             }
         }, 280);
@@ -1316,7 +1339,7 @@
             iosFsExitScheduled = true;
             setTimeout(() => {
                 iosFsExitScheduled = false;
-                if (!getCurrentRoute().includes('/video')) return;
+                if (!isVideoRoute()) return;
                 if (video.webkitPresentationMode === 'picture-in-picture') return;
                 try { video.pause(); } catch { /* ignore */ }
                 exitVideoPlayerToShell();
@@ -1335,7 +1358,7 @@
         let sessionCheckTick = 0;
 
         state.nextEpMonitorInterval = setInterval(() => {
-            if (!getCurrentRoute().includes('/video')) {
+            if (!isVideoRoute()) {
                 stopPlaybackMonitor();
                 return;
             }
@@ -2137,7 +2160,7 @@
             if (document.hidden) {
                 clearHeroTrailer();
                 hideHoverPortal(true);
-            } else if ((state.wasOnVideo || state.playedFromShell) && !getCurrentRoute().includes('/video')) {
+            } else if ((state.wasOnVideo || state.playedFromShell) && !isVideoRoute()) {
                 // Returning from native Android/iOS player (ExoPlayer) back to the WebView!
                 evaluateRouteAndSync(false);
             }
@@ -2386,7 +2409,7 @@
         if (!host || typeof host.exit !== 'function' || host.__suiExitWrapped) return;
         const origExit = host.exit.bind(host);
         host.exit = function () {
-            if (!getCurrentRoute().includes('/video') && hasActiveInAppLayer() && handleInAppBack(false)) {
+            if (!isVideoRoute() && hasActiveInAppLayer() && handleInAppBack(false)) {
                 return;
             }
             return origExit();
@@ -4751,10 +4774,9 @@
     // ----------------------------------------------------------------------
     async function evaluateRouteAndSync(forceReload) {
         syncSession();
-        const route = getCurrentRoute();
         if (state.pendingAutoPlay) return;
 
-        if (route.includes('/video')) {
+        if (isVideoRoute()) {
             state.wasOnVideo = true;
             deactivateShellForNativeNavigation();
             startPlaybackMonitor();
@@ -4775,6 +4797,8 @@
             if (restricted || classic) {
                 document.body.classList.remove('sui-from-shell');
             }
+            // Nothing to return to: without this every later page change would count as coming back from the player
+            if (classic) state.wasOnVideo = state.playedFromShell = false;
             deactivateShellForNativeNavigation();
             return;
         }
@@ -4787,7 +4811,7 @@
         }
         if (!state.config.enabled) return;
 
-        const returningFromPlayback = state.wasOnVideo || (state.playedFromShell && route.includes('/details'));
+        const returningFromPlayback = state.wasOnVideo || (state.playedFromShell && getRoutePage() === 'details');
         const curtain = document.getElementById('sui-play-curtain');
         if (returningFromPlayback) {
             state.wasOnVideo = false;
@@ -4797,7 +4821,7 @@
 
         // When pressing Back from native video player on mobile/desktop, Jellyfin lands on the intermediate
         // /details?id=... helper route — clean the hash back to #/home so Stream UI resumes immediately!
-        if (returningFromPlayback && route.includes('/details')) {
+        if (returningFromPlayback && getRoutePage() === 'details') {
             try { window.history.replaceState(null, '', '#/home'); } catch { /* ignore */ }
         }
 
@@ -4858,7 +4882,7 @@
         // Intercept Jellyfin Android App & TV remote inputManager 'back' commands BEFORE appRouter.back() / NativeShell.AppHost.exit()!
         const onJellyfinCommand = (e) => {
             if (!e || !e.detail || e.detail.command !== 'back') return;
-            if (getCurrentRoute().includes('/video')) return;
+            if (isVideoRoute()) return;
             if (Date.now() - state.returnedFromVideoAt < 750) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
@@ -4873,10 +4897,7 @@
         window.addEventListener('command', onJellyfinCommand, true);
 
         window.addEventListener('hashchange', () => {
-            if (state.wasOnVideo && !getCurrentRoute().includes('/video')) {
-                state.returnedFromVideoAt = Date.now();
-                activateShell();
-            }
+            if (state.wasOnVideo && !isVideoRoute() && canShowShell()) state.returnedFromVideoAt = Date.now();
             evaluateRouteAndSync(false);
         });
         window.addEventListener('popstate', () => {
@@ -4884,9 +4905,8 @@
                 state.ignorePopUntil = 0;
                 return;
             }
-            if ((state.wasOnVideo || state.playedFromShell) && !getCurrentRoute().includes('/video')) {
-                state.returnedFromVideoAt = Date.now();
-                activateShell();
+            if ((state.wasOnVideo || state.playedFromShell) && !isVideoRoute()) {
+                if (canShowShell()) state.returnedFromVideoAt = Date.now();
                 evaluateRouteAndSync(false);
                 return;
             }
@@ -4907,11 +4927,9 @@
             const userChanged = syncSession();
             if (document.hidden) return;
             const href = window.location.href;
-            const authed = isAuthenticated();
-            const shouldBeActive = authed && !isRestrictedJellyfinRoute() && !isClassicModePreferred() && !state.pendingAutoPlay;
-            if (userChanged || href !== lastHref || (shouldBeActive && !state.active)) {
+            if (userChanged || href !== lastHref || (!state.active && !state.pendingAutoPlay && canShowShell())) {
                 lastHref = href;
-                evaluateRouteAndSync(authed && !state.items.length);
+                evaluateRouteAndSync(!state.items.length);
             }
         }, 350);
 
