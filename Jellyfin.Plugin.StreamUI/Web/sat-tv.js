@@ -321,7 +321,7 @@
 
     async function refreshGuide() {
         try {
-            const data = await sat.deps.apiFetch(`/StreamUI/tv/guide?hours=4&commercials=${sat.commercialsEnabled ? 'true' : 'false'}&_t=${Date.now()}`, { cache: 'no-store' });
+            const data = await sat.deps.apiFetch(`/StreamUI/tv/guide?hours=4&commercials=${sat.commercialsEnabled ? 'true' : 'false'}`, { cache: 'no-store' });
             if (data && Array.isArray(data.channels)) {
                 sat.guideData = data;
                 sat.channels = data.channels;
@@ -1000,7 +1000,7 @@
         if (!ch) return;
 
         const isSameTuned = sat.tuneData && sat.tuneData.channel && sat.tuneData.channel.id === ch.id;
-        const now = (isSameTuned && sat.tuneData.current) || ch.nowPlaying || (ch.programs && ch.programs[0]);
+        const now = (isSameTuned && sat.tuneData.current) || ch.nowPlaying;
         const isComm = now && now.isCommercial;
         const title = now ? now.title : ch.name;
         const upNext = (isSameTuned && sat.tuneData.upNext) || (ch.programs && ch.programs.find(p => new Date(p.startUtc).getTime() > Date.now()));
@@ -1064,17 +1064,10 @@
                     const isSel = ch.id === sat.selectedChannelId;
                     const isTuned = ch.id === sat.tunedChannelId;
                     const progs = ch.programs || [];
-                    const nowProg = ch.nowPlaying || progs.find(p => {
-                        const ps = new Date(p.clampedStartUtc || p.startUtc).getTime();
-                        const pe = new Date(p.clampedEndUtc || p.endUtc).getTime();
-                        return ps <= nowMs && pe > nowMs;
-                    }) || progs[0];
+                    // The server sends nowPlaying whenever the channel has any segment in the window
+                    const nowProg = ch.nowPlaying;
                     const nextProg = progs.find(p => new Date(p.startUtc || p.clampedStartUtc).getTime() > nowMs);
-                    const pct = nowProg && typeof nowProg.progressPct === 'number'
-                        ? Math.round(nowProg.progressPct)
-                        : (nowProg && nowProg.startUtc && nowProg.endUtc
-                            ? Math.min(100, Math.max(0, Math.round(((nowMs - new Date(nowProg.startUtc).getTime()) / Math.max(1, new Date(nowProg.endUtc).getTime() - new Date(nowProg.startUtc).getTime())) * 100)))
-                            : 0);
+                    const pct = nowProg && typeof nowProg.progressPct === 'number' ? Math.round(nowProg.progressPct) : 0;
                     const epBits = nowProg && (nowProg.episodeCode || nowProg.episodeTitle)
                         ? `${nowProg.episodeCode ? esc(nowProg.episodeCode) : ''}${nowProg.episodeCode && nowProg.episodeTitle ? ' • ' : ''}${nowProg.episodeTitle ? esc(nowProg.episodeTitle) : ''}`
                         : '';
@@ -1266,7 +1259,8 @@
             renderEpgGrid();
         });
         document.getElementById('nf-sat-season-jump')?.addEventListener('click', () => {
-            const seasonal = sat.channels.find(c => c.number === 239);
+            const seasonNumber = sat.guideData && sat.guideData.season && sat.guideData.season.channelNumber;
+            const seasonal = sat.channels.find(c => c.number === seasonNumber);
             if (seasonal) {
                 if (sat.filteredCategory !== 'All' && sat.filteredCategory !== seasonal.category) {
                     sat.filteredCategory = 'All';
@@ -1646,7 +1640,7 @@
                 }
             }
             if (!data) {
-                data = await sat.deps.apiFetch(`/StreamUI/tv/tune/${encodeURIComponent(channelId)}?commercials=${sat.commercialsEnabled ? 'true' : 'false'}&_t=${Date.now()}`, { signal: controller.signal, cache: 'no-store' });
+                data = await sat.deps.apiFetch(`/StreamUI/tv/tune/${encodeURIComponent(channelId)}?commercials=${sat.commercialsEnabled ? 'true' : 'false'}`, { signal: controller.signal, cache: 'no-store' });
             }
             if (!sat.open || sat.tunedChannelId !== channelId || controller.signal.aborted) return;
             sat.tuneData = data;
@@ -1693,8 +1687,8 @@
         if (!cachedCh) return;
         const nowMs = Date.now();
         const cachedNow = (cachedCh.programs || []).find(p => {
-            const ps = new Date(p.clampedStartUtc || p.startUtc).getTime();
-            const pe = new Date(p.clampedEndUtc || p.endUtc).getTime();
+            const ps = new Date(p.clampedStartUtc).getTime();
+            const pe = new Date(p.clampedEndUtc).getTime();
             return ps <= nowMs && pe > nowMs;
         }) || cachedCh.nowPlaying;
 
@@ -1859,7 +1853,7 @@
                     return;
                 }
                 if (pb.kind === 'trailer' && pb.trailerItemId) {
-                    video.src = `${base}/Videos/${pb.trailerItemId}/stream?static=true&api_key=${encodeURIComponent(token)}`;
+                    video.src = `${base}/Videos/${pb.trailerItemId}/stream?static=true&ApiKey=${encodeURIComponent(token)}`;
                     attachSeekAndPlay(video, pb.offsetSec || 0, true);
                     return;
                 }
@@ -1916,7 +1910,7 @@
         sat.captionBaseOffsetSec = Number(pb.offsetSec || 0);
 
         if (useDirectPlay) {
-            video.src = `${base}/Videos/${pb.itemId}/stream?static=true&api_key=${encodeURIComponent(token)}`;
+            video.src = `${base}/Videos/${pb.itemId}/stream?static=true&ApiKey=${encodeURIComponent(token)}`;
             attachSeekAndPlay(video, pb.offsetSec || 0, true);
         } else if (ios) {
             // iOS AVPlayer: live.m3u8 with StartTimeTicks starts ONE single FFmpeg directly at live offset (0-segment IS live time!).
@@ -2042,7 +2036,7 @@
                 AllowAudioStreamCopy: 'true',
                 StartTimeTicks: String(pb.offsetTicks || 0),
                 PlaySessionId: psid,
-                api_key: token
+                ApiKey: token
             });
             if (pb.mediaSourceId) params.set('MediaSourceId', pb.mediaSourceId);
             if (typeof pb.audioStreamIndex === 'number') {
@@ -2266,7 +2260,7 @@
             if (!nextCh || nextCh.id === sat.tunedChannelId) return;
             try {
                 const commercials = sat.commercialsEnabled;
-                const data = await sat.deps.apiFetch(`/StreamUI/tv/tune/${encodeURIComponent(nextCh.id)}?commercials=${commercials ? 'true' : 'false'}&_t=${Date.now()}`, { cache: 'no-store' });
+                const data = await sat.deps.apiFetch(`/StreamUI/tv/tune/${encodeURIComponent(nextCh.id)}?commercials=${commercials ? 'true' : 'false'}`, { cache: 'no-store' });
                 if (sat.open && data && data.current) {
                     sat.prefetchedTune = { channelId: nextCh.id, commercials, fetchedAt: Date.now(), data };
                 }
@@ -2313,9 +2307,7 @@
             const idx = list.findIndex(c => c.id === ch.id);
             const nextCh = list.length > 1 ? list[(idx + 1 + list.length) % list.length] : null;
             if (nextCh) {
-                const nowMs = Date.now();
-                const progs = nextCh.programs || [];
-                const np = nextCh.nowPlaying || progs.find(p => new Date(p.clampedStartUtc || p.startUtc).getTime() <= nowMs && new Date(p.clampedEndUtc || p.endUtc).getTime() > nowMs) || progs[0];
+                const np = nextCh.nowPlaying;
                 const npTitle = (np && np.title) || nextCh.name;
                 const npEp = np && np.episodeCode ? ` (${np.episodeCode})` : '';
                 nextChEl.style.display = '';
