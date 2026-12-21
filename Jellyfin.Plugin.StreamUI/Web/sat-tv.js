@@ -51,6 +51,8 @@
 
     const sat = {
         open: false,
+        session: 0, // counts up on every close(), so that late responses of an earlier visit are ignored
+        viewer: null, // server and access token of the last visit
         mode: 'guide', // 'guide' | 'fullscreen'
         guideData: null,
         channels: [],
@@ -134,6 +136,16 @@
 
     function pushHistory(tag) {
         if (sat.deps && typeof sat.deps.onHistoryPush === 'function') sat.deps.onHistoryPush(tag);
+    }
+
+    function viewerKey() {
+        return `${sat.deps.getServerBase()}|${sat.deps.getToken()}`;
+    }
+
+    // apiFetch() rejects with "HTTP <status> for <path>"; 0 means that there was no answer at all
+    function httpStatus(err) {
+        const match = /^HTTP (\d{3})\b/.exec((err && err.message) || '');
+        return match ? Number(match[1]) : 0;
     }
 
     // The current tune's segment and its playback info (null/undefined when there is none)
@@ -248,12 +260,21 @@
     }
 
     async function open(deps) {
+        if (sat.open) return;
         if (deps) sat.deps = deps;
         ensureDom();
         sat.open = true;
         sat.mode = 'guide';
         sat.muted = false;
         sat.autoMutedByBrowser = false;
+        if (sat.viewer !== viewerKey()) {
+            // The last visit's channel, category and layout are only kept for the same viewer
+            sat.viewer = viewerKey();
+            sat.selectedChannelId = null;
+            sat.previousChannelId = null;
+            sat.filteredCategory = 'All';
+            sat.mobileView = 'cards';
+        }
         document.body.classList.add('sui-sat-open');
         pushHistory('sat-guide');
 
@@ -270,28 +291,35 @@
 
         const root = document.getElementById('sui-sat-root');
         root.classList.add('mounted');
-        root.innerHTML = `
+        requestAnimationFrame(() => {
+            if (sat.open) root.classList.add('open');
+        });
+
+        // Load self-hosted hls.light.min.js (not used on iOS) while the guide loads. The guide is rendered as soon
+        // as it arrives; tuneChannel() waits for hls.js before it asks for a tune.
+        if (!IS_IOS) ensureHlsLib();
+        await loadGuideAndPlay();
+    }
+
+    async function loadGuideAndPlay() {
+        document.getElementById('sui-sat-root').innerHTML = `
             <div class="sui-sat-loading">
                 <div class="sui-sat-spinner"></div>
                 <div class="sui-sat-loading-text">ACQUIRING SATELLITE GUIDE...</div>
             </div>
         `;
-        requestAnimationFrame(() => root.classList.add('open'));
-
-        // Load self-hosted hls.light.min.js (not used on iOS) while the guide loads. The guide is rendered as soon
-        // as it arrives; tuneChannel() waits for hls.js before it asks for a tune.
-        if (!IS_IOS) ensureHlsLib();
-        await refreshGuide();
-        if (!sat.open) return;
-
+        const result = await refreshGuide();
+        if (result === 'stale') return;
+        if (result === 'off') {
+            showLiveTvOff();
+            return;
+        }
+        if (result === 'error') {
+            showMessageScreen('The guide could not be loaded.', loadGuideAndPlay);
+            return;
+        }
         if (!sat.channels.length) {
-            root.innerHTML = `
-                <div class="sui-sat-loading">
-                    <div class="sui-sat-loading-text">No movies or episodes found for Live TV channels yet.</div>
-                    <button class="sui-sat-btn primary" id="sui-sat-empty-exit" type="button">Return to Stream UI</button>
-                </div>
-            `;
-            document.getElementById('sui-sat-empty-exit')?.addEventListener('click', close);
+            showMessageScreen('No movies or episodes found for Live TV channels yet.');
             return;
         }
 
@@ -301,10 +329,43 @@
 
         renderShell();
         startClock();
+        clearInterval(sat.guideRefreshTimer);
         sat.guideRefreshTimer = setInterval(() => {
             if (sat.open && sat.mode === 'guide' && !document.hidden) refreshGuideAndRender();
         }, GUIDE_REFRESH_MS);
         await tuneChannel(sat.selectedChannelId, sat.mode === 'fullscreen');
+    }
+
+    function stopEverything() {
+        clearTimers();
+        clearCaptions();
+        teardownAudioEq();
+        stopActiveVideo();
+        cancelActiveTranscode();
+        sat.tuneData = null;
+        sat.tunedChannelId = null;
+    }
+
+    // Replaces the guide and the player with a message and a way out
+    function showMessageScreen(text, onRetry) {
+        if (sat.mode === 'fullscreen') switchToGuide();
+        stopEverything();
+        document.getElementById('sui-sat-root').innerHTML = `
+            <div class="sui-sat-loading" role="alert">
+                <div class="sui-sat-loading-text">${esc(text)}</div>
+                ${onRetry ? '<button class="sui-sat-btn primary" id="sui-sat-msg-retry" type="button">Try Again</button>' : ''}
+                <button class="sui-sat-btn ${onRetry ? '' : 'primary'}" id="sui-sat-msg-exit" type="button">Return to Stream UI</button>
+            </div>
+        `;
+        const exitBtn = document.getElementById('sui-sat-msg-exit');
+        const retryBtn = document.getElementById('sui-sat-msg-retry');
+        exitBtn.addEventListener('click', close);
+        if (retryBtn) retryBtn.addEventListener('click', onRetry);
+        (retryBtn || exitBtn).focus();
+    }
+
+    function showLiveTvOff() {
+        showMessageScreen('Live TV is turned off on this server.');
     }
 
     function close(fromHistoryPop = false) {
@@ -312,23 +373,32 @@
         const isFromPop = fromHistoryPop === true;
         const wasFullscreen = sat.mode === 'fullscreen';
         sat.open = false;
+        sat.session++;
         sat.autoMutedByBrowser = false;
-        clearTimers();
-        clearCaptions();
-        teardownAudioEq();
-        stopActiveVideo();
-        cancelActiveTranscode();
+        stopEverything();
+        sat.guideData = null;
+        sat.channels = [];
+        sat.cueCache.clear();
+        sat.burnInFallbackItemId = null;
+        sat.searchQuery = '';
+        sat.lastMismatchSyncAt = 0;
         sat.iosRotated = false;
         document.body.classList.remove('sui-sat-open');
         const root = document.getElementById('sui-sat-root');
         if (root) {
+            const unmount = () => {
+                root.classList.remove('mounted');
+                root.innerHTML = '';
+            };
             root.classList.remove('open');
-            setTimeout(() => {
-                if (!sat.open && !root.classList.contains('open')) {
-                    root.classList.remove('mounted');
-                    root.innerHTML = '';
-                }
-            }, 240);
+            if (sat.viewer !== viewerKey()) {
+                // Someone else is signed in now: no fade-out of what the last viewer was watching
+                unmount();
+            } else {
+                setTimeout(() => {
+                    if (!sat.open) unmount();
+                }, 240);
+            }
         }
         if (!isFromPop && sat.deps && typeof sat.deps.onHistoryPop === 'function') {
             sat.deps.onHistoryPop(wasFullscreen ? 2 : 1);
@@ -345,6 +415,8 @@
         clearInterval(sat.clockTimer);
         clearInterval(sat.guideRefreshTimer);
         clearTimeout(sat.digitTimer);
+        clearTimeout(sat.digitHudTimer);
+        sat.digitBuffer = '';
         clearTimeout(sat.prefetchTimer);
         clearTimeout(sat.searchTimer);
         sat.prefetchedTune = null;
@@ -399,8 +471,12 @@
     }
 
     async function refreshGuideAndRender() {
-        await refreshGuide();
-        if (!sat.open) return;
+        const result = await refreshGuide();
+        if (result === 'stale') return;
+        if (result === 'off') {
+            showLiveTvOff();
+            return;
+        }
         syncCommercialToggleButtons();
         renderEpgGrid();
         renderInfoPanel();
@@ -439,17 +515,23 @@
         return !!breaks && breaks.viewerToggle === true;
     }
 
+    // Returns 'ok'; 'off' when Live TV is turned off on the server; 'error', which keeps the last guide so that a short
+    // hiccup doesn't disturb anyone; or 'stale' when Live TV was closed or the ads setting changed in the meantime.
     async function refreshGuide() {
+        const { session, commercialsEnabled } = sat;
+        const isStale = () => session !== sat.session || commercialsEnabled !== sat.commercialsEnabled;
         sat.guideFetchedAt = Date.now();
         try {
-            const data = await sat.deps.apiFetch(`/StreamUI/tv/guide?hours=4${sat.commercialsEnabled ? '' : '&commercials=false'}`, { cache: 'no-store' });
-            if (data && Array.isArray(data.channels)) {
-                sat.guideData = data;
-                sat.channels = data.channels;
-                prepareGuideTimes(data);
-            }
-        } catch {
-            // Keep existing guideData/channels intact on transient refresh errors so live surfing doesn't break
+            const data = await sat.deps.apiFetch(`/StreamUI/tv/guide?hours=4${commercialsEnabled ? '' : '&commercials=false'}`, { cache: 'no-store' });
+            if (isStale()) return 'stale';
+            if (!data || !Array.isArray(data.channels)) return 'error';
+            sat.guideData = data;
+            sat.channels = data.channels;
+            prepareGuideTimes(data);
+            return 'ok';
+        } catch (err) {
+            if (isStale()) return 'stale';
+            return httpStatus(err) === 404 ? 'off' : 'error';
         }
     }
 
@@ -946,6 +1028,7 @@
         if (!root) return;
 
         const cats = getCategories();
+        if (!cats.includes(sat.filteredCategory)) sat.filteredCategory = 'All';
         const season = sat.guideData && sat.guideData.season && sat.guideData.season.enabled ? sat.guideData.season : null;
         const iosClass = IS_IOS ? 'is-ios' : '';
         root.innerHTML = `
@@ -1788,7 +1871,7 @@
             applyTunedBroadcast(data);
 
             requestAnimationFrame(() => {
-                if (!sat.open || sat.tunedChannelId !== channelId) return;
+                if (sat.tuneData !== data) return;
                 updateOsd(!silentSegment);
                 syncMobileNowBar();
                 syncNowLineAndAiring();
@@ -1834,13 +1917,7 @@
 
         if (titleMismatch && (Date.now() - sat.lastMismatchSyncAt) > 5000) {
             sat.lastMismatchSyncAt = Date.now();
-            refreshGuide().then(() => {
-                if (sat.open) {
-                    renderEpgGrid();
-                    renderInfoPanel();
-                    highlightSelectedRow(false);
-                }
-            });
+            refreshGuideAndRender();
         }
     }
 
@@ -2325,6 +2402,7 @@
 
     function scheduleNextChannelPrefetch() {
         clearTimeout(sat.prefetchTimer);
+        const session = sat.session;
         sat.prefetchTimer = setTimeout(async () => {
             if (!sat.open || !sat.tunedChannelId) return;
             const list = getFilteredChannels();
@@ -2336,7 +2414,7 @@
             try {
                 const commercials = sat.commercialsEnabled;
                 const data = await sat.deps.apiFetch(tuneUrl(nextCh.id), { cache: 'no-store' });
-                if (sat.open && data && data.current) {
+                if (session === sat.session && data && data.current) {
                     sat.prefetchedTune = { channelId: nextCh.id, commercials, fetchedAt: Date.now(), data };
                 }
             } catch { /* silent prefetch */ }
