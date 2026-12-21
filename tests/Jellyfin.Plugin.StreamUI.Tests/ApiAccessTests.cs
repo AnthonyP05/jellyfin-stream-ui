@@ -218,10 +218,7 @@ public class ApiAccessTests
         var authorization = ApiStub<IAuthorizationContext>.New()
             .On(nameof(IAuthorizationContext.GetAuthorizationInfo), _ => Task.FromResult(caller));
 
-        return new StreamUiController(library.Object, users.Object, userData.Object, null!, authorization.Object, null!)
-        {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
-        };
+        return ApiControllerFactory.Create(library.Object, users.Object, userData.Object, authorization.Object);
     }
 
     private interface IVisibility

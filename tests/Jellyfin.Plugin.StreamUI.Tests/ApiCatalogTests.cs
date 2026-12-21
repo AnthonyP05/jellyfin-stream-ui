@@ -2,7 +2,6 @@ using System.Text.Json;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
-using Jellyfin.Plugin.StreamUI.Api;
 using Jellyfin.Plugin.StreamUI.Configuration;
 using Jellyfin.Plugin.StreamUI.Services;
 using MediaBrowser.Controller.Entities;
@@ -10,7 +9,6 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -171,11 +169,7 @@ public sealed class ApiCatalogTests : IDisposable
             .On(nameof(IUserDataManager.GetUserData), args => new UserItemData { Key = "k", IsFavorite = ((User)args[0]!).Id == _other.Id });
         var authorization = ApiStub<IAuthorizationContext>.New()
             .On(nameof(IAuthorizationContext.GetAuthorizationInfo), _ => Task.FromResult(new AuthorizationInfo { IsAuthenticated = true, User = _other }));
-        var controller = new StreamUiController(
-            _libraryManager.Object, users.Object, userData.Object, top10, authorization.Object, _catalog)
-        {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
-        };
+        var controller = ApiControllerFactory.Create(_libraryManager.Object, users.Object, userData.Object, authorization.Object, top10, _catalog);
 
         var ok = Assert.IsType<OkObjectResult>(await controller.GetFullCatalog(_other.Id, CancellationToken.None));
         var json = JsonSerializer.SerializeToElement(ok.Value);

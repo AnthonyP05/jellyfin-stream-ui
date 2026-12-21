@@ -30,30 +30,30 @@ public class StreamUiController : ControllerBase
 
     private static readonly ConcurrentDictionary<string, EmbeddedAsset> EmbeddedAssetCache = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly IAuthorizationContext _authorizationContext;
+    private readonly CatalogService _catalog;
     private readonly ILibraryManager _libraryManager;
     private readonly IUserManager _userManager;
     private readonly IUserDataManager _userDataManager;
     private readonly Top10Service _top10Service;
-    private readonly IAuthorizationContext _authorizationContext;
-    private readonly CatalogService _catalog;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamUiController"/> class.
     /// </summary>
     public StreamUiController(
+        IAuthorizationContext authorizationContext,
+        CatalogService catalog,
         ILibraryManager libraryManager,
         IUserManager userManager,
         IUserDataManager userDataManager,
-        Top10Service top10Service,
-        IAuthorizationContext authorizationContext,
-        CatalogService catalog)
+        Top10Service top10Service)
     {
+        _authorizationContext = authorizationContext;
+        _catalog = catalog;
         _libraryManager = libraryManager;
         _userManager = userManager;
         _userDataManager = userDataManager;
         _top10Service = top10Service;
-        _authorizationContext = authorizationContext;
-        _catalog = catalog;
     }
 
     /// <summary>
@@ -355,6 +355,8 @@ public class StreamUiController : ControllerBase
         });
     }
 
+    private Task<AuthorizationInfo> GetCallerAsync() => _authorizationContext.GetAuthorizationInfo(HttpContext);
+
     // Stands in for a missing episode number: 1 for the first episode of its season in the sorted list, and so on.
     private static int PositionInSeason(List<Episode> sortedEpisodes, int index)
     {
@@ -414,6 +416,4 @@ public class StreamUiController : ControllerBase
 
         return NoContent();
     }
-
-    private Task<AuthorizationInfo> GetCallerAsync() => _authorizationContext.GetAuthorizationInfo(HttpContext);
 }
