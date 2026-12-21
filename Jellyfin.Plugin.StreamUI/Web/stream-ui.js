@@ -290,7 +290,9 @@
     function newSessionState() {
         return {
             user: null,
-            loading: false,
+            libraryState: 'loading', // loading | ready | failed
+            libraryRequest: null,    // the running load, shared by everyone who asks for one
+            renderPending: false,    // a load finished while the shell was hidden
             section: 'home', // home | shows | movies | new | mylist | search
             selectedGenre: '',
             searchQuery: '',
@@ -1848,9 +1850,31 @@
         }
     }
 
-    async function loadLibraryData() {
-        if (state.loading) return;
-        state.loading = true;
+    function loadLibraryData() {
+        if (!state.libraryRequest) {
+            state.libraryRequest = requestLibraryData().finally(() => { state.libraryRequest = null; });
+        }
+        return state.libraryRequest;
+    }
+
+    // Loads the library, showing its progress when there is nothing on screen yet
+    async function loadAndRenderLibrary() {
+        if (!state.items.length) state.libraryState = 'loading';
+        renderNavbar();
+        if (!state.items.length) renderMainContent();
+        await loadLibraryData();
+        if (state.active) renderShellContent();
+        else state.renderPending = true;
+    }
+
+    function renderShellContent() {
+        state.renderPending = false;
+        renderNavbar();
+        renderMainContent();
+    }
+
+    // Replaces the library in `state` once everything has arrived; a failed load leaves what was there before
+    async function requestLibraryData() {
         const uid = getUserId();
         state.dismissedCwIds = loadDismissedCwIds(uid);
         try {
@@ -1867,20 +1891,20 @@
                 apiFetch(`/Users/${uid}/Items/Latest?Limit=24&IncludeItemTypes=Movie,Series&Fields=${fields}`).catch(() => [])
             ]);
 
-            state.user = user;
-            state.itemMap.clear();
-
-            if (fullCatalogRes && Array.isArray(fullCatalogRes.items)) {
-                // Full library + exact non-Special season/episode counts + real U.S. Top 10!
-                state.items = fullCatalogRes.items;
-                state.top10 = fullCatalogRes.top10 || null;
-            } else {
+            // Full library + exact non-Special season/episode counts + real U.S. Top 10!
+            let items = fullCatalogRes && fullCatalogRes.items;
+            let top10 = (fullCatalogRes && fullCatalogRes.top10) || null;
+            if (!Array.isArray(items)) {
                 // Safe fallback to native Jellyfin API
                 const fallback = await apiFetch(`/Users/${uid}/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=${fields},EndDate,Status,MediaStreams,RemoteTrailers,LocalTrailerCount&SortBy=CommunityRating,DateCreated&SortOrder=Descending`);
-                state.items = (fallback && fallback.Items) ? fallback.Items : [];
-                state.top10 = null;
+                items = (fallback && fallback.Items) ? fallback.Items : [];
+                top10 = null;
             }
 
+            state.user = user;
+            state.items = items;
+            state.top10 = top10;
+            state.itemMap.clear();
             registerItems(state.items);
 
             // Hydrate latest items with enriched metadata from itemMap & sort newest-first
@@ -1918,21 +1942,23 @@
                 || state.items.find(i => state.likedIds.has(i.Id))
                 || state.items.find(i => state.favoriteIds.has(i.Id));
 
+            let becauseYouWatched = null;
             if (seed) {
                 try {
                     const sim = await apiFetch(`/Items/${seed.Id}/Similar?UserId=${uid}&Limit=14&Fields=${fields}`);
                     if (sim && sim.Items && sim.Items.length >= 2) {
                         const enrichedSim = sim.Items.map(x => state.itemMap.get(x.Id) || registerItem(x));
-                        state.becauseYouWatched = { seedTitle: seed.Name, items: enrichedSim };
+                        becauseYouWatched = { seedTitle: seed.Name, items: enrichedSim };
                     }
-                } catch { state.becauseYouWatched = null; }
+                } catch { /* no such row */ }
             }
+            state.becauseYouWatched = becauseYouWatched;
 
             refreshHeroPool();
+            state.libraryState = 'ready';
         } catch (err) {
             console.warn('[StreamUI] Failed to load library data:', err);
-        } finally {
-            state.loading = false;
+            state.libraryState = state.items.length ? 'ready' : 'failed';
         }
     }
 
@@ -2787,6 +2813,32 @@
     // ----------------------------------------------------------------------
     // Main Content Rendering (Home, Movies, TV Shows, New, My List, Search)
     // ----------------------------------------------------------------------
+    // Shown in place of every page while there are no titles: still loading, failed, or really empty
+    function renderNoLibrary(main) {
+        if (state.libraryState === 'loading') {
+            main.innerHTML = `
+                <div class="sui-loading-screen">
+                    <div class="sui-spinner"></div>
+                    <div style="color:#b3b3b3;font-size:15px;">Loading your library...</div>
+                </div>
+            `;
+            return;
+        }
+        const failed = state.libraryState === 'failed';
+        main.innerHTML = `
+            <div class="sui-loading-screen">
+                <div class="sui-empty-state" role="${failed ? 'alert' : 'status'}">
+                    <h3>${failed ? 'Your library couldn\'t be loaded' : 'There is nothing to watch yet'}</h3>
+                    <p>${failed
+                        ? 'The server didn\'t answer as expected. Check that it is running and that you are connected to it.'
+                        : 'No movies or TV shows were found in the libraries this account can use.'}</p>
+                    <button class="sui-btn sui-btn-info" id="sui-library-retry" type="button">${failed ? 'Try again' : 'Check again'}</button>
+                </div>
+            </div>
+        `;
+        document.getElementById('sui-library-retry').addEventListener('click', loadAndRenderLibrary);
+    }
+
     function renderMainContent(options = {}) {
         const main = document.getElementById('sui-main');
         if (!main) return;
@@ -2798,13 +2850,9 @@
             main.classList.add('sui-view-enter');
         };
 
-        if (!state.items.length) {
-            main.innerHTML = `
-                <div class="sui-loading-screen">
-                    <div class="sui-spinner"></div>
-                    <div style="color:#b3b3b3;font-size:15px;">Loading your library...</div>
-                </div>
-            `;
+        // Search results come from the server, so they can be shown without the library
+        if (!state.items.length && !(state.section === 'search' && state.searchResultsFor)) {
+            renderNoLibrary(main);
             return;
         }
 
@@ -4756,14 +4804,11 @@
         activateShell();
         if (!state.items.length || forceReload) {
             if (returningFromPlayback && curtain) curtain.classList.remove('visible');
-            renderNavbar();
-            if (!state.items.length) renderMainContent();
-            await loadLibraryData();
-            if (state.active) {
-                renderNavbar();
-                renderMainContent();
-            }
-        } else if (returningFromPlayback) {
+            await loadAndRenderLibrary();
+            return;
+        }
+        if (state.renderPending) renderShellContent();
+        if (returningFromPlayback) {
             // Restore exact Show/Movie Detail Modal + Season BEFORE lifting the playback curtain so the Home screen never flashes behind it!
             const returnModal = state.returnModalState;
             state.returnModalState = null;
