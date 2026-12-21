@@ -66,7 +66,7 @@ public class StreamUiInjectionMiddleware
                 if (html.Contains("</body>", StringComparison.OrdinalIgnoreCase)
                     && !html.Contains("stream-ui.js", StringComparison.OrdinalIgnoreCase))
                 {
-                    var version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "1.0.0";
+                    var version = Plugin.VersionString;
                     var assetPrefix = ComputeAssetPrefix(path);
                     var cssTag = $"<link rel=\"stylesheet\" id=\"nf-plugin-css\" href=\"{assetPrefix}stream-ui.css?v={version}\">";
                     var satJsTag = $"<script defer id=\"nf-plugin-sat-js\" src=\"{assetPrefix}sat-tv.js?v={version}\"></script>";

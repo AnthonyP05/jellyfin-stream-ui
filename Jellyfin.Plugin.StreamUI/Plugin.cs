@@ -11,6 +11,9 @@ namespace Jellyfin.Plugin.StreamUI;
 /// </summary>
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
+    // Read-only fallback for code that runs before the plugin instance exists.
+    private static readonly PluginConfiguration DefaultConfiguration = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="Plugin"/> class.
     /// </summary>
@@ -24,6 +27,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     /// Gets the current plugin instance.
     /// </summary>
     public static Plugin? Instance { get; private set; }
+
+    /// <summary>
+    /// Gets the current plugin configuration, or the defaults while no plugin instance exists.
+    /// </summary>
+    public static PluginConfiguration Config => Instance?.Configuration ?? DefaultConfiguration;
+
+    /// <summary>
+    /// Gets the assembly version (e.g. "2.0.0.0").
+    /// </summary>
+    public static string VersionString { get; } = typeof(Plugin).Assembly.GetName().Version!.ToString();
 
     /// <inheritdoc />
     public override string Name => "Stream UI";

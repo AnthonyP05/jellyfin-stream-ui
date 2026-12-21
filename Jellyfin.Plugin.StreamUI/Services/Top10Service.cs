@@ -41,7 +41,7 @@ public sealed class Top10Service
         {
             Timeout = TimeSpan.FromSeconds(8)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Jellyfin-StreamUI/2.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Jellyfin-StreamUI/" + Plugin.VersionString);
         return client;
     }
 
@@ -67,8 +67,7 @@ public sealed class Top10Service
         IReadOnlyList<BaseItem> userLibraryItems,
         CancellationToken cancellationToken)
     {
-        var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        await EnsureChartsFreshAsync(cfg, cancellationToken).ConfigureAwait(false);
+        await EnsureChartsFreshAsync(Plugin.Config, cancellationToken).ConfigureAwait(false);
 
         var movies = userLibraryItems.Where(i => i is Movie).ToList();
         var shows = userLibraryItems.Where(i => i is Series).ToList();
@@ -101,12 +100,17 @@ public sealed class Top10Service
     private async Task EnsureChartsFreshAsync(PluginConfiguration cfg, CancellationToken ct)
     {
         var tmdbKey = (cfg.TmdbApiKey ?? string.Empty).Trim();
-        var cur = _snapshot;
-        var ttl = cur.MovieChart.Count > 0 || cur.TvChart.Count > 0
-            ? TimeSpan.FromHours(6)
-            : TimeSpan.FromMinutes(10);
 
-        if ((DateTime.UtcNow - cur.FetchedAt) < ttl && cur.TmdbKey == tmdbKey)
+        // Charts with data stay fresh for 6 hours, an empty snapshot for 10 minutes.
+        bool IsFresh(ChartSnapshot snapshot)
+        {
+            var ttl = snapshot.MovieChart.Count > 0 || snapshot.TvChart.Count > 0
+                ? TimeSpan.FromHours(6)
+                : TimeSpan.FromMinutes(10);
+            return (DateTime.UtcNow - snapshot.FetchedAt) < ttl && snapshot.TmdbKey == tmdbKey;
+        }
+
+        if (IsFresh(_snapshot))
         {
             return;
         }
@@ -114,11 +118,8 @@ public sealed class Top10Service
         await _fetchLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            cur = _snapshot;
-            ttl = cur.MovieChart.Count > 0 || cur.TvChart.Count > 0
-                ? TimeSpan.FromHours(6)
-                : TimeSpan.FromMinutes(10);
-            if ((DateTime.UtcNow - cur.FetchedAt) < ttl && cur.TmdbKey == tmdbKey)
+            var cur = _snapshot;
+            if (IsFresh(cur))
             {
                 return;
             }
@@ -145,8 +146,9 @@ public sealed class Top10Service
             if (appleMovies.Count > 0) AppendDeduplicated(movieChart, appleMovies);
             if (appleTv.Count > 0) AppendDeduplicated(tvChart, appleTv);
 
-            var nextMovies = (movieChart.Count > 0 || tvChart.Count > 0) ? movieChart : cur.MovieChart;
-            var nextTv = (movieChart.Count > 0 || tvChart.Count > 0) ? tvChart : cur.TvChart;
+            var haveCharts = movieChart.Count > 0 || tvChart.Count > 0;
+            var nextMovies = haveCharts ? movieChart : cur.MovieChart;
+            var nextTv = haveCharts ? tvChart : cur.TvChart;
 
             _snapshot = new ChartSnapshot(nextMovies, nextTv, DateTime.UtcNow, tmdbKey);
         }
@@ -213,18 +215,11 @@ public sealed class Top10Service
                 var norm = NormalizeTitle(clean);
                 if (string.IsNullOrEmpty(norm) || !seen.Add(norm)) continue;
 
-                int? year = null;
-                var rel = ReadLabel(entry, "im:releaseDate");
-                if (!string.IsNullOrEmpty(rel) && rel.Length >= 4 && int.TryParse(rel[..4], out var parsedYear))
-                {
-                    year = parsedYear;
-                }
-
                 list.Add(new ChartEntry(
                     rank++,
                     norm,
                     StripLeadingArticle(norm),
-                    year,
+                    ParseYearPrefix(ReadLabel(entry, "im:releaseDate")),
                     null,
                     mediaKind));
             }
@@ -277,11 +272,7 @@ public sealed class Top10Service
                         var dateProp = kind == "Series" ? "first_air_date" : "release_date";
                         if (row.TryGetProperty(dateProp, out var dEl))
                         {
-                            var ds = dEl.GetString();
-                            if (!string.IsNullOrEmpty(ds) && ds.Length >= 4 && int.TryParse(ds[..4], out var py))
-                            {
-                                year = py;
-                            }
+                            year = ParseYearPrefix(dEl.GetString());
                         }
 
                         dest.Add(new ChartEntry(
@@ -469,6 +460,10 @@ public sealed class Top10Service
         }
         return null;
     }
+
+    // Year from the first four characters of a date such as "2024-05-01".
+    private static int? ParseYearPrefix(string? date) =>
+        date is { Length: >= 4 } && int.TryParse(date[..4], out var year) ? year : null;
 
     private static string CleanChartTitle(string raw)
     {

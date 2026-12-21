@@ -234,8 +234,7 @@ public sealed class LiveChannelStreamService : IDisposable
             return existing;
         }
 
-        var gate = _channelLocks.GetOrAdd(chKey, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        var gate = await AcquireGateAsync(chKey, ct).ConfigureAwait(false);
         try
         {
             if (_activeByChannel.TryGetValue(chKey, out existing)
@@ -251,15 +250,7 @@ public sealed class LiveChannelStreamService : IDisposable
             }
 
             var preferVaapi = _vaapiDevicePresent && !target.IsH264CopySafe;
-            var created = StartSession(chKey, target, useVaapi: preferVaapi, isSoftwareFallback: false);
-            if (created is null)
-            {
-                return null;
-            }
-
-            _activeByChannel[chKey] = created;
-            _sessionsById[created.SessionId] = created;
-            return created;
+            return StartAndRegister(chKey, target, useVaapi: preferVaapi, isSoftwareFallback: false);
         }
         finally
         {
@@ -275,8 +266,7 @@ public sealed class LiveChannelStreamService : IDisposable
         CancellationToken ct)
     {
         var chKey = BuildChannelKey(channelId, commercialsEnabled);
-        var gate = _channelLocks.GetOrAdd(chKey, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        var gate = await AcquireGateAsync(chKey, ct).ConfigureAwait(false);
         try
         {
             if (_activeByChannel.TryGetValue(chKey, out var current)
@@ -287,20 +277,36 @@ public sealed class LiveChannelStreamService : IDisposable
             }
 
             failedSession.MarkRetired();
-            var fallback = StartSession(chKey, target, useVaapi: false, isSoftwareFallback: true);
-            if (fallback is null)
-            {
-                return null;
-            }
-
-            _activeByChannel[chKey] = fallback;
-            _sessionsById[fallback.SessionId] = fallback;
-            return fallback;
+            return StartAndRegister(chKey, target, useVaapi: false, isSoftwareFallback: true);
         }
         finally
         {
             gate.Release();
         }
+    }
+
+    private async Task<SemaphoreSlim> AcquireGateAsync(string chKey, CancellationToken ct)
+    {
+        var gate = _channelLocks.GetOrAdd(chKey, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        return gate;
+    }
+
+    // Starts a session and makes it the channel's active session. Callers hold the channel gate.
+    private ChannelSession? StartAndRegister(
+        string chKey,
+        BroadcastScheduleService.SharedStreamTarget target,
+        bool useVaapi,
+        bool isSoftwareFallback)
+    {
+        var session = StartSession(chKey, target, useVaapi, isSoftwareFallback);
+        if (session is not null)
+        {
+            _activeByChannel[chKey] = session;
+            _sessionsById[session.SessionId] = session;
+        }
+
+        return session;
     }
 
     private static bool IsSessionUsableFor(ChannelSession session, BroadcastScheduleService.SharedStreamTarget target)
@@ -517,14 +523,6 @@ public sealed class LiveChannelStreamService : IDisposable
             args.Add("h264_vaapi");
             args.Add("-rc_mode");
             args.Add("VBR");
-            args.Add("-b:v");
-            args.Add(targetBitrate);
-            args.Add("-maxrate");
-            args.Add(targetBitrate);
-            args.Add("-bufsize");
-            args.Add(targetBufsize);
-            args.Add("-force_key_frames");
-            args.Add("expr:gte(t,n_forced*1)");
         }
         else
         {
@@ -542,6 +540,11 @@ public sealed class LiveChannelStreamService : IDisposable
             args.Add("high");
             args.Add("-level:v");
             args.Add("4.1");
+        }
+
+        // Shared rate control and 1-second keyframes for both re-encode paths (VAAPI and libx264)
+        if (!target.IsH264CopySafe)
+        {
             args.Add("-b:v");
             args.Add(targetBitrate);
             args.Add("-maxrate");
@@ -793,15 +796,20 @@ public sealed class LiveChannelStreamService : IDisposable
                 .FirstOrDefault();
             if (victim is null) break;
 
-            _sessionsById.TryRemove(victim.SessionId, out _);
-            if (_activeByChannel.TryGetValue(victim.ChannelKey, out var cur) && ReferenceEquals(cur, victim))
-            {
-                _activeByChannel.TryRemove(victim.ChannelKey, out _);
-            }
-
-            victim.Dispose();
-            TryDeleteDirectory(victim.WorkDir);
+            RemoveAndDispose(victim);
         }
+    }
+
+    private void RemoveAndDispose(ChannelSession session)
+    {
+        _sessionsById.TryRemove(session.SessionId, out _);
+        if (_activeByChannel.TryGetValue(session.ChannelKey, out var cur) && ReferenceEquals(cur, session))
+        {
+            _activeByChannel.TryRemove(session.ChannelKey, out _);
+        }
+
+        session.Dispose();
+        TryDeleteDirectory(session.WorkDir);
     }
 
     private void CleanupTick(object? state)
@@ -817,14 +825,7 @@ public sealed class LiveChannelStreamService : IDisposable
 
             if (idleExceeded || retiredExpired)
             {
-                _sessionsById.TryRemove(kvp.Key, out _);
-                if (_activeByChannel.TryGetValue(session.ChannelKey, out var cur) && ReferenceEquals(cur, session))
-                {
-                    _activeByChannel.TryRemove(session.ChannelKey, out _);
-                }
-
-                session.Dispose();
-                TryDeleteDirectory(session.WorkDir);
+                RemoveAndDispose(session);
                 continue;
             }
 

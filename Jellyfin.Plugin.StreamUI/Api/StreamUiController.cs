@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
-using Jellyfin.Plugin.StreamUI.Configuration;
 using Jellyfin.Plugin.StreamUI.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -27,7 +26,10 @@ public class StreamUiController : ControllerBase
         @"(?:youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|v/)|youtu\.be/)([A-Za-z0-9_-]{11})",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly byte[] CommercialSigningKey = RandomNumberGenerator.GetBytes(32);
+    // Per-process HMAC key for the signed stream and commercial URLs.
+    private static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
+    private static readonly TimeSpan StreamSignatureLifetime = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan CommercialSignatureLifetime = TimeSpan.FromMinutes(15);
     private static readonly ConcurrentDictionary<string, byte[]> EmbeddedAssetCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly object CatalogCacheLock = new();
@@ -68,7 +70,7 @@ public class StreamUiController : ControllerBase
     [AllowAnonymous]
     public ActionResult GetConfig()
     {
-        var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var cfg = Plugin.Config;
         Response.Headers.CacheControl = "no-cache";
         return Ok(new
         {
@@ -279,10 +281,9 @@ public class StreamUiController : ControllerBase
         AddImageTag(imageTags, item, ImageType.Logo, "Logo");
 
         var backdropTags = new List<string>(1);
-        if (item.HasImage(ImageType.Backdrop))
+        if (ImageTagOf(item, ImageType.Backdrop) is { } backdropTag)
         {
-            var bInfo = item.GetImageInfo(ImageType.Backdrop, 0);
-            backdropTags.Add(bInfo is not null ? bInfo.DateModified.Ticks.ToString("x") : "1");
+            backdropTags.Add(backdropTag);
         }
 
         var overview = item.Overview ?? string.Empty;
@@ -351,9 +352,18 @@ public class StreamUiController : ControllerBase
 
     private static void AddImageTag(Dictionary<string, string> dict, BaseItem item, ImageType type, string key)
     {
-        if (!item.HasImage(type)) return;
+        if (ImageTagOf(item, type) is { } tag)
+        {
+            dict[key] = tag;
+        }
+    }
+
+    // Pseudo image tag: hex ticks of the first image's DateModified, "1" when its info is missing, null when there is no image.
+    private static string? ImageTagOf(BaseItem item, ImageType type)
+    {
+        if (!item.HasImage(type)) return null;
         var info = item.GetImageInfo(type, 0);
-        dict[key] = info is not null ? info.DateModified.Ticks.ToString("x") : "1";
+        return info is not null ? info.DateModified.Ticks.ToString("x") : "1";
     }
 
     private static (string? Resolution, bool IsHdr, string? AudioBadge) InspectMediaStreams(IReadOnlyList<MediaStream>? streams)
@@ -450,8 +460,7 @@ public class StreamUiController : ControllerBase
             return NotFound();
         }
 
-        var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        var mode = cfg.TrailerSourceMode ?? "Auto";
+        var mode = Plugin.Config.TrailerSourceMode ?? "Auto";
         var allowLocal = !string.Equals(mode, "RemoteOnly", StringComparison.OrdinalIgnoreCase);
         var allowRemote = !string.Equals(mode, "LocalOnly", StringComparison.OrdinalIgnoreCase);
 
@@ -637,11 +646,11 @@ public class StreamUiController : ControllerBase
         var result = _broadcastSchedule.TuneChannel(
             channelId,
             DateTime.UtcNow,
-            CreateCommercialSignature,
+            index => Sign(CommercialPayload(index), CommercialSignatureLifetime),
             commercials,
             (resolvedChannelId, commEnabled, segKey) =>
             {
-                var (exp, sig) = CreateStreamSignature(resolvedChannelId, commEnabled);
+                var (exp, sig) = Sign(StreamPayload(resolvedChannelId, commEnabled), StreamSignatureLifetime);
                 var cFlag = commEnabled ? "1" : "0";
                 var url = $"/StreamUI/tv/stream/{Uri.EscapeDataString(resolvedChannelId)}/live.m3u8?c={cFlag}&seg={Uri.EscapeDataString(segKey)}&exp={exp}&sig={Uri.EscapeDataString(sig)}";
                 var activeBase = _liveStreams.GetActiveSessionBaseOffset(resolvedChannelId, commEnabled, segKey);
@@ -670,7 +679,7 @@ public class StreamUiController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var commercialsEnabled = c != 0;
-        if (!VerifyStreamSignature(channelId, commercialsEnabled, exp, sig))
+        if (!Verify(StreamPayload(channelId, commercialsEnabled), exp, sig))
         {
             return Unauthorized();
         }
@@ -711,7 +720,7 @@ public class StreamUiController : ControllerBase
         [FromQuery] string sig = "")
     {
         var commercialsEnabled = c != 0;
-        if (!VerifyStreamSignature(channelId, commercialsEnabled, exp, sig))
+        if (!Verify(StreamPayload(channelId, commercialsEnabled), exp, sig))
         {
             return Unauthorized();
         }
@@ -726,28 +735,6 @@ public class StreamUiController : ControllerBase
         return PhysicalFile(path, "video/mp4", enableRangeProcessing: true);
     }
 
-    private static (long Exp, string Sig) CreateStreamSignature(string channelId, bool commercialsEnabled)
-    {
-        var exp = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeSeconds();
-        var payload = Encoding.UTF8.GetBytes($"stream:{channelId}:{(commercialsEnabled ? 1 : 0)}:{exp}");
-        var hash = HMACSHA256.HashData(CommercialSigningKey, payload);
-        return (exp, Convert.ToHexString(hash).ToLowerInvariant());
-    }
-
-    private static bool VerifyStreamSignature(string channelId, bool commercialsEnabled, long exp, string sig)
-    {
-        if (string.IsNullOrWhiteSpace(sig) || exp < DateTimeOffset.UtcNow.ToUnixTimeSeconds())
-        {
-            return false;
-        }
-
-        var payload = Encoding.UTF8.GetBytes($"stream:{channelId}:{(commercialsEnabled ? 1 : 0)}:{exp}");
-        var expected = Convert.ToHexString(HMACSHA256.HashData(CommercialSigningKey, payload)).ToLowerInvariant();
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(expected),
-            Encoding.UTF8.GetBytes(sig.Trim().ToLowerInvariant()));
-    }
-
     /// <summary>
     /// Streams a local retro commercial clip by index with byte-range seeking support,
     /// authorized via a short-lived HMAC signature issued by the authenticated tune endpoint.
@@ -756,7 +743,7 @@ public class StreamUiController : ControllerBase
     [AllowAnonymous]
     public ActionResult StreamCommercial([FromRoute] int index, [FromQuery] long exp = 0, [FromQuery] string sig = "")
     {
-        if (!VerifyCommercialSignature(index, exp, sig))
+        if (!Verify(CommercialPayload(index), exp, sig))
         {
             return Unauthorized();
         }
@@ -778,25 +765,30 @@ public class StreamUiController : ControllerBase
         return PhysicalFile(clip.FilePath, mime, enableRangeProcessing: true);
     }
 
-    private static (long Exp, string Sig) CreateCommercialSignature(int index)
+    private static string StreamPayload(string channelId, bool commercialsEnabled) =>
+        $"stream:{channelId}:{(commercialsEnabled ? 1 : 0)}";
+
+    private static string CommercialPayload(int index) => $"{index}";
+
+    private static (long Exp, string Sig) Sign(string payload, TimeSpan lifetime)
     {
-        var exp = DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeSeconds();
-        var payload = Encoding.UTF8.GetBytes($"{index}:{exp}");
-        var hash = HMACSHA256.HashData(CommercialSigningKey, payload);
-        return (exp, Convert.ToHexString(hash).ToLowerInvariant());
+        var exp = DateTimeOffset.UtcNow.Add(lifetime).ToUnixTimeSeconds();
+        return (exp, ComputeSignature(payload, exp));
     }
 
-    private static bool VerifyCommercialSignature(int index, long exp, string sig)
+    private static bool Verify(string payload, long exp, string sig)
     {
         if (string.IsNullOrWhiteSpace(sig) || exp < DateTimeOffset.UtcNow.ToUnixTimeSeconds())
         {
             return false;
         }
 
-        var payload = Encoding.UTF8.GetBytes($"{index}:{exp}");
-        var expected = Convert.ToHexString(HMACSHA256.HashData(CommercialSigningKey, payload)).ToLowerInvariant();
         return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(expected),
+            Encoding.UTF8.GetBytes(ComputeSignature(payload, exp)),
             Encoding.UTF8.GetBytes(sig.Trim().ToLowerInvariant()));
     }
+
+    // HMAC-SHA256 of "{payload}:{exp}" with the per-process key, as lowercase hex.
+    private static string ComputeSignature(string payload, long exp) =>
+        Convert.ToHexStringLower(HMACSHA256.HashData(SigningKey, Encoding.UTF8.GetBytes($"{payload}:{exp}")));
 }
