@@ -900,8 +900,7 @@
         state.cwRefreshToken++;
         state.modalToken++;
         state.searchToken++;
-        deactivateShellForNativeNavigation();
-        if (window.SUI_SAT_TV && typeof window.SUI_SAT_TV.reset === 'function') window.SUI_SAT_TV.reset();
+        deactivateShellForNativeNavigation(); // also closes Live TV, which forgets its guide then
         stopPlaybackMonitor();
         [state.searchDebounceTimer, state.modalCloseTimer, state.exploreCloseTimer, state.nextEpCloseTimer, showToast._t]
             .forEach(clearTimeout);
@@ -3973,7 +3972,6 @@
                 }
                 openModal(itemId);
             });
-
 
             if (desktopPointer) {
                 card.addEventListener('mouseenter', () => scheduleHoverPortal(card, itemId, isResume));
