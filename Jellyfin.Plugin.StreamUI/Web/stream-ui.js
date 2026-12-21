@@ -3087,8 +3087,10 @@
 
                     <div class="sui-hero-right">
                         <span class="sui-hero-trailer-status" id="sui-hero-trailer-badge" style="display:none;"></span>
-                        <button class="sui-btn-circle sui-tooltip-btn" id="sui-hero-replay" data-tooltip="Replay trailer" aria-label="Replay trailer" type="button">${ICONS.replay}</button>
-                        <button class="sui-btn-circle sui-tooltip-btn" id="sui-hero-mute" data-tooltip="Toggle sound" aria-label="Toggle trailer sound" type="button">${state.heroMuted ? ICONS.volumeOff : ICONS.volumeOn}</button>
+                        ${state.config.enableHeroTrailers ? `
+                            <button class="sui-btn-circle sui-tooltip-btn" id="sui-hero-replay" data-tooltip="Replay trailer" aria-label="Replay trailer" type="button">${ICONS.replay}</button>
+                            <button class="sui-btn-circle sui-tooltip-btn" id="sui-hero-mute" data-tooltip="Toggle sound" aria-label="Toggle trailer sound" type="button">${state.heroMuted ? ICONS.volumeOff : ICONS.volumeOn}</button>
+                        ` : ''}
                         ${item.OfficialRating ? `<div class="sui-maturity-flag">${esc(item.OfficialRating)}</div>` : ''}
                     </div>
                 </div>
@@ -3276,25 +3278,21 @@
     // ----------------------------------------------------------------------
     // Curated Rows & Real U.S. Top 10 Builder
     // ----------------------------------------------------------------------
-    function resolveTop10List(kind, fallbackCatalog) {
-        const entries = state.top10 && Array.isArray(state.top10[kind]) ? state.top10[kind] : [];
-        if (entries.length > 0) {
-            const resolved = [];
-            entries.forEach(entry => {
-                const it = state.itemMap.get(entry.itemId);
-                if (it) {
-                    resolved.push(Object.assign({}, it, {
-                        _usChartRank: entry.usChartRank,
-                        _isTop10Fallback: !!entry.isFallback
-                    }));
-                }
-            });
-            if (resolved.length > 0) return resolved.slice(0, 10);
-        }
-        return (fallbackCatalog || [])
-            .slice()
-            .sort(byRatingDesc)
-            .slice(0, 10);
+    // The chart entries this library has, in chart order. Empty when the admin turned the rows off or the server has no
+    // chart: a row named "Top 10 in the U.S. Today" is only shown for a real one.
+    function resolveTop10List(kind) {
+        const entries = state.config.showTop10Row && state.top10 && Array.isArray(state.top10[kind]) ? state.top10[kind] : [];
+        const resolved = [];
+        entries.forEach(entry => {
+            const it = state.itemMap.get(entry.itemId);
+            if (it) {
+                resolved.push(Object.assign({}, it, {
+                    _usChartRank: entry.usChartRank,
+                    _isTop10Fallback: !!entry.isFallback
+                }));
+            }
+        });
+        return resolved.slice(0, 10);
     }
 
     function hashDiscovery(str, seed) {
@@ -3381,9 +3379,9 @@
         }
 
         // 2. Real U.S. Top 10 Ranked Row (matched in strict rank order against full library!)
-        if (state.config.showTop10Row && !state.selectedGenre && catalog.length >= 3) {
+        if (!state.selectedGenre && catalog.length >= 3) {
             const top10Kind = state.section === 'movies' ? 'movies' : (state.section === 'shows' ? 'shows' : 'all');
-            const top10 = resolveTop10List(top10Kind, catalog);
+            const top10 = resolveTop10List(top10Kind);
             markUsed(top10);
             const label = state.section === 'movies'
                 ? 'Top 10 Movies in the U.S. Today'
@@ -3643,8 +3641,8 @@
 
     function renderNewAndPopularPage(main) {
         state.rowRegistry.clear();
-        const topMovies = resolveTop10List('movies', state.items.filter(i => i.Type === 'Movie'));
-        const topShows = resolveTop10List('shows', state.items.filter(i => i.Type === 'Series'));
+        const topMovies = resolveTop10List('movies');
+        const topShows = resolveTop10List('shows');
         const newest = state.items.slice().sort(byYearDesc).slice(0, 24);
 
         main.innerHTML = `
@@ -4597,7 +4595,7 @@
             const isPlayed = !!(ep.UserData && ep.UserData.Played);
             const isCurrent = activeCw && activeCw.Id === ep.Id;
             const airStr = formatAirDate(ep.PremiereDate);
-            const epRating = (typeof ep.CommunityRating === 'number' && ep.CommunityRating > 0)
+            const epRating = (state.config.showRatings && typeof ep.CommunityRating === 'number' && ep.CommunityRating > 0)
                 ? `&#9733; ${ep.CommunityRating.toFixed(1)}`
                 : '';
             const subBits = [airStr ? esc(airStr) : '', epRating].filter(Boolean).join(' &bull; ');
@@ -4652,7 +4650,7 @@
                 </div>
                 <div class="sui-similar-grid">
                     ${state.modalSimilar.map(sim => {
-                        const simMatch = computeMatchScore(sim);
+                        const simMatch = state.config.showMatchScore ? computeMatchScore(sim) : null;
                         return `
                         <div class="sui-similar-card" data-open-similar="${esc(sim.Id)}" role="button" tabindex="0">
                             <div class="sui-similar-thumb-wrap">
