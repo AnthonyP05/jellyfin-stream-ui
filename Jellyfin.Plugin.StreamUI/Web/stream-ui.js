@@ -13,7 +13,6 @@
     window.__NF_UI_INITIALIZED__ = true;
 
     const CLASSIC_KEY = 'nf_classic_mode';
-    const LIKED_KEY = 'nf_liked_ids';
     const DISMISSED_CW_PREFIX = 'nf_dismissed_cw_';
     const TRACK_PREFS_KEY = 'nf_track_prefs_v1';
 
@@ -104,20 +103,6 @@
     function hasAnyGenre(item, list) {
         const g = item.Genres || [];
         return list.some(target => g.some(x => x.toLowerCase() === target.toLowerCase()));
-    }
-
-    function loadLikedIds() {
-        try {
-            return new Set(JSON.parse(localStorage.getItem(LIKED_KEY) || '[]'));
-        } catch {
-            return new Set();
-        }
-    }
-
-    function saveLikedIds(set) {
-        try {
-            localStorage.setItem(LIKED_KEY, JSON.stringify(Array.from(set)));
-        } catch { /* ignore */ }
     }
 
     function loadTrackPrefs() {
@@ -268,7 +253,7 @@
         latestItems: [],
         becauseYouWatched: null, // { seedTitle, items: [] }
         favoriteIds: new Set(),
-        likedIds: loadLikedIds(),
+        likedIds: new Set(), // filled from server UserData.Likes in loadLibraryData
         genres: [],
         rowRegistry: new Map(), // rowKey -> { title, items }
         discoverySeed: Math.floor(Math.random() * 2147483647),
@@ -1428,7 +1413,6 @@
                 syncUserDataField(targetId, 'Likes', true);
                 showToast('Liked — saved to your profile');
             }
-            saveLikedIds(state.likedIds);
             updateAllLikeButtons(targetId);
             if (itemId !== targetId) updateAllLikeButtons(itemId);
             btnEl.classList.remove('pop');
@@ -1672,7 +1656,6 @@
             // Hydrate likedIds from Jellyfin's native server UserData.Likes (true across all devices!)
             const serverLikes = state.items.filter(i => i.UserData && i.UserData.Likes === true).map(i => i.Id);
             state.likedIds = new Set(serverLikes);
-            saveLikedIds(state.likedIds);
 
             // Compute unique raw genres sorted by count across entire library
             const genreCounts = new Map();
