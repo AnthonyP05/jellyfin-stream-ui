@@ -29,6 +29,12 @@
 
     const GUIDE_REFRESH_MS = 25000;
 
+    const TUNE_TIMEOUT_MS = 15000;
+    // Waits between the automatic attempts for a channel that fails; after the last one the viewer decides
+    const RETRY_DELAYS_MS = [1000, 3000, 6000, 12000];
+    // A stream that fails after playing this long counts as a new problem, not as one more failed attempt
+    const PLAYED_WELL_MS = 10000;
+
     // Evaluated once: the user agent and touch support do not change during the page's life
     const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent || '')
         || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
@@ -98,6 +104,11 @@
         digitBuffer: '',
         digitTimer: null,
         tuneAbort: null,
+        tuneFailures: 0, // failed attempts for the tuned channel since something last played well
+        retryTimer: null,
+        playingSince: 0,
+        sharedRetriedFor: null, // segments (see segmentKey) whose shared stream failed once, ...
+        sharedFailedFor: null, // ... and for good
         guideRefreshTimer: null,
         switchToken: 0,
         stallTimer: null,
@@ -152,6 +163,29 @@
     function currentSegment() {
         const cur = sat.tuneData && sat.tuneData.current;
         return { cur, pb: cur && cur.playback };
+    }
+
+    // The broadcast segment a tune response belongs to
+    function segmentKey(data) {
+        return `${data.channel.id}|${data.current.endUtc}`;
+    }
+
+    // The shared stream of a tune, if it is to be used
+    function sharedStreamOf(data) {
+        const shared = data && data.current && data.current.sharedStream;
+        return sat.eqEnabled && shared && shared.url && sat.sharedFailedFor !== segmentKey(data) ? shared : null;
+    }
+
+    // What is on the tuned channel: the tune response, or the guide's idea of it while there is none
+    function tunedProgramme() {
+        if (sat.tuneData) return { ch: sat.tuneData.channel, cur: sat.tuneData.current, up: sat.tuneData.upNext };
+        const ch = sat.channels.find(c => c.id === sat.tunedChannelId);
+        return ch ? { ch, cur: ch.nowPlaying || { title: ch.name }, up: null } : null;
+    }
+
+    // The viewer has already picked another channel, so problems of the stream that still plays don't matter any more
+    function isChangingChannel() {
+        return !sat.tuneData || sat.tuneData.channel.id !== sat.tunedChannelId;
     }
 
     function fmtCountdown(sec) {
@@ -380,6 +414,9 @@
         sat.channels = [];
         sat.cueCache.clear();
         sat.burnInFallbackItemId = null;
+        sat.tuneFailures = 0;
+        sat.sharedRetriedFor = null;
+        sat.sharedFailedFor = null;
         sat.searchQuery = '';
         sat.lastMismatchSyncAt = 0;
         sat.iosRotated = false;
@@ -412,6 +449,7 @@
         clearTimeout(sat.osdTimer);
         clearTimeout(sat.segmentTimer);
         clearTimeout(sat.fadeOutTimer);
+        clearTimeout(sat.retryTimer);
         clearInterval(sat.clockTimer);
         clearInterval(sat.guideRefreshTimer);
         clearTimeout(sat.digitTimer);
@@ -778,10 +816,9 @@
         sat.eqEnabled = !sat.eqEnabled;
         try { localStorage.setItem(EQ_PREF_KEY, sat.eqEnabled ? '1' : '0'); } catch { /* ignore */ }
         syncEqButtons();
-        const { cur } = currentSegment();
-        const hasShared = !!(cur && cur.sharedStream && cur.sharedStream.url && !cur._disableSharedStream);
+        sat.sharedFailedFor = null;
         // Re-tune cleanly when switching into or out of a server-EQ shared stream (so Vol EQ works the same on iOS)
-        if (sat.open && sat.tunedChannelId && (sat.usingServerEq || (sat.eqEnabled && hasShared))) {
+        if (sat.open && sat.tunedChannelId && (sat.usingServerEq || sharedStreamOf(sat.tuneData))) {
             triggerBroadcastFadeOut(0.2);
             tuneChannel(sat.tunedChannelId, sat.mode === 'fullscreen', { silentSegment: true });
             return;
@@ -939,9 +976,7 @@
             // If Jellyfin cannot extract text VTT for this file, fall back to per-viewer burn-in
             if (token === sat.captionFetchToken && sat.open && sat.captionsEnabled && sat.burnInFallbackItemId !== pb.itemId) {
                 sat.burnInFallbackItemId = pb.itemId;
-                if (sat.tunedChannelId) {
-                    applyTunedBroadcast(data);
-                }
+                if (sat.tuneData === data) replayTune();
             }
         }
     }
@@ -1670,9 +1705,9 @@
     function syncMobileNowBar() {
         const chEl = document.getElementById('sui-sat-mob-now-ch');
         const titleEl = document.getElementById('sui-sat-mob-now-title');
-        if (!chEl || !titleEl || !sat.tuneData) return;
-        const ch = sat.tuneData.channel;
-        const cur = sat.tuneData.current;
+        const tuned = tunedProgramme();
+        if (!chEl || !titleEl || !tuned) return;
+        const { ch, cur } = tuned;
         chEl.innerHTML = `<strong style="color:${esc(ch.badgeColor)}">${ch.number} ${esc(ch.callSign)}</strong>${cur.isCommercial ? ' <span class="sui-sat-mob-ad-dot">AD</span>' : ''}`;
         titleEl.textContent = cur.title + (cur.episodeCode ? ` • ${cur.episodeCode}` : '');
         syncTunedCardFromTuneData(sat.tuneData);
@@ -1776,6 +1811,8 @@
     function stopActiveVideo(clearSrc = true) {
         clearTimeout(sat.stallTimer);
         sat.stallTimer = null;
+        sat.playingSince = 0;
+        sat.switchToken++;
         if (sat.hlsInstance) {
             try { sat.hlsInstance.destroy(); } catch { /* ignore */ }
             sat.hlsInstance = null;
@@ -1806,6 +1843,13 @@
         const silentSegment = !!options.silentSegment;
         clearTimeout(sat.segmentTimer);
         clearTimeout(sat.fadeOutTimer);
+        clearTimeout(sat.retryTimer);
+        if (!silentSegment) {
+            sat.tuneFailures = 0;
+            sat.sharedRetriedFor = null;
+            sat.sharedFailedFor = null;
+            clearBumper();
+        }
         // Immediately wipe previous channel's captions so stale cues never linger on channel flip
         clearCaptions();
 
@@ -1836,35 +1880,31 @@
             triggerTuneFlash(`${quickCh.number}  ${quickCh.callSign}`);
         }
 
+        let timeout = null;
         try {
             if (sat.hlsLoading) {
                 // Only while open() is still loading hls.js: the tune then plays exactly as it did when open()
                 // waited for hls.js before rendering the guide
                 await sat.hlsLoadPromise;
-                if (!sat.open || controller.signal.aborted) return;
+                if (sat.tuneAbort !== controller) return;
             }
             let data = null;
             // Use the prefetched next-channel tune when it is under 8 s old: no tune request for that channel surf
             if (sat.prefetchedTune
                 && sat.prefetchedTune.channelId === channelId
                 && sat.prefetchedTune.commercials === sat.commercialsEnabled
-                && (Date.now() - sat.prefetchedTune.fetchedAt) < 8000) {
-                const elapsedSec = (Date.now() - sat.prefetchedTune.fetchedAt) / 1000;
+                && (Date.now() - sat.prefetchedTune.data._receivedMs) < 8000) {
                 const pf = sat.prefetchedTune.data;
                 sat.prefetchedTune = null;
-                if (pf && pf.current && (pf.current.remainingSec || 0) > elapsedSec + 3) {
-                    data = pf;
-                    data.current.remainingSec = Math.max(1, (data.current.remainingSec || 30) - elapsedSec);
-                    if (data.current.playback) {
-                        data.current.playback.offsetSec = (data.current.playback.offsetSec || 0) + elapsedSec;
-                        data.current.playback.offsetTicks = Math.round(data.current.playback.offsetSec * 10000000);
-                    }
-                }
+                if (advanceTuneToNow(pf) && pf.current.remainingSec > 3) data = pf;
             }
             if (!data) {
+                timeout = setTimeout(() => controller.abort(), TUNE_TIMEOUT_MS);
                 data = await sat.deps.apiFetch(tuneUrl(channelId), { signal: controller.signal, cache: 'no-store' });
+                if (data) data._receivedMs = Date.now();
             }
-            if (!sat.open || sat.tunedChannelId !== channelId || controller.signal.aborted) return;
+            if (sat.tuneAbort !== controller) return;
+            if (!data || !data.channel || !data.current) throw new Error('Empty tune response');
             sat.tuneData = data;
 
             // Video first: start the new stream before updating the OSD, badges, captions and guide
@@ -1879,7 +1919,7 @@
                 syncGuideIfTuneMismatched(data);
             });
 
-            const nextMs = Math.max(1500, Math.min(3600000, Math.ceil((data.current.remainingSec || 30) * 1000) + 250));
+            const nextMs = Math.max(1500, Math.ceil((data.current.remainingSec || 30) * 1000) + 250);
             // Smooth 2012-2016 broadcast fade-to-black + audio dip only when entering or leaving a commercial break
             // (never fade out in the middle of back-to-back commercials)
             const isBreakBoundary = (!!data.current.isCommercial) !== (!!data.nextIsCommercial);
@@ -1895,9 +1935,109 @@
                     tuneChannel(channelId, sat.mode === 'fullscreen', { silentSegment: true });
                 }
             }, nextMs);
-        } catch {
-            if (videoBox && sat.tunedChannelId === channelId) videoBox.classList.remove('switching');
+        } catch (err) {
+            // Unless a newer tune or close() took over
+            if (sat.tuneAbort === controller) onTuneFailed(channelId, err);
+        } finally {
+            clearTimeout(timeout);
         }
+    }
+
+    // A tune response describes the moment it was received. This moves it on to now, so that playback which starts later
+    // starts at the live position. Returns false when the segment is over by now.
+    function advanceTuneToNow(data) {
+        const nowMs = Date.now();
+        const elapsedSec = Math.max(0, (nowMs - data._receivedMs) / 1000);
+        const cur = data.current;
+        const pb = cur.playback;
+        data._receivedMs = nowMs;
+        cur.remainingSec = (cur.remainingSec || 30) - elapsedSec;
+        if (pb) {
+            pb.offsetSec = (pb.offsetSec || 0) + elapsedSec;
+            pb.offsetTicks = Math.round(pb.offsetSec * 10000000);
+        }
+        return cur.remainingSec > 0;
+    }
+
+    // Starts the current tune's playback again, after the caller has ruled out what failed
+    function replayTune() {
+        if (advanceTuneToNow(sat.tuneData)) applyTunedBroadcast(sat.tuneData);
+        else tuneChannel(sat.tunedChannelId, sat.mode === 'fullscreen', { silentSegment: true });
+    }
+
+    // Tunes again instead of replaying: the answer also tells when the programme, or Live TV itself, has ended
+    function onSharedStreamFailed() {
+        const key = segmentKey(sat.tuneData);
+        const playedWell = sat.playingSince > 0 && Date.now() - sat.playingSince >= PLAYED_WELL_MS;
+        // A stream that was fine until now gets a second chance: the network or the server was gone for a moment
+        if (playedWell && sat.sharedRetriedFor !== key) sat.sharedRetriedFor = key;
+        else sat.sharedFailedFor = key;
+        stopActiveVideo(false);
+        tuneChannel(sat.tunedChannelId, sat.mode === 'fullscreen', { silentSegment: true });
+    }
+
+    async function onTuneFailed(channelId, err) {
+        const attempt = sat.tuneAbort;
+        sat.tuneData = null;
+        retryTuneLater(channelId);
+        if (httpStatus(err) !== 404) return;
+        // Live TV was turned off, or the channel is not in the lineup any more; the guide knows
+        await refreshGuideAndRender();
+        if (sat.tuneAbort !== attempt || !sat.channels.length) return;
+        if (!sat.channels.some(c => c.id === channelId)) tuneChannel(sat.channels[0].id, sat.mode === 'fullscreen');
+    }
+
+    // Nothing could be played. Stops what is left of the last channel, says so, and tries again by itself a few times.
+    function retryTuneLater(channelId) {
+        stopActiveVideo();
+        cancelActiveTranscode();
+        clearCaptions();
+        const delay = RETRY_DELAYS_MS[sat.tuneFailures++];
+        showChannelProblem(channelId, delay === undefined);
+        if (delay === undefined) return;
+        sat.retryTimer = setTimeout(() => {
+            tuneChannel(channelId, sat.mode === 'fullscreen', { silentSegment: true });
+        }, delay);
+    }
+
+    function showChannelProblem(channelId, gaveUp) {
+        const bumper = document.getElementById('sui-sat-bumper');
+        const ch = sat.channels.find(c => c.id === channelId);
+        if (!bumper || !ch) return;
+        document.getElementById('sui-sat-video').style.display = 'none';
+        document.getElementById('sui-sat-ad-pill').style.display = 'none';
+        bumper.innerHTML = `
+            <div class="sui-sat-bumper-card sui-sat-problem" role="${gaveUp ? 'alert' : 'status'}">
+                <div class="sui-sat-bumper-kicker">CH ${ch.number} &bull; ${esc(ch.callSign)}</div>
+                <div class="sui-sat-problem-title">${gaveUp ? 'This channel is not available right now.' : 'Reconnecting...'}</div>
+                ${gaveUp ? '<button class="sui-sat-btn primary" id="sui-sat-problem-retry" type="button">Try Again</button>' : ''}
+            </div>
+        `;
+        bumper.classList.add('active');
+        document.getElementById('sui-sat-video-box').classList.remove('switching');
+        document.getElementById('sui-sat-problem-retry')?.addEventListener('click', () => {
+            resumeAudioContextFromGesture();
+            tuneChannel(channelId, sat.mode === 'fullscreen');
+        });
+        syncChannelLabels(ch);
+        syncMobileNowBar();
+        updateOsd(false);
+        renderInfoPanel();
+    }
+
+    function clearBumper() {
+        const bumper = document.getElementById('sui-sat-bumper');
+        if (!bumper) return;
+        bumper.classList.remove('active');
+        bumper.innerHTML = '';
+    }
+
+    // The channel's name in the corner of the picture and under the small preview
+    function syncChannelLabels(ch) {
+        const bug = document.getElementById('sui-sat-bug');
+        const pipCh = document.getElementById('sui-sat-pip-ch');
+        if (bug) bug.innerHTML = `<span style="color:${esc(ch.badgeColor)}">${esc(ch.callSign)}</span> <span class="sui-sat-bug-hd">HD</span>`;
+        if (pipCh) pipCh.textContent = `${ch.number} ${ch.callSign}`;
     }
 
     function syncGuideIfTuneMismatched(tuneData) {
@@ -1953,9 +2093,10 @@
         `;
         bumper.classList.add('active');
         document.getElementById('sui-sat-video-box')?.classList.remove('switching');
+        sat.tuneFailures = 0;
     }
 
-    function attachSharedHlsStream(video, sharedUrl, cur) {
+    function attachSharedHlsStream(video, sharedUrl) {
         sat.usingServerEq = true;
         applyAudioEqMode();
         if (IS_IOS) {
@@ -1965,10 +2106,7 @@
         }
         if (window.Hls && window.Hls.isSupported()) {
             attachSeekAndPlay(video, 0, false, { skipLoad: true, sharedStream: true });
-            startHls(video, sharedUrl, { startPosition: -1, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6 }, () => {
-                cur._disableSharedStream = true;
-                applyTunedBroadcast(sat.tuneData);
-            });
+            startHls(video, sharedUrl, { startPosition: -1, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6 }, onSharedStreamFailed);
             return true;
         }
         return false;
@@ -1996,7 +2134,7 @@
             }
         });
         hls.on(window.Hls.Events.ERROR, (_evt, errData) => {
-            if (!errData || !errData.fatal || !sat.open || sat.hlsInstance !== hls) return;
+            if (!errData || !errData.fatal || !sat.open || sat.hlsInstance !== hls || isChangingChannel()) return;
             if (errData.type === window.Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
                 mediaRecovered = true;
                 try { hls.recoverMediaError(); return; } catch { /* fall through */ }
@@ -2055,24 +2193,16 @@
 
     function applyTunedBroadcast(data) {
         const video = document.getElementById('sui-sat-video');
-        const bumper = document.getElementById('sui-sat-bumper');
-        const bug = document.getElementById('sui-sat-bug');
         const adPill = document.getElementById('sui-sat-ad-pill');
-        const pipCh = document.getElementById('sui-sat-pip-ch');
-        if (!video || !bumper) return;
+        if (!video) return;
 
         const base = sat.deps.getServerBase();
         const token = sat.deps.getToken();
         const cur = data.current;
         const pb = cur.playback || {};
-        const shared = cur.sharedStream || null;
+        const shared = sharedStreamOf(data);
 
-        if (bug) {
-            bug.innerHTML = `<span style="color:${esc(data.channel.badgeColor)}">${esc(data.channel.callSign)}</span> <span class="sui-sat-bug-hd">HD</span>`;
-        }
-        if (pipCh) {
-            pipCh.textContent = `${data.channel.number} ${data.channel.callSign}`;
-        }
+        syncChannelLabels(data.channel);
 
         // Hide & pause the previous segment's video frame at once and stop any stale Jellyfin FFmpeg transcode
         // (keep src intact until reassigned so iOS Safari never flashes the empty-video white/black play button)
@@ -2095,16 +2225,15 @@
             }
 
             if ((pb.kind === 'file' || pb.kind === 'trailer') && !pb._commercialFailed) {
-                bumper.classList.remove('active');
-                bumper.innerHTML = '';
+                clearBumper();
                 video.style.display = 'block';
                 video.muted = sat.muted;
                 ensureAudioEq(video);
 
                 // Route commercials through the shared broadcast-EQ HLS stream when Vol EQ is on, so they match show loudness on every device
-                if (sat.eqEnabled && shared && shared.url && !cur._disableSharedStream) {
+                if (shared) {
                     resetAudioAgcForNewChannel();
-                    if (attachSharedHlsStream(video, `${base}${shared.url}`, cur)) {
+                    if (attachSharedHlsStream(video, `${base}${shared.url}`)) {
                         return;
                     }
                 }
@@ -2132,8 +2261,13 @@
 
         // Case 2: Live Show / Movie Broadcast (Exact Mid-Episode Offset)
         if (adPill) adPill.style.display = 'none';
-        bumper.classList.remove('active');
-        bumper.innerHTML = '';
+        if (!pb.itemId) {
+            // The title was removed from the library after the schedule was made: show the station card until it is over
+            sat.usingServerEq = false;
+            renderStationBumperCard(data);
+            return;
+        }
+        clearBumper();
         video.style.display = 'block';
         video.muted = sat.muted;
         ensureAudioEq(video);
@@ -2145,11 +2279,11 @@
         // Shared on-demand per-channel HLS stream with server-side broadcast audio EQ:
         // Used on all devices (iOS, Android, tablets, desktop) when Vol EQ is on and no subtitle burn-in is needed.
         // Later viewers on the same channel join the stream that is already running, and iOS gets the same loudness EQ.
-        if (sat.eqEnabled && !burnInSubs && shared && shared.url && !cur._disableSharedStream) {
+        if (shared && !burnInSubs) {
             sat.captionDirectPlay = false;
             sat.captionBaseOffsetSec = Number(shared.baseOffsetSec ?? pb.offsetSec ?? 0);
             resetAudioAgcForNewChannel();
-            if (attachSharedHlsStream(video, `${base}${shared.url}`, cur)) {
+            if (attachSharedHlsStream(video, `${base}${shared.url}`)) {
                 scheduleCaptionLoad(data, false);
                 return;
             }
@@ -2205,7 +2339,7 @@
                 } else {
                     pb._forceMp4 = true;
                 }
-                applyTunedBroadcast(sat.tuneData);
+                replayTune();
             });
         } else {
             // Fallback: stream.mp4 at exact StartTimeTicks (used only if hls.js is unavailable or hits a fatal error)
@@ -2230,6 +2364,7 @@
         const videoBox = document.getElementById('sui-sat-video-box');
         let seekApplied = false;
         let switched = false;
+        let autoplayBlocked = false;
 
         const isCurrent = () => sat.open && myToken === sat.switchToken;
 
@@ -2251,6 +2386,7 @@
             if (!isCurrent()) return;
             if (switched) return;
             switched = true;
+            sat.playingSince = Date.now();
             clearTimeout(sat.stallTimer);
             sat.stallTimer = null;
             if (videoBox) videoBox.classList.remove('switching');
@@ -2282,10 +2418,13 @@
                             if (isCurrent() && video.readyState >= 2) finishSwitch();
                         }).catch(() => {
                             // Even muted autoplay blocked (e.g. iOS Low Power Mode): show tap-to-play pill cleanly
-                            if (isCurrent() && pill) showUnmutePill(pill, PILL_TAP_TO_PLAY);
+                            if (!isCurrent()) return;
+                            autoplayBlocked = true;
+                            if (pill) showUnmutePill(pill, PILL_TAP_TO_PLAY);
                         });
-                    } else if (pill) {
-                        showUnmutePill(pill, PILL_TAP_TO_PLAY);
+                    } else {
+                        autoplayBlocked = true;
+                        if (pill) showUnmutePill(pill, PILL_TAP_TO_PLAY);
                     }
                 }
             });
@@ -2317,6 +2456,7 @@
         video.ontimeupdate = () => {
             if (!isCurrent()) return;
             if (!video.paused && video.readyState >= 2) finishSwitch();
+            if (sat.tuneFailures && sat.playingSince && Date.now() - sat.playingSince >= PLAYED_WELL_MS) sat.tuneFailures = 0;
             renderCaptionCueForTime();
         };
         video.onplaying = () => {
@@ -2340,34 +2480,29 @@
                 }
             }, waitMs);
         };
+        // Rules out what failed and plays the rest, until nothing is left to try
         video.onerror = () => {
-            if (!isCurrent()) return;
+            if (!isCurrent() || isChangingChannel()) return;
             const { cur, pb } = currentSegment();
-            if (!cur || !pb) return;
-            if (isSharedStream && !cur._disableSharedStream) {
-                cur._disableSharedStream = true;
-                applyTunedBroadcast(sat.tuneData);
+            if (isSharedStream) {
+                onSharedStreamFailed();
                 return;
             }
+            // hls.js recovers from the errors of its streams itself, or reports them to startHls()
+            if (skipLoad || !pb) return;
             if (cur.isCommercial) {
                 pb._commercialFailed = true;
-                renderStationBumperCard(sat.tuneData);
+            } else if (IS_IOS && pb.iosDirectPlay) {
+                pb.iosDirectPlay = false;
+            } else if (IS_IOS && !pb.iosNeedsTranscode && !pb._iosForceH264) {
+                pb._iosForceH264 = true;
+            } else if (!IS_IOS && pb.directPlay) {
+                pb.directPlay = false;
+            } else {
+                retryTuneLater(sat.tunedChannelId);
                 return;
             }
-            if (IS_IOS) {
-                if (pb.iosDirectPlay) {
-                    pb.iosDirectPlay = false;
-                    applyTunedBroadcast(sat.tuneData);
-                    return;
-                }
-                if (!pb.iosNeedsTranscode && !pb._iosForceH264) {
-                    pb._iosForceH264 = true;
-                    applyTunedBroadcast(sat.tuneData);
-                }
-            } else if (pb.directPlay) {
-                pb.directPlay = false;
-                applyTunedBroadcast(sat.tuneData);
-            }
+            replayTune();
         };
 
         // Silent-stall watchdog for the shared stream (any platform) and the iOS HLS remux: falls back if playback stalls
@@ -2376,16 +2511,14 @@
         sat.stallTimer = null;
         if (isSharedStream || iosHlsRemux) {
             sat.stallTimer = setTimeout(() => {
-                if (!isCurrent() || switched) return;
-                if (video.readyState < 2 || (video.currentTime === 0 && video.paused)) {
-                    const { cur, pb } = currentSegment();
-                    if (isSharedStream && cur && !cur._disableSharedStream) {
-                        cur._disableSharedStream = true;
-                        applyTunedBroadcast(sat.tuneData);
-                    } else if (pb && !pb._iosForceH264) {
-                        pb._iosForceH264 = true;
-                        applyTunedBroadcast(sat.tuneData);
-                    }
+                // A stream that waits for a tap is fine
+                if (!isCurrent() || switched || autoplayBlocked || isChangingChannel()) return;
+                if (video.readyState >= 2 && !(video.currentTime === 0 && video.paused)) return;
+                if (isSharedStream) {
+                    onSharedStreamFailed();
+                } else {
+                    sat.tuneData.current.playback._iosForceH264 = true;
+                    replayTune();
                 }
             }, isSharedStream ? 7000 : 4500);
         }
@@ -2415,7 +2548,8 @@
                 const commercials = sat.commercialsEnabled;
                 const data = await sat.deps.apiFetch(tuneUrl(nextCh.id), { cache: 'no-store' });
                 if (session === sat.session && data && data.current) {
-                    sat.prefetchedTune = { channelId: nextCh.id, commercials, fetchedAt: Date.now(), data };
+                    data._receivedMs = Date.now();
+                    sat.prefetchedTune = { channelId: nextCh.id, commercials, data };
                 }
             } catch { /* silent prefetch */ }
         }, 2500);
@@ -2423,10 +2557,9 @@
 
     function updateOsd(shouldPulse = true) {
         const info = document.getElementById('sui-sat-osd-info');
-        if (!info || !sat.tuneData) return;
-        const ch = sat.tuneData.channel;
-        const cur = sat.tuneData.current;
-        const up = sat.tuneData.upNext;
+        const tuned = tunedProgramme();
+        if (!info || !tuned) return;
+        const { ch, cur, up } = tuned;
         const epSub = (cur.episodeCode || cur.episodeTitle)
             ? `${cur.episodeCode ? esc(cur.episodeCode) + ' &bull; ' : ''}${esc(cur.episodeTitle || '')}`
             : '';
@@ -2445,9 +2578,9 @@
                 </div>
                 ${epSub ? `<div class="sui-sat-osd-ep">${epSub}</div>` : ''}
                 <div class="sui-sat-osd-progress-row">
-                    <span>${fmtTime(cur.programStartUtc)}</span>
+                    <span>${fmtTime(cur.programStartUtc || cur.startUtc)}</span>
                     <div class="sui-sat-progress"><div class="sui-sat-progress-fill" style="width:${Math.round(cur.progressPct || 0)}%"></div></div>
-                    <span>${fmtTime(cur.programEndUtc)}</span>
+                    <span>${fmtTime(cur.programEndUtc || cur.endUtc)}</span>
                 </div>
                 ${up ? `<div class="sui-sat-osd-next"><strong>UP NEXT:</strong> ${esc(up.title)}${up.episodeCode ? ' (' + esc(up.episodeCode) + ')' : ''} at ${fmtTime(up.startUtc)}</div>` : ''}
             </div>

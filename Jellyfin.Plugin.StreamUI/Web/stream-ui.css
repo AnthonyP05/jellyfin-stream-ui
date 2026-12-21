@@ -3845,6 +3845,21 @@ body.sui-sat-open #sui-root {
     font-variant-numeric: tabular-nums;
 }
 
+/* A channel that can't be played; the card has to fit the small preview as well */
+.sui-sat-problem {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+}
+
+.sui-sat-problem-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+}
+
 /* Full-Screen 2012 Satellite OSD Info Banner */
 .sui-sat-osd {
     position: fixed;
