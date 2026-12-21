@@ -1354,7 +1354,7 @@ public class BroadcastScheduleService
     private static ProgramItem ToProgramItem(Movie m)
     {
         var rating = m.OfficialRating ?? string.Empty;
-        var genres = m.Genres?.ToList() ?? [];
+        var genres = SplitGenres(m.Genres);
         var studios = m.Studios?.ToList() ?? [];
         var isKids = rating is "G" or "PG" or "TV-Y" or "TV-Y7" or "TV-G"
             || (genres.Any(g => g.Equals("Family", StringComparison.OrdinalIgnoreCase)) && !rating.Equals("R", StringComparison.OrdinalIgnoreCase));
@@ -1388,7 +1388,7 @@ public class BroadcastScheduleService
         var sNum = e.ParentIndexNumber ?? 1;
         var eNum = e.IndexNumber ?? 1;
         var rating = !string.IsNullOrWhiteSpace(e.OfficialRating) ? e.OfficialRating : (parent?.OfficialRating ?? string.Empty);
-        var genres = (parent?.Genres?.Length > 0 ? parent.Genres : e.Genres)?.ToList() ?? [];
+        var genres = SplitGenres(parent?.Genres?.Length > 0 ? parent.Genres : e.Genres);
         var studios = (parent?.Studios?.Length > 0 ? parent.Studios : e.Studios)?.ToList() ?? [];
         var isKids = rating is "TV-Y" or "TV-Y7" or "TV-G" or "G" or "PG"
             || (genres.Any(g => g.Equals("Family", StringComparison.OrdinalIgnoreCase)) && !rating.Equals("TV-MA", StringComparison.OrdinalIgnoreCase));

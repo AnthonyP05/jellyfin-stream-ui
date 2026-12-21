@@ -95,6 +95,23 @@ internal static class ProgramMatch
         return false;
     }
 
+    /// <summary>
+    /// TMDb gives series combined genres where movies have separate ones. This adds the separate ones, so a channel's
+    /// genres find both. "War &amp; Politics" stays as it is, because most of it doesn't belong on a history channel.
+    /// </summary>
+    public static List<string> SplitGenres(IEnumerable<string>? genres)
+    {
+        var split = new List<string>();
+        foreach (var genre in genres ?? [])
+        {
+            split.Add(genre);
+            if (genre.Equals("Action & Adventure", StringComparison.OrdinalIgnoreCase)) split.AddRange(["Action", "Adventure"]);
+            if (genre.Equals("Sci-Fi & Fantasy", StringComparison.OrdinalIgnoreCase)) split.AddRange(["Sci-Fi", "Science Fiction", "Fantasy"]);
+        }
+
+        return split;
+    }
+
     public static bool HasStudio(ProgramItem item, params ReadOnlySpan<string> studios)
     {
         foreach (var s in item.Studios)
