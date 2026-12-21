@@ -50,7 +50,10 @@
     const PILL_TAP_TO_PLAY = '&#9654; Tap to Play';
 
     function loadBoolPref(key, fallback) {
-        const v = localStorage.getItem(key);
+        let v = null;
+        try {
+            v = localStorage.getItem(key);
+        } catch { /* storage unavailable: the default applies */ }
         if (v === '0') return false;
         if (v === '1') return true;
         return fallback;
@@ -88,6 +91,8 @@
         clockTimer: null,
         agcTimer: null,
         audioGraph: null,
+        audioGraphFailedFor: null, // video element for which the graph could not be built
+        flipTimer: null,
         captionCues: [],
         captionDirectPlay: true,
         captionBaseOffsetSec: 0,
@@ -451,6 +456,7 @@
         clearTimeout(sat.segmentTimer);
         clearTimeout(sat.fadeOutTimer);
         clearTimeout(sat.retryTimer);
+        clearTimeout(sat.flipTimer);
         clearInterval(sat.clockTimer);
         clearInterval(sat.guideRefreshTimer);
         clearTimeout(sat.digitTimer);
@@ -633,19 +639,19 @@
         // iOS WebKit has a known bug where AudioContext.createMediaElementSource() silences/stalls native HLS (.m3u8) streams.
         if (IS_IOS) return;
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
+        if (!AudioCtx || sat.audioGraphFailedFor === video) return;
 
         if (sat.audioGraph && sat.audioGraph.video === video) {
             resumeIfSuspended(sat.audioGraph.ctx);
-            applyAudioEqMode();
             return;
         }
 
         teardownAudioEq();
+        let ctx = null;
         try {
-            const ctx = new AudioCtx();
+            ctx = new AudioCtx();
             const source = ctx.createMediaElementSource(video);
-            const eq = sat.eqEnabled ? EQ_ON : EQ_OFF;
+            const eq = sat.eqEnabled && !sat.usingServerEq ? EQ_ON : EQ_OFF;
 
             // AGC pre-gain: the AGC loop ramps it up to +20 dB (x10) on quiet 5.1 shows and cuts loud commercials down;
             // applyAudioEqMode() clamps it to x4 when it re-applies the EQ
@@ -705,12 +711,14 @@
             sat.audioGraph = {
                 video, ctx, source, preGain, highpass, dialogueEq,
                 compressor, makeupGain, limiter, analyser, fadeGain, buf,
-                currentGain: (sat.eqEnabled && !sat.usingServerEq) ? EQ_ON.preGain : EQ_OFF.preGain
+                currentGain: eq.preGain
             };
 
             syncAudioAgcTimer();
         } catch {
             sat.audioGraph = null;
+            sat.audioGraphFailedFor = video;
+            if (ctx) ctx.close().catch(() => {});
         }
     }
 
@@ -1126,7 +1134,7 @@
                             <button class="sui-sat-btn" id="sui-sat-fs-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
                             <button class="sui-sat-btn sui-sat-ios-only" id="sui-sat-fs-rotate" title="Rotate Full Screen Landscape" type="button">Rotate &#8635;</button>
                             <button class="sui-sat-btn" id="sui-sat-fs-mute" title="Mute / Unmute (M)" type="button"></button>
-                            <button class="sui-sat-btn danger" id="sui-sat-fs-exit" title="Exit Live TV" type="button">Exit</button>
+                            <button class="sui-sat-btn danger" id="sui-sat-fs-exit" title="Exit Full Screen (Esc)" type="button">Exit</button>
                         </div>
                     </div>
                 </div>
@@ -1248,7 +1256,8 @@
                 void videoBox.offsetWidth;
                 videoBox.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 340ms ease, box-shadow 340ms ease';
                 videoBox.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
-                setTimeout(() => {
+                clearTimeout(sat.flipTimer);
+                sat.flipTimer = setTimeout(() => {
                     videoBox.style.transition = '';
                     videoBox.style.transform = '';
                 }, 360);
@@ -1451,7 +1460,7 @@
 
     function wireShellEvents() {
         document.getElementById('sui-sat-exit')?.addEventListener('click', close);
-        // The full-screen exit button returns to the guide and its small preview (its title still says "Exit Live TV")
+        // The full-screen exit button returns to the guide and its small preview
         document.getElementById('sui-sat-fs-exit')?.addEventListener('click', switchToGuide);
         document.getElementById('sui-sat-watch-fs')?.addEventListener('click', switchToFullscreen);
         document.getElementById('sui-sat-pip-expand')?.addEventListener('click', switchToFullscreen);
