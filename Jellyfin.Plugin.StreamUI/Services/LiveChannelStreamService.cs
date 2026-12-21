@@ -1,14 +1,8 @@
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
-using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.MediaEncoding;
 using Microsoft.Extensions.Logging;
@@ -434,12 +428,12 @@ public sealed class LiveChannelStreamService : IDisposable
             args.Add(target.MediaOffsetSec.ToString("F3", CultureInfo.InvariantCulture));
         }
 
+        // Callers only set useVaapi for targets that need re-encoding (never for IsH264CopySafe).
         // Only use VAAPI hardware decoding for codecs AMD VAAPI reliably decodes (8-bit H.264 & 8/10-bit HEVC)
         var canVaapiHwDecode = useVaapi
-            && !target.IsH264CopySafe
             && (target.VideoCodec is "hevc" or "h265" || ((target.VideoCodec is "h264" or "avc") && !target.Is10BitVideo));
 
-        if (useVaapi && !target.IsH264CopySafe)
+        if (useVaapi)
         {
             args.Add("-init_hw_device");
             args.Add("vaapi=va:/dev/dri/renderD128");

@@ -1,16 +1,9 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 using Jellyfin.Plugin.StreamUI.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
-using MediaBrowser.Model.Entities;
 
 namespace Jellyfin.Plugin.StreamUI.Services;
 
@@ -23,6 +16,7 @@ public sealed class Top10Service
 {
     private const string AppleTopMoviesUrl = "https://itunes.apple.com/us/rss/topmovies/limit=200/json";
     private const string AppleTopTvUrl = "https://itunes.apple.com/us/rss/toptvseasons/limit=200/json";
+    private const int Top10Size = 10;
 
     private static readonly HttpClient Http = CreateHttpClient();
     private static readonly Regex YearSuffixRegex = new(@"\s*\((?:19|20)\d{2}\)\s*$", RegexOptions.Compiled);
@@ -52,7 +46,7 @@ public sealed class Top10Service
         return client;
     }
 
-    public sealed record ChartEntry(
+    private sealed record ChartEntry(
         int Rank,
         string Title,
         string NormalizedTitle,
@@ -80,7 +74,7 @@ public sealed class Top10Service
 
     public async Task<Top10Bundle> ResolveForLibraryAsync(
         IReadOnlyList<BaseItem> userLibraryItems,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         await EnsureChartsFreshAsync(cfg, cancellationToken).ConfigureAwait(false);
@@ -95,8 +89,8 @@ public sealed class Top10Service
         var movieChart = snap.MovieChart;
         var tvChart = snap.TvChart;
 
-        var topMovies = ResolveChartAgainstIndex(movieChart, movieIndex, movies, 10);
-        var topShows = ResolveChartAgainstIndex(tvChart, showIndex, shows, 10);
+        var topMovies = ResolveChartAgainstIndex(movieChart, movieIndex, movies);
+        var topShows = ResolveChartAgainstIndex(tvChart, showIndex, shows);
 
         // Interleave matched U.S. Movies & U.S. TV Shows by their real U.S. chart rank
         var combinedChart = new List<ChartEntry>(movieChart.Count + tvChart.Count);
@@ -108,7 +102,7 @@ public sealed class Top10Service
         }
 
         var allIndex = BuildLibraryIndex(userLibraryItems);
-        var topAll = ResolveChartAgainstIndex(combinedChart, allIndex, userLibraryItems, 10, requireKindMatch: true);
+        var topAll = ResolveChartAgainstIndex(combinedChart, allIndex, userLibraryItems, requireKindMatch: true);
 
         return new Top10Bundle(
             snap.Source,
@@ -234,7 +228,7 @@ public sealed class Top10Service
             var rank = 1;
             foreach (var entry in entries.EnumerateArray())
             {
-                string? rawTitle = null;
+                string? rawTitle;
                 if (mediaKind == "Series")
                 {
                     // For Apple TV seasons RSS, im:artist is the clean show title (e.g. "Silicon Valley")
@@ -420,15 +414,14 @@ public sealed class Top10Service
         List<ChartEntry> chart,
         LibraryLookup index,
         IReadOnlyList<BaseItem> fallbackPool,
-        int limit,
         bool requireKindMatch = false)
     {
-        var resolved = new List<ResolvedTop10Item>(limit);
+        var resolved = new List<ResolvedTop10Item>(Top10Size);
         var seenIds = new HashSet<Guid>();
 
         foreach (var entry in chart)
         {
-            if (resolved.Count >= limit) break;
+            if (resolved.Count >= Top10Size) break;
 
             var match = FindBestMatch(entry, index, requireKindMatch);
             if (match is null || !seenIds.Add(match.Id)) continue;
@@ -442,7 +435,7 @@ public sealed class Top10Service
         }
 
         // Backfill remaining slots ONLY if fewer than 10 U.S. chart items exist in the library
-        if (resolved.Count < limit && fallbackPool.Count > 0)
+        if (resolved.Count < Top10Size && fallbackPool.Count > 0)
         {
             var fallbackSorted = fallbackPool
                 .Where(i => !seenIds.Contains(i.Id))
@@ -451,7 +444,7 @@ public sealed class Top10Service
 
             foreach (var item in fallbackSorted)
             {
-                if (resolved.Count >= limit) break;
+                if (resolved.Count >= Top10Size) break;
                 seenIds.Add(item.Id);
                 resolved.Add(new ResolvedTop10Item(
                     item,
@@ -485,18 +478,18 @@ public sealed class Top10Service
         // 2. Exact normalized title match
         if (index.ByExactTitle.TryGetValue(entry.NormalizedTitle, out var exactHits))
         {
-            var filtered = exactHits.Where(KindMatches).ToList();
+            var filtered = requireKindMatch ? exactHits.Where(KindMatches).ToList() : exactHits;
             if (filtered.Count > 0) return PickClosestYear(filtered, entry.Year);
         }
 
         // 3. Loose title match (ignoring leading The/A/An)
         if (!string.IsNullOrEmpty(entry.LooseTitle) && index.ByLooseTitle.TryGetValue(entry.LooseTitle, out var looseHits))
         {
-            var filtered = looseHits.Where(KindMatches).ToList();
+            var filtered = requireKindMatch ? looseHits.Where(KindMatches).ToList() : looseHits;
             if (filtered.Count > 0)
             {
                 var best = PickClosestYear(filtered, entry.Year);
-                if (best is not null && (!entry.Year.HasValue || !best.ProductionYear.HasValue || Math.Abs(best.ProductionYear.Value - entry.Year.Value) <= 3))
+                if (!entry.Year.HasValue || !best.ProductionYear.HasValue || Math.Abs(best.ProductionYear.Value - entry.Year.Value) <= 3)
                 {
                     return best;
                 }
@@ -506,13 +499,14 @@ public sealed class Top10Service
         return null;
     }
 
-    private static BaseItem? PickClosestYear(List<BaseItem> candidates, int? targetYear)
+    // Callers only pass non-empty lists.
+    private static BaseItem PickClosestYear(List<BaseItem> candidates, int? targetYear)
     {
-        if (candidates.Count == 1 || !targetYear.HasValue) return candidates.FirstOrDefault();
+        if (candidates.Count == 1 || !targetYear.HasValue) return candidates[0];
         return candidates
             .OrderBy(c => c.ProductionYear.HasValue ? Math.Abs(c.ProductionYear.Value - targetYear.Value) : 50)
             .ThenByDescending(c => c.CommunityRating ?? 0f)
-            .FirstOrDefault();
+            .First();
     }
 
     private static string? ReadLabel(JsonElement parent, string propName)

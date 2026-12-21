@@ -1,7 +1,4 @@
-using System;
-using System.IO;
 using System.Text;
-using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -75,11 +72,7 @@ public class StreamUiInjectionMiddleware
                     var satJsTag = $"<script defer id=\"nf-plugin-sat-js\" src=\"{assetPrefix}sat-tv.js?v={version}\"></script>";
                     var jsTag = $"<script defer id=\"nf-plugin-js\" src=\"{assetPrefix}stream-ui.js?v={version}\"></script>";
 
-                    if (html.Contains("</head>", StringComparison.OrdinalIgnoreCase))
-                    {
-                        html = ReplaceFirstIgnoreCase(html, "</head>", $"{cssTag}</head>");
-                    }
-
+                    html = ReplaceFirstIgnoreCase(html, "</head>", $"{cssTag}</head>");
                     html = ReplaceFirstIgnoreCase(html, "</body>", $"{satJsTag}{jsTag}</body>");
 
                     var bytes = Encoding.UTF8.GetBytes(html);
@@ -111,8 +104,8 @@ public class StreamUiInjectionMiddleware
 
     private static bool IsWebIndexPath(string path)
     {
-        return path.EndsWith("/web/index.html", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith("/web/", StringComparison.OrdinalIgnoreCase)
+        // "/index.html" also covers "/web/index.html".
+        return path.EndsWith("/web/", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith("/web", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith("/index.html", StringComparison.OrdinalIgnoreCase);
     }
@@ -131,7 +124,7 @@ public class StreamUiInjectionMiddleware
                 if (ch == '/') extraSlashes++;
             }
 
-            return string.Concat(System.Linq.Enumerable.Repeat("../", extraSlashes + 1)) + "StreamUI/assets/";
+            return string.Concat(Enumerable.Repeat("../", extraSlashes + 1)) + "StreamUI/assets/";
         }
 
         return "StreamUI/assets/";

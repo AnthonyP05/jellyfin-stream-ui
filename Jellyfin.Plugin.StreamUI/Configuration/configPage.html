@@ -229,7 +229,7 @@
                         } catch (ex) {
                             errEl.textContent = "Invalid JSON: " + (ex && ex.message ? ex.message : ex);
                             errEl.style.display = "block";
-                            return false;
+                            return;
                         }
                     } else {
                         errEl.style.display = "none";
@@ -265,7 +265,6 @@
                     }).catch(function () {
                         Dashboard.hideLoadingMsg();
                     });
-                    return false;
                 });
             })();
         </script>

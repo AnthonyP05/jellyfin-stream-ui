@@ -1,24 +1,16 @@
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Net.Mime;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.StreamUI.Configuration;
 using Jellyfin.Plugin.StreamUI.Services;
 using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Jellyfin.Plugin.StreamUI.Api;
@@ -226,7 +218,7 @@ public class StreamUiController : ControllerBase
 
     private static object FormatTop10Bundle(Top10Service.Top10Bundle bundle)
     {
-        static List<object> MapEntries(List<Top10Service.ResolvedTop10Item> list) =>
+        static IEnumerable<object> MapEntries(List<Top10Service.ResolvedTop10Item> list) =>
             list.Select(x => (object)new
             {
                 itemId = x.Item.Id.ToString("N"),
@@ -237,7 +229,7 @@ public class StreamUiController : ControllerBase
                 usChartRank = x.UsChartRank,
                 source = x.Source,
                 isFallback = x.IsFallback
-            }).ToList();
+            });
 
         return new
         {
@@ -274,7 +266,7 @@ public class StreamUiController : ControllerBase
                 IsVirtualItem = false
             }).OfType<Episode>().Where(e => e.SeriesId != Guid.Empty && (e.ParentIndexNumber ?? 1) > 0);
 
-            var epMap = new Dictionary<Guid, (HashSet<int> Seasons, int EpCount, Episode? SampleEp)>();
+            var epMap = new Dictionary<Guid, (HashSet<int> Seasons, int EpCount, Episode SampleEp)>();
             foreach (var ep in episodes)
             {
                 var seasonNum = ep.ParentIndexNumber ?? 1;
@@ -293,10 +285,7 @@ public class StreamUiController : ControllerBase
             var seriesStats = new Dictionary<Guid, SeriesMediaStats>(epMap.Count);
             foreach (var (seriesId, acc) in epMap)
             {
-                var (res, hdr, aud) = acc.SampleEp is not null
-                    ? InspectMediaStreams(acc.SampleEp.GetMediaStreams())
-                    : (string.Empty, false, string.Empty);
-
+                var (res, hdr, aud) = InspectMediaStreams(acc.SampleEp.GetMediaStreams());
                 seriesStats[seriesId] = new SeriesMediaStats(acc.Seasons.Count, acc.EpCount, res, hdr, aud);
             }
 
@@ -315,8 +304,7 @@ public class StreamUiController : ControllerBase
 
     private static CachedItemMeta BuildCachedItemMeta(BaseItem item, Dictionary<Guid, SeriesMediaStats> seriesStats)
     {
-        var isSeries = item is Series;
-
+        var type = "Movie";
         int? seasonCount = null;
         int? episodeCount = null;
         string resolution = string.Empty;
@@ -327,6 +315,7 @@ public class StreamUiController : ControllerBase
 
         if (item is Series series)
         {
+            type = "Series";
             status = series.Status?.ToString() ?? string.Empty;
             if (seriesStats.TryGetValue(series.Id, out var st))
             {
@@ -367,7 +356,7 @@ public class StreamUiController : ControllerBase
             item,
             item.Id.ToString("N"),
             item.Name ?? string.Empty,
-            isSeries ? "Series" : "Movie",
+            type,
             overview,
             item.Genres ?? [],
             item.Tags ?? [],
@@ -447,11 +436,7 @@ public class StreamUiController : ControllerBase
             else if (w >= 1200 || h >= 700) resolution = "HD";
             else if (w > 0 || h > 0) resolution = "SD";
 
-            var range = video.VideoRange.ToString();
-            if (!string.IsNullOrEmpty(range) && !range.Equals("SDR", StringComparison.OrdinalIgnoreCase) && !range.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
-            {
-                isHdr = true;
-            }
+            isHdr = video.VideoRange is not (VideoRange.SDR or VideoRange.Unknown);
         }
 
         var audio = streams.Where(s => s.Type == MediaStreamType.Audio)
