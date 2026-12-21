@@ -144,9 +144,24 @@
         };
     }
 
+    // Audio and subtitle choices are saved per user. Stream UI 2.0 kept one list per browser; the first user who
+    // needs their choices after the update takes that list over, so the usual one-user browser keeps everything.
+    function trackPrefsKey() {
+        const uid = getUserId();
+        if (!uid) return '';
+        const key = `${TRACK_PREFS_KEY}_${uid}`;
+        const shared = localStorage.getItem(TRACK_PREFS_KEY);
+        if (shared !== null) {
+            if (localStorage.getItem(key) === null) localStorage.setItem(key, shared);
+            localStorage.removeItem(TRACK_PREFS_KEY);
+        }
+        return key;
+    }
+
     function loadTrackPrefs() {
         try {
-            return JSON.parse(localStorage.getItem(TRACK_PREFS_KEY) || '{}') || {};
+            const key = trackPrefsKey();
+            return (key && JSON.parse(localStorage.getItem(key) || '{}')) || {};
         } catch {
             return {};
         }
@@ -155,13 +170,15 @@
     function saveTrackPref(mediaKey, patch) {
         if (!mediaKey) return;
         try {
+            const key = trackPrefsKey();
+            if (!key) return;
             const all = loadTrackPrefs();
             all[mediaKey] = Object.assign({}, all[mediaKey] || {}, patch);
             const keys = Object.keys(all);
             if (keys.length > 250) {
                 delete all[keys[0]];
             }
-            localStorage.setItem(TRACK_PREFS_KEY, JSON.stringify(all));
+            localStorage.setItem(key, JSON.stringify(all));
         } catch { /* ignore */ }
     }
 
@@ -251,93 +268,107 @@
     // ----------------------------------------------------------------------
     // Application State
     // ----------------------------------------------------------------------
-    const state = {
-        config: {
-            enabled: true,
-            brandName: 'STREAMUI',
-            logoUrl: '',
-            accentColor: '#E50914',
-            enableHeroTrailers: true,
-            enableHoverTrailers: true,
-            heroTrailerDelayMs: 2200,
-            autoMuteTrailers: true,
-            showTop10Row: true,
-            showMatchScore: true,
-            showRatings: true,
-            allowClassicToggle: true,
-            enableLiveTvMode: true
-        },
-        user: null,
+    // Used until /StreamUI/config has answered, and for a server that doesn't answer it
+    const DEFAULT_CONFIG = {
+        enabled: true,
+        brandName: 'STREAMUI',
+        logoUrl: '',
+        accentColor: '#E50914',
+        enableHeroTrailers: true,
+        enableHoverTrailers: true,
+        heroTrailerDelayMs: 2200,
+        autoMuteTrailers: true,
+        showTop10Row: true,
+        showMatchScore: true,
+        showRatings: true,
+        allowClassicToggle: true,
+        enableLiveTvMode: true
+    };
+
+    // Everything that belongs to the signed-in user. resetSession() replaces all of it when the user or server
+    // changes, so a new per-user field only has to be added here.
+    function newSessionState() {
+        return {
+            user: null,
+            loading: false,
+            section: 'home', // home | shows | movies | new | mylist | search
+            selectedGenre: '',
+            searchQuery: '',
+            searchResults: [],
+            searchTypeFilter: 'all', // all | Movie | Series
+            preSearchSection: 'home',
+            preSearchGenre: '',
+            tabScrollTop: {},        // section -> saved scrollTop
+            heroPoolKey: '',
+            heroHovering: false,
+            items: [],
+            itemMap: new Map(), // Full-library O(1) lookup by ItemId
+            top10: null,        // Real U.S. Top 10 matched in rank order against full library
+            continueItems: [], // Unified Resume + Next Up deduplicated per series
+            dismissedCwIds: new Set(),
+            latestItems: [],
+            becauseYouWatched: null, // { seedTitle, items: [] }
+            favoriteIds: new Set(),
+            likedIds: new Set(), // filled from server UserData.Likes in loadLibraryData
+            genres: [],
+            rowRegistry: new Map(), // rowKey -> { title, items }
+            heroPool: [],
+            heroIndex: 0,
+            heroTrailerActive: false,
+            trailerCache: new Map(),
+            hoverItemId: null,
+            hoverTrackEl: null,
+            hoverTrackScrollStart: 0,
+            modalItem: null,
+            modalTrailers: [],
+            modalActiveTrailerIdx: 0,
+            modalSeasons: [],
+            modalSelectedSeasonId: null,
+            modalEpisodes: [],
+            modalSimilar: [],
+            exploreState: null, // { title, items, sortBy, typeFilter, visibleCount }
+            wasOnVideo: false,
+            playedFromShell: false,
+            returnedFromVideoAt: 0,
+            returnModalState: null, // { itemId, seasonId } to restore Show Detail + Season when returning from playback
+            uiHistoryDepth: 0,
+            pendingAutoPlay: false,
+            currentPlayingItemId: null,
+            nextEpData: null,
+            nextEpDismissedForId: null,
+            nextEpNoneForId: null, // item id the server answered hasNext:false for during this playback
+            nextEpShowing: false
+        };
+    }
+
+    const state = Object.assign({
+        config: Object.assign({}, DEFAULT_CONFIG),
+        configServer: null,      // server address the config was requested from
         active: false,
-        loading: false,
-        section: 'home', // home | shows | movies | new | mylist | search
-        selectedGenre: '',
-        searchQuery: '',
-        searchResults: [],
-        searchTypeFilter: 'all', // all | Movie | Series
+        sessionKey: '',          // server and user the state belongs to ('' = nobody signed in)
+        sessionEpoch: 0,         // goes up whenever the per-user state is replaced
+        signingOutUntil: 0,      // keeps the shell off between "Sign Out" and the end of the session
         searchDebounceTimer: null,
-        preSearchSection: 'home',
-        preSearchGenre: '',
-        tabScrollTop: {},        // section -> saved scrollTop
-        heroPoolKey: '',
         heroAutoTimer: null,
-        heroHovering: false,
-        items: [],
-        itemMap: new Map(), // Full-library O(1) lookup by ItemId
-        top10: null,        // Real U.S. Top 10 matched in rank order against full library
-        continueItems: [], // Unified Resume + Next Up deduplicated per series
-        dismissedCwIds: new Set(),
-        latestItems: [],
-        becauseYouWatched: null, // { seedTitle, items: [] }
-        favoriteIds: new Set(),
-        likedIds: new Set(), // filled from server UserData.Likes in loadLibraryData
-        genres: [],
-        rowRegistry: new Map(), // rowKey -> { title, items }
         discoverySeed: Math.floor(Math.random() * 2147483647),
-        heroPool: [],
-        heroIndex: 0,
         heroMuted: true,
         heroTrailerTimer: null,
         heroCollapseTimer: null,
-        heroTrailerActive: false,
-        trailerCache: new Map(),
         hoverTimer: null,
         hoverLeaveTimer: null,
         hoverCloseTimer: null,
-        hoverItemId: null,
-        hoverTrackEl: null,
-        hoverTrackScrollStart: 0,
         hoverOpenToken: 0,
         hoverMuted: true,
-        modalItem: null,
         modalCloseTimer: null,
         modalMuted: true,
-        modalTrailers: [],
-        modalActiveTrailerIdx: 0,
-        modalSeasons: [],
-        modalSelectedSeasonId: null,
-        modalEpisodes: [],
-        modalSimilar: [],
-        exploreState: null, // { title, items, sortBy, typeFilter, visibleCount }
         exploreCloseTimer: null,
-        wasOnVideo: false,
-        playedFromShell: false,
-        returnedFromVideoAt: 0,
-        returnModalState: null, // { itemId, seasonId } to restore Show Detail + Season when returning from playback
-        uiHistoryDepth: 0,
         ignorePopUntil: 0,
-        pendingAutoPlay: false,
-        currentPlayingItemId: null,
         nextEpMonitorInterval: null,
         nextEpCloseTimer: null,
-        nextEpData: null,
-        nextEpDismissedForId: null,
-        nextEpNoneForId: null, // item id the server answered hasNext:false for during this playback
         cwRefreshToken: 0,
         nextEpCountdownTimer: null,
-        nextEpShowing: false,
         lastViewportMobile: window.innerWidth < 600
-    };
+    }, newSessionState());
 
     // ----------------------------------------------------------------------
     // Utility Helpers
@@ -402,7 +433,7 @@
         return api && typeof api.serverId === 'function' ? api.serverId() : '';
     }
 
-    // Shared by apiFetch / apiFetchText (also handed to sat-tv.js). Every caller passes a path starting with '/'.
+    // Every caller passes a path starting with '/'
     async function apiRequest(path, options) {
         const base = getServerBase();
         const token = getToken();
@@ -417,16 +448,43 @@
         return res;
     }
 
-    async function apiFetch(path, options = {}) {
+    // Runs a request for the signed-in user. When the user or server changes before it is done, its result or error is
+    // handed to whenStale() instead, so the caller never sees an answer that was meant for somebody else.
+    async function forCurrentSession(request, whenStale) {
+        if (syncSession()) return whenStale();
+        const epoch = state.sessionEpoch;
+        let result;
+        let error = null;
+        try {
+            result = await request();
+        } catch (err) {
+            error = err || new Error('Request failed');
+        }
+        syncSession();
+        if (epoch !== state.sessionEpoch) return whenStale();
+        if (error) throw error;
+        return result;
+    }
+
+    // Never settles: whatever was waiting for the previous user's data simply doesn't continue
+    const abandon = () => new Promise(() => {});
+    const rejectStale = () => Promise.reject(new Error('The signed-in user changed'));
+
+    async function requestJson(path, options) {
         const res = await apiRequest(path, options);
         const ct = res.headers.get('content-type') || '';
         return ct.includes('application/json') ? res.json() : null;
     }
 
-    async function apiFetchText(path, options = {}) {
-        const res = await apiRequest(path, options);
-        return res.text();
+    function apiFetch(path, options = {}) {
+        return forCurrentSession(() => requestJson(path, options), abandon);
     }
+
+    // sat-tv.js cleans up after a failed request, so it gets an error instead of a promise that never settles
+    const liveTvApi = {
+        apiFetch: (path, options = {}) => forCurrentSession(() => requestJson(path, options), rejectStale),
+        apiFetchText: (path, options = {}) => forCurrentSession(async () => (await apiRequest(path, options)).text(), rejectStale)
+    };
 
     function brandRibbonSvg(size) {
         const letter = ((state.config.brandName || 'S').trim()[0] || 'S').toUpperCase();
@@ -713,6 +771,90 @@
     function isAuthenticated() {
         const api = getApiClient();
         return !!(api && typeof api.accessToken === 'function' && api.accessToken() && typeof api.getCurrentUserId === 'function' && api.getCurrentUserId());
+    }
+
+    // ----------------------------------------------------------------------
+    // Signed-in User
+    // ----------------------------------------------------------------------
+    // Jellyfin Web signs people out and in, and switches servers, without reloading the page. Everything on screen and
+    // in `state` belongs to one user on one server, so it is thrown away as soon as either one changes.
+
+    // Compares the signed-in user and server with the ones the state belongs to and starts over when they differ.
+    // Runs before every route sync, before the shell is shown and around every request. Returns true after a change.
+    function syncSession() {
+        watchAuthChanges();
+        const key = isAuthenticated() ? `${getServerId() || getServerBase()}|${getUserId()}` : '';
+        if (key === state.sessionKey) return false;
+        state.sessionKey = key;
+        state.signingOutUntil = 0;
+        resetSession();
+        return true;
+    }
+
+    // Notice a change the moment Jellyfin makes it instead of at the next poll
+    function watchAuthChanges() {
+        const api = getApiClient();
+        if (!api || api.__suiAuthWatched || typeof api.setAuthenticationInfo !== 'function') return;
+        const original = api.setAuthenticationInfo;
+        api.setAuthenticationInfo = function () {
+            const result = original.apply(this, arguments);
+            // Nothing that goes wrong here may get in the way of signing in or out
+            try { syncSession(); } catch (err) { console.warn('[StreamUI] Could not reset after a user change:', err); }
+            return result;
+        };
+        api.__suiAuthWatched = true;
+    }
+
+    // Hides Stream UI and Live TV and drops everything that belongs to the previous user, on screen and in memory.
+    // Nothing is animated: a fading layer would still show the previous user's titles.
+    function resetSession() {
+        state.sessionEpoch++;
+        state.cwRefreshToken++;
+        deactivateShellForNativeNavigation();
+        if (window.SUI_SAT_TV && typeof window.SUI_SAT_TV.reset === 'function') window.SUI_SAT_TV.reset();
+        stopPlaybackMonitor();
+        [state.searchDebounceTimer, state.modalCloseTimer, state.exploreCloseTimer, state.nextEpCloseTimer, showToast._t]
+            .forEach(clearTimeout);
+
+        Object.assign(state, newSessionState());
+        state.heroMuted = state.modalMuted = state.config.autoMuteTrailers !== false;
+        state.hoverMuted = true;
+        categoryNamesCache = null;
+
+        [
+            'sui-navbar', 'sui-main', 'sui-bottom-nav', 'sui-hover-portal', 'sui-explore-modal', 'sui-modal',
+            'sui-category-sheet', 'sui-toast', 'sui-nextep-overlay', 'sui-sat-root'
+        ].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = '';
+        });
+        [
+            'sui-explore-backdrop', 'sui-modal-backdrop', 'sui-category-sheet', 'sui-toast', 'sui-nextep-overlay',
+            'sui-play-curtain', 'sui-sat-root'
+        ].forEach(id => {
+            document.getElementById(id)?.classList.remove('mounted', 'open', 'visible', 'sui-instant-open');
+        });
+        delete document.getElementById('sui-modal')?.dataset.skeletonItemId;
+        document.body.classList.remove('sui-from-shell');
+        const root = document.getElementById('sui-root');
+        if (root) root.scrollTop = 0;
+        syncBackSentinel();
+    }
+
+    function signOut() {
+        state.signingOutUntil = Date.now() + 15000;
+        resetSession();
+        // Jellyfin's own sign-out also clears what Jellyfin Web cached for this user, then opens the sign-in page
+        if (window.Dashboard && typeof window.Dashboard.logout === 'function') {
+            window.Dashboard.logout();
+            return;
+        }
+        const api = getApiClient();
+        if (api && typeof api.logout === 'function') {
+            api.logout().finally(() => { window.location.hash = '#/login'; });
+        } else {
+            window.location.hash = '#/login';
+        }
     }
 
     // ----------------------------------------------------------------------
@@ -1253,7 +1395,9 @@
         `;
 
         el.classList.add('mounted');
-        requestAnimationFrame(() => el.classList.add('visible'));
+        requestAnimationFrame(() => {
+            if (state.nextEpShowing) el.classList.add('visible');
+        });
 
         document.getElementById('sui-nextep-credits')?.addEventListener('click', () => {
             state.nextEpDismissedForId = state.currentPlayingItemId;
@@ -1601,21 +1745,29 @@
     // ----------------------------------------------------------------------
     // Data Loading (Unified Resume + Next Up + Because You Watched)
     // ----------------------------------------------------------------------
-    // Returns true when the server's settings were loaded; on failure the built-in defaults stay in place
-    async function loadPluginConfig() {
+    // Returns true when the server's settings were loaded; on failure the built-in defaults apply. Not tied to a user:
+    // the settings are the same for everybody and are needed before anyone has signed in.
+    let configRequest = null;
+    function loadPluginConfig() {
+        if (!configRequest) configRequest = requestPluginConfig().finally(() => { configRequest = null; });
+        return configRequest;
+    }
+
+    async function requestPluginConfig() {
+        const server = getServerBase();
+        let cfg = null;
         try {
-            const cfg = await apiFetch('/StreamUI/config');
-            if (cfg && typeof cfg === 'object') {
-                Object.assign(state.config, cfg);
-                state.heroMuted = state.config.autoMuteTrailers !== false;
-                state.modalMuted = state.config.autoMuteTrailers !== false;
-                if (state.config.accentColor) {
-                    document.documentElement.style.setProperty('--sui-accent', state.config.accentColor);
-                }
-                return true;
-            }
+            cfg = await requestJson('/StreamUI/config', {});
         } catch { /* defaults */ }
-        return false;
+        const loaded = !!cfg && typeof cfg === 'object';
+        Object.assign(state.config, DEFAULT_CONFIG, loaded ? cfg : null);
+        state.configServer = server;
+        state.heroMuted = state.config.autoMuteTrailers !== false;
+        state.modalMuted = state.config.autoMuteTrailers !== false;
+        if (state.config.accentColor) {
+            document.documentElement.style.setProperty('--sui-accent', state.config.accentColor);
+        }
+        return loaded;
     }
 
     function mergeContinueWatchingLists(resumeList, nextUpList) {
@@ -1970,6 +2122,7 @@
     }
 
     function activateShell() {
+        syncSession();
         ensureShellDom();
         wrapNativeShellExit();
         const root = document.getElementById('sui-root');
@@ -1987,6 +2140,7 @@
     }
 
     function deactivateShellForNativeNavigation() {
+        state.active = false; // first, so that closing Live TV below doesn't restart the hero
         clearHeroTrailer();
         hideHoverPortal(true);
         if (window.SUI_SAT_TV && window.SUI_SAT_TV.isOpen && window.SUI_SAT_TV.isOpen()) {
@@ -1997,9 +2151,7 @@
         document.documentElement.classList.remove('sui-active');
         document.body.classList.remove('sui-active');
         document.body.classList.remove('sui-modal-open');
-        // After the Live TV close above (its onClose restarts the timer); activateShell starts it again
-        clearTimeout(state.heroAutoTimer);
-        state.active = false;
+        clearTimeout(state.heroAutoTimer); // activateShell starts it again
         syncBackSentinel();
     }
 
@@ -2281,8 +2433,8 @@
         closeModal(true, true);
         closeExploreModal(true, true);
         window.SUI_SAT_TV.open({
-            apiFetch,
-            apiFetchText,
+            apiFetch: liveTvApi.apiFetch,
+            apiFetchText: liveTvApi.apiFetchText,
             getServerBase,
             getToken,
             onHistoryPush: (tag) => pushUiHistory(tag),
@@ -2401,14 +2553,7 @@
                     const ret = document.getElementById('sui-classic-return-btn');
                     if (ret) ret.style.display = 'inline-flex';
                 } else if (action === 'signout') {
-                    document.body.classList.remove('sui-from-shell');
-                    const api = getApiClient();
-                    deactivateShellForNativeNavigation();
-                    if (api && typeof api.logout === 'function') {
-                        api.logout().finally(() => { window.location.hash = '#/login'; });
-                    } else {
-                        window.location.hash = '#/login';
-                    }
+                    signOut();
                 }
             });
         });
@@ -2558,7 +2703,9 @@
             <button class="sui-cat-close" id="sui-cat-close" aria-label="Close categories">&times;</button>
         `;
         sheet.classList.add('mounted');
-        requestAnimationFrame(() => sheet.classList.add('open'));
+        requestAnimationFrame(() => {
+            if (sheet.classList.contains('mounted')) sheet.classList.add('open');
+        });
         pushUiHistory('cats');
         sheet.querySelectorAll('[data-cat-section]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -3488,7 +3635,10 @@
         backdrop.classList.add('mounted');
         document.body.classList.add('sui-modal-open');
         pushUiHistory('explore');
-        requestAnimationFrame(() => backdrop.classList.add('open'));
+        const opened = state.exploreState;
+        requestAnimationFrame(() => {
+            if (state.exploreState === opened) backdrop.classList.add('open');
+        });
     }
 
     function renderExploreModalContent() {
@@ -3856,7 +4006,9 @@
             requestAnimationFrame(() => backdrop.classList.remove('sui-instant-open'));
         } else {
             requestAnimationFrame(() => {
-                requestAnimationFrame(() => backdrop.classList.add('open'));
+                requestAnimationFrame(() => {
+                    if (state.modalItem) backdrop.classList.add('open'); // not when it was closed before the first frame
+                });
             });
         }
 
@@ -4462,6 +4614,7 @@
     // Route Synchronization & Bootstrap Loop
     // ----------------------------------------------------------------------
     async function evaluateRouteAndSync(forceReload) {
+        syncSession();
         const route = getCurrentRoute();
         if (state.pendingAutoPlay) return;
 
@@ -4489,6 +4642,14 @@
             deactivateShellForNativeNavigation();
             return;
         }
+        if (Date.now() < state.signingOutUntil) return;
+        if (state.configServer !== getServerBase()) {
+            // Another server than the one the settings came from: its name, colours and switches apply here
+            await loadPluginConfig();
+            evaluateRouteAndSync(forceReload);
+            return;
+        }
+        if (!state.config.enabled) return;
 
         const returningFromPlayback = state.wasOnVideo || (state.playedFromShell && route.includes('/details'));
         const curtain = document.getElementById('sui-play-curtain');
@@ -4544,8 +4705,9 @@
             if (curtain) curtain.classList.remove('visible');
             await syncPostPlayback();
             // Quiet follow-up sync 950ms later after Jellyfin's async /Sessions/Playing/Stopped commits progress & Next Up!
+            const epoch = state.sessionEpoch;
             setTimeout(() => {
-                if (state.active) syncPostPlayback();
+                if (state.active && epoch === state.sessionEpoch) syncPostPlayback();
             }, 950);
         }
     }
@@ -4606,16 +4768,15 @@
         });
 
         let lastHref = window.location.href;
-        let lastAuthed = isAuthenticated();
 
         setInterval(() => {
+            const userChanged = syncSession();
             if (document.hidden) return;
             const href = window.location.href;
             const authed = isAuthenticated();
             const shouldBeActive = authed && !isRestrictedJellyfinRoute() && !isClassicModePreferred() && !state.pendingAutoPlay;
-            if (href !== lastHref || authed !== lastAuthed || (shouldBeActive && !state.active)) {
+            if (userChanged || href !== lastHref || (shouldBeActive && !state.active)) {
                 lastHref = href;
-                lastAuthed = authed;
                 evaluateRouteAndSync(authed && !state.items.length);
             }
         }, 350);
