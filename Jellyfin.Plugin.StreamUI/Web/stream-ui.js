@@ -1099,17 +1099,38 @@
         } catch { /* ignore */ }
     }
 
-    function applyDefault3MbpsQualityCap() {
+    // Admin setting "Default streaming quality" (bits/s, 0 = leave Jellyfin's setting alone). Each browser applies a value
+    // once, when it differs from the last value it saw, so a user's own later choice sticks until the admin changes it.
+    // Jellyfin Web 12.4 keeps the quality per browser (not per user or server) in these appSettings keys; the
+    // "-true"/"-false" suffix is in-network/remote. Setting a cap turns auto-detection off, like picking a value in
+    // Jellyfin's own playback settings does.
+    const BITRATE_APPLIED_KEY = 'sui_default_bitrate_applied';
+    const LEGACY_BITRATE_KEY = 'sui_default_bitrate_3mbps_v1'; // Stream UI 2.0 applied a fixed 3 Mbps once
+    // The steps in Jellyfin Web 12.4's quality list. Any other value would show as an empty choice in Jellyfin's
+    // playback settings, and saving that page would then switch the quality back to Auto.
+    const JELLYFIN_BITRATES = [
+        120000000, 80000000, 60000000, 40000000, 20000000, 15000000, 10000000,
+        8000000, 6000000, 4000000, 3000000, 1500000, 720000, 420000
+    ];
+
+    function applyDefaultStreamingQuality(bitrate) {
+        if (bitrate !== 0 && !JELLYFIN_BITRATES.includes(bitrate)) return;
+        const value = String(bitrate);
         try {
-            // Set Jellyfin Web's default streaming bitrate to 3 Mbps once per device/browser
-            // (users can still change quality manually anytime in Jellyfin Settings or the player gear menu).
-            if (localStorage.getItem('sui_default_bitrate_3mbps_v1') === '1') return;
-            localStorage.setItem('enableautobitratebitrate-Video-true', 'false');
-            localStorage.setItem('enableautobitratebitrate-Video-false', 'false');
-            localStorage.setItem('maxbitrate-Video-true', '3000000');
-            localStorage.setItem('maxbitrate-Video-false', '3000000');
-            localStorage.setItem('sui_default_bitrate_3mbps_v1', '1');
-        } catch { /* ignore */ }
+            if (localStorage.getItem(LEGACY_BITRATE_KEY) === '1' && localStorage.getItem(BITRATE_APPLIED_KEY) === null) {
+                localStorage.setItem(BITRATE_APPLIED_KEY, '3000000');
+            }
+            localStorage.removeItem(LEGACY_BITRATE_KEY);
+            if (localStorage.getItem(BITRATE_APPLIED_KEY) === value) return;
+            if (value !== '0') {
+                localStorage.setItem('enableautobitratebitrate-Video-true', 'false');
+                localStorage.setItem('enableautobitratebitrate-Video-false', 'false');
+                localStorage.setItem('maxbitrate-Video-true', value);
+                localStorage.setItem('maxbitrate-Video-false', value);
+            }
+            // 0 is stored too, so going back to a cap later applies it again
+            localStorage.setItem(BITRATE_APPLIED_KEY, value);
+        } catch { /* storage unavailable */ }
     }
 
     function exitVideoPlayerToShell() {
@@ -1580,18 +1601,21 @@
     // ----------------------------------------------------------------------
     // Data Loading (Unified Resume + Next Up + Because You Watched)
     // ----------------------------------------------------------------------
+    // Returns true when the server's settings were loaded; on failure the built-in defaults stay in place
     async function loadPluginConfig() {
         try {
             const cfg = await apiFetch('/StreamUI/config');
-            if (cfg) {
+            if (cfg && typeof cfg === 'object') {
                 Object.assign(state.config, cfg);
                 state.heroMuted = state.config.autoMuteTrailers !== false;
                 state.modalMuted = state.config.autoMuteTrailers !== false;
                 if (state.config.accentColor) {
                     document.documentElement.style.setProperty('--sui-accent', state.config.accentColor);
                 }
+                return true;
             }
         } catch { /* defaults */ }
+        return false;
     }
 
     function mergeContinueWatchingLists(resumeList, nextUpList) {
@@ -4527,9 +4551,10 @@
     }
 
     async function bootstrap() {
-        applyDefault3MbpsQualityCap();
-        await loadPluginConfig();
+        const configLoaded = await loadPluginConfig();
         if (!state.config.enabled) return;
+        // Jellyfin's settings are only touched with the admin's real value, never with the built-in defaults
+        if (configLoaded) applyDefaultStreamingQuality(state.config.defaultMaxStreamingBitrate);
 
         ensureShellDom();
         wrapNativeShellExit();
