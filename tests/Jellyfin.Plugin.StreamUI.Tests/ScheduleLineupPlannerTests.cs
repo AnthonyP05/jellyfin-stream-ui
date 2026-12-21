@@ -47,8 +47,8 @@ public class ScheduleLineupPlannerTests
             chained.GetDay(Day.AddDays(i));
         }
 
-        var expected = chained.GetDay(Day.AddDays(4)).Channels["ch-1"];
-        var actual = direct.GetDay(Day.AddDays(4)).Channels["ch-1"];
+        var expected = chained.GetDay(Day.AddDays(4)).Schedules["ch-1"];
+        var actual = direct.GetDay(Day.AddDays(4)).Schedules["ch-1"];
 
         Assert.Equal(expected.StartUtc, actual.StartUtc);
         Assert.Equal(expected.Programs, actual.Programs);
@@ -64,7 +64,7 @@ public class ScheduleLineupPlannerTests
 
         for (var i = 0; i < 5; i++)
         {
-            Assert.Equal(Day.AddDays(i).AddHours(6), planner.GetDay(Day.AddDays(i)).Channels["ch-1"].StartUtc);
+            Assert.Equal(Day.AddDays(i).AddHours(6), planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].StartUtc);
         }
     }
 
@@ -75,7 +75,7 @@ public class ScheduleLineupPlannerTests
 
         for (var i = 0; i < 10; i++)
         {
-            var late = planner.GetDay(Day.AddDays(i)).Channels["ch-1"].StartUtc - Day.AddDays(i).AddHours(6);
+            var late = planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].StartUtc - Day.AddDays(i).AddHours(6);
             Assert.InRange(late, TimeSpan.Zero, TimeSpan.FromSeconds(1319));
         }
     }
@@ -89,7 +89,7 @@ public class ScheduleLineupPlannerTests
         var planner = new LineupPlanner(catalog, Options(true));
         for (var i = 0; i < 6; i++)
         {
-            var programs = planner.GetDay(Day.AddDays(i)).Channels["ch-1"].Segments.Where(s => nightIds.Contains(s.ItemId)).ToList();
+            var programs = planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].Segments.Where(s => nightIds.Contains(s.ItemId)).ToList();
             Assert.NotEmpty(programs);
             Assert.All(programs, p =>
             {
@@ -127,7 +127,7 @@ public class ScheduleLineupPlannerTests
         DayItems(new DateTime(2026, 6, 1), summer[0].Id);
 
         void DayItems(DateTime date, Guid only)
-            => Assert.All(planner.GetDay(date).Channels["ch-1"].Segments.Where(s => !s.IsCommercial), s => Assert.Equal(only, s.ItemId));
+            => Assert.All(planner.GetDay(date).Schedules["ch-1"].Segments.Where(s => !s.IsCommercial), s => Assert.Equal(only, s.ItemId));
     }
 
     [Theory]
@@ -171,7 +171,7 @@ public class ScheduleLineupPlannerTests
 
         List<ScheduleSegment> Breaks(string id)
         {
-            var breaks = day.Channels[id].Segments.Where(s => s.IsCommercial && s.CommercialKind != "bumper").ToList();
+            var breaks = day.Schedules[id].Segments.Where(s => s.IsCommercial && s.CommercialKind != "bumper").ToList();
             Assert.NotEmpty(breaks);
             return breaks;
         }
@@ -193,7 +193,7 @@ public class ScheduleLineupPlannerTests
                 new Guid(i + 1, 1, 0, [0, 0, 0, 0, 0, 0, 0, 1]), Guid.NewGuid(), $"Film {i}", (60 + (i * 3)) * TimeSpan.TicksPerSecond, IsKidsSafe: true))]
         };
 
-        var played = new LineupPlanner(catalog, Options(true)).GetDay(Day).Channels["ch-1"].Segments
+        var played = new LineupPlanner(catalog, Options(true)).GetDay(Day).Schedules["ch-1"].Segments
             .Where(s => s.CommercialKind == "trailer").ToList();
 
         Assert.True(played.Select(s => s.TrailerItemId).Distinct().Count() >= 15);
@@ -212,7 +212,7 @@ public class ScheduleLineupPlannerTests
         var planner = new LineupPlanner(Catalog(runtimes, [30, 45], "regular"), Options(ads));
 
         var repeats = Enumerable.Range(0, 20)
-            .Select(i => planner.GetDay(Day.AddDays(i)).Channels["ch-1"].Programs)
+            .Select(i => planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].Programs)
             .Sum(programs => programs.Zip(programs.Skip(1)).Count(pair => pair.First.Title == pair.Second.Title));
 
         Assert.InRange(repeats, 0, 3);
@@ -229,7 +229,7 @@ public class ScheduleLineupPlannerTests
             Trailers = [trailer, tooLong]
         };
 
-        var breaks = new LineupPlanner(catalog, Options(true)).GetDay(Day).Channels["ch-1"].Segments.Where(s => s.CommercialKind == "trailer").ToList();
+        var breaks = new LineupPlanner(catalog, Options(true)).GetDay(Day).Schedules["ch-1"].Segments.Where(s => s.CommercialKind == "trailer").ToList();
 
         Assert.NotEmpty(breaks);
         Assert.All(breaks, s => Assert.Equal((trailer.TrailerId, 94.0), (s.TrailerItemId, (s.EndUtc - s.StartUtc).TotalSeconds)));
@@ -252,7 +252,7 @@ public class ScheduleLineupPlannerTests
         var planner = new LineupPlanner(catalog, Options(false));
 
         var episodes = Enumerable.Range(0, 7)
-            .SelectMany(i => planner.GetDay(Day.AddDays(i)).Channels["ch-1"].Programs)
+            .SelectMany(i => planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].Programs)
             .Select(p => int.Parse(p.EpisodeCode[1..]))
             .ToList();
 
@@ -267,7 +267,7 @@ public class ScheduleLineupPlannerTests
         ChannelDay? before = null;
         for (var i = 0; i < days; i++)
         {
-            var day = planner.GetDay(Day.AddDays(i)).Channels["ch-1"];
+            var day = planner.GetDay(Day.AddDays(i)).Schedules["ch-1"];
             Assert.True(day.EndUtc > day.StartUtc);
             if (before is not null) Assert.Equal(before.EndUtc, day.StartUtc);
             before = day;

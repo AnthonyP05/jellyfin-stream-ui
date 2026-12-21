@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
 namespace Jellyfin.Plugin.StreamUI.Services.Scheduling;
 
 [Flags]
@@ -140,6 +143,28 @@ internal sealed class VirtualChannel
     public IReadOnlyDictionary<SeasonFlags, VirtualChannel>? Seasons { get; init; }
 
     public VirtualChannel For(SeasonInfo season) => Seasons is null ? this : Seasons[season.Flag];
+
+    /// <summary>The same channel with other shows.</summary>
+    public VirtualChannel WithPools(List<ProgramItem> pool, List<ProgramItem> nightPool) => new()
+    {
+        Id = Id,
+        Number = Number,
+        CallSign = CallSign,
+        Name = Name,
+        NightCallSign = NightCallSign,
+        NightName = NightName,
+        LateNightCallSign = LateNightCallSign,
+        LateNightName = LateNightName,
+        Category = Category,
+        BadgeColor = BadgeColor,
+        PreferredStudios = PreferredStudios,
+        IsKids = IsKids,
+        IsPremium = IsPremium,
+        PreferDoubleRuns = PreferDoubleRuns,
+        DaypartFlip = DaypartFlip,
+        Pool = pool,
+        NightPool = nightPool
+    };
 }
 
 /// <summary>A local trailer file of a movie in the library.</summary>
@@ -153,12 +178,51 @@ internal sealed class ChannelCatalog
 {
     public IReadOnlyList<VirtualChannel> Channels { get; init; } = [];
 
+    /// <summary>Every movie and episode by id.</summary>
+    public IReadOnlyDictionary<Guid, ProgramItem> Items { get; init; } = new Dictionary<Guid, ProgramItem>();
+
     /// <summary>Each series' seasons in order, with their episodes in order.</summary>
     public IReadOnlyDictionary<Guid, List<List<ProgramItem>>> SeriesSeasons { get; init; } = new Dictionary<Guid, List<List<ProgramItem>>>();
 
     public IReadOnlyList<AdClip> Clips { get; init; } = [];
 
     public IReadOnlyList<LocalTrailer> Trailers { get; init; } = [];
+
+    /// <summary>The same for two catalogs exactly when they have the same shows, clips and trailers.</summary>
+    public string Fingerprint()
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var i in Items.Values.OrderBy(i => i.Id))
+        {
+            Add($"{i.Id:N}|{i.SeriesId:N}|{i.SeasonNumber}|{i.EpisodeNumber}|{i.RuntimeTicks}|{i.Year}|{i.CommunityRating}|{i.IsKidsFriendly}|{i.IsAnime}|{(int)i.SeasonFlags}");
+            Add(i.Title);
+            Add(i.EpisodeTitle);
+            Add(i.Overview);
+            Add(i.OfficialRating);
+            Add(string.Join('|', i.Genres));
+            Add(string.Join('|', i.Studios));
+        }
+
+        foreach (var c in Clips) Add($"{c.Index}|{c.RuntimeTicks}|{c.IsKids}|{c.Title}");
+        foreach (var t in Trailers) Add($"{t.TrailerId:N}|{t.MovieId:N}|{t.RuntimeTicks}|{t.IsKidsSafe}|{t.MovieTitle}");
+        return Convert.ToHexString(hash.GetHashAndReset());
+
+        void Add(string text)
+        {
+            hash.AppendData(MemoryMarshal.AsBytes(text.AsSpan()));
+            hash.AppendData("\n"u8);
+        }
+    }
+
+    /// <summary>
+    /// Whether so much came or went that it is another library rather than an update, for example while a new server is still
+    /// scanning.
+    /// </summary>
+    public bool IsVeryDifferentFrom(ChannelCatalog other)
+    {
+        var changed = Items.Keys.Count(id => !other.Items.ContainsKey(id)) + other.Items.Keys.Count(id => !Items.ContainsKey(id));
+        return changed > other.Items.Count * 0.2;
+    }
 }
 
 /// <summary>A programme's place in a channel's day: the item, its breaks and the break after it.</summary>

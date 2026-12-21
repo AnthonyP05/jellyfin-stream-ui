@@ -42,6 +42,11 @@ public class BroadcastScheduleService
 
     private const long MinRuntimeTicks = 8 * TimeSpan.TicksPerSecond;
 
+    // How often to look for changes in the library and the commercials folder, and how soon again after a failure or
+    // when there was nothing to show, which is normal while a new server is still scanning
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(30);
+
     // Longer items can't be scheduled: a broadcast day has to fit at least one whole show
     private static readonly long MaxRuntimeTicks = TimeSpan.FromHours(12).Ticks;
 
@@ -83,11 +88,11 @@ public class BroadcastScheduleService
     private readonly Func<PluginConfiguration> _config;
     private readonly ClipFolder _clipFolder;
     private volatile ZoneClock? _zoneClock;
-    private readonly object _cacheLock = new();
-    private DateTime _catalogCachedAt = DateTime.MinValue;
-    private Snapshot _snapshot = new(new ChannelCatalog());
-    private string _cachedCommercialFolder = string.Empty;
-    private string _cachedChannelOverrides = string.Empty;
+    private readonly TimeProvider _time;
+    private readonly object _buildLock = new();
+    private readonly object _refreshLock = new();
+    private volatile Snapshot? _snapshot;
+    private DateTimeOffset _refreshAt;
 
     public BroadcastScheduleService(ILibraryManager libraryManager, ILogger<BroadcastScheduleService> logger)
         : this(libraryManager, logger, () => Plugin.Config)
@@ -95,8 +100,9 @@ public class BroadcastScheduleService
     }
 
     internal BroadcastScheduleService(
-        ILibraryManager libraryManager, ILogger<BroadcastScheduleService> logger, Func<PluginConfiguration> config)
+        ILibraryManager libraryManager, ILogger<BroadcastScheduleService> logger, Func<PluginConfiguration> config, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _libraryManager = libraryManager;
         _logger = logger;
         _config = config;
@@ -107,14 +113,15 @@ public class BroadcastScheduleService
 
     public object GetGuideResponse(DateTime utcNow, int windowHours, bool? commercialsOverride)
     {
-        var (cfg, clock, catalog, breaks, planner) = OpenLineup(commercialsOverride);
+        var (cfg, clock, breaks, planner) = OpenLineup(commercialsOverride);
         var windowStart = clock.Floor(utcNow, 30);
         var windowEnd = windowStart.AddHours(Math.Clamp(windowHours, 2, 8));
         var localNow = clock.ToLocal(utcNow);
         var season = SeasonInfo.For(clock.BroadcastDate(utcNow));
 
-        var guideChannels = new List<object>(catalog.Channels.Count);
-        foreach (var ch in catalog.Channels.Select(c => c.For(season)))
+        var channels = planner.GetDay(clock.BroadcastDate(utcNow)).Channels;
+        var guideChannels = new List<object>(channels.Count);
+        foreach (var ch in channels)
         {
             var currentSeg = planner.SegmentAt(ch.Id, utcNow);
             var (dynCall, dynName) = ResolveDynamicIdentity(ch, localNow);
@@ -163,7 +170,7 @@ public class BroadcastScheduleService
     {
         var cfg = _config();
         var clock = GetClock(cfg);
-        var snapshot = GetSnapshot();
+        var snapshot = GetSnapshot(cfg);
         var breaks = ResolveBreaks(cfg, snapshot.Catalog, commercialsOverride);
         var planner = snapshot.PlannerFor(new LineupOptions(
             clock,
@@ -171,7 +178,7 @@ public class BroadcastScheduleService
             CardsWithoutClips: cfg.GetEffectiveCommercialBreakMode() == "On",
             cfg.GetMaxCommercialBreakSeconds(),
             cfg.EnableSeasonalProgramming));
-        return new OpenedLineup(cfg, clock, snapshot.Catalog, breaks, planner);
+        return new OpenedLineup(cfg, clock, breaks, planner);
     }
 
     private static BreakState ResolveBreaks(PluginConfiguration cfg, ChannelCatalog catalog, bool? viewerChoice)
@@ -195,14 +202,28 @@ public class BroadcastScheduleService
     private readonly record struct BreakState(bool On, bool Available, bool ViewerToggle);
 
     private readonly record struct OpenedLineup(
-        PluginConfiguration Config, ScheduleClock Clock, ChannelCatalog Catalog, BreakState Breaks, LineupPlanner Planner);
+        PluginConfiguration Config, ScheduleClock Clock, BreakState Breaks, LineupPlanner Planner);
 
-    /// <summary>A catalog with the plans made from it. A new catalog starts without plans, so the two always match.</summary>
-    private sealed class Snapshot(ChannelCatalog catalog)
+    /// <summary>The settings a catalog is made with. Changing one takes effect at once, unlike a library change.</summary>
+    private sealed record CatalogSettings(string ClipFolder, string ChannelOverrides, int MaxChannels, bool SeasonalProgramming)
+    {
+        public static CatalogSettings From(PluginConfiguration cfg) => new(
+            (cfg.CommercialsFolderPath ?? string.Empty).Trim(),
+            (cfg.ChannelOverridesJson ?? string.Empty).Trim(),
+            Math.Clamp(cfg.MaxVirtualChannels, 8, 120),
+            cfg.EnableSeasonalProgramming);
+    }
+
+    /// <summary>A catalog with the plans made from it. Requests take one and work with it to the end.</summary>
+    private sealed class Snapshot(ChannelCatalog catalog, CatalogSettings settings)
     {
         private readonly ConcurrentDictionary<LineupOptions, LineupPlanner> _planners = new();
 
         public ChannelCatalog Catalog => catalog;
+
+        public CatalogSettings Settings => settings;
+
+        public string Fingerprint { get; } = catalog.Fingerprint();
 
         public LineupPlanner PlannerFor(LineupOptions options)
         {
@@ -211,6 +232,21 @@ public class BroadcastScheduleService
             // Ads on and off are in use at the same time; anything beyond that is left over from earlier settings
             if (_planners.Count >= 4) _planners.Clear();
             return _planners.GetOrAdd(options, o => new LineupPlanner(catalog, o));
+        }
+
+        /// <summary>The next snapshot after a library change, with today's line-ups ready for use.</summary>
+        public Snapshot Next(ChannelCatalog changed, DateTime nowUtc)
+        {
+            var next = new Snapshot(changed, settings);
+            var startOver = changed.IsVeryDifferentFrom(catalog);
+            foreach (var (options, planner) in _planners)
+            {
+                var nextPlanner = startOver ? new LineupPlanner(changed, options) : planner.ContinueWith(changed, nowUtc);
+                nextPlanner.GetDay(options.Clock.BroadcastDate(nowUtc));
+                next._planners[options] = nextPlanner;
+            }
+
+            return next;
         }
     }
 
@@ -233,8 +269,8 @@ public class BroadcastScheduleService
     public SharedStreamTarget? ResolveSharedStreamTarget(string channelId, DateTime utcNow, bool? commercialsOverride)
     {
         // The flag comes from a stream link and was resolved when the viewer tuned in
-        var (_, _, catalog, _, planner) = OpenLineup(commercialsOverride, isFinal: true);
-        if (FindChannel(catalog.Channels, channelId) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
+        var (_, clock, _, planner) = OpenLineup(commercialsOverride, isFinal: true);
+        if (FindChannel(planner, clock, channelId, utcNow) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
         {
             return null;
         }
@@ -373,8 +409,8 @@ public class BroadcastScheduleService
         return null;
     }
 
-    private static VirtualChannel? FindChannel(IReadOnlyList<VirtualChannel> channels, string channelId)
-        => channels.FirstOrDefault(c =>
+    private static VirtualChannel? FindChannel(LineupPlanner planner, ScheduleClock clock, string channelId, DateTime utcNow)
+        => planner.GetDay(clock.BroadcastDate(utcNow)).Channels.FirstOrDefault(c =>
             string.Equals(c.Id, channelId, StringComparison.OrdinalIgnoreCase)
             || c.Number.ToString(CultureInfo.InvariantCulture) == channelId);
 
@@ -385,9 +421,8 @@ public class BroadcastScheduleService
         bool? commercialsOverride,
         Func<string, bool, string, string> buildSharedStreamUrl)
     {
-        var (_, clock, catalog, breaks, planner) = OpenLineup(commercialsOverride);
-        var ch = FindChannel(catalog.Channels, channelId)?.For(SeasonInfo.For(clock.BroadcastDate(utcNow)));
-        if (ch is null || planner.SegmentAt(ch.Id, utcNow) is not { } current)
+        var (_, clock, breaks, planner) = OpenLineup(commercialsOverride);
+        if (FindChannel(planner, clock, channelId, utcNow) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
         {
             return null;
         }
@@ -740,24 +775,85 @@ public class BroadcastScheduleService
         return (codec, is10Bit, (codec is "h264" or "avc") && !is10Bit);
     }
 
-    private Snapshot GetSnapshot()
+    /// <summary>
+    /// The current catalog. Only the first request and the first one after a settings change wait for it to be built.
+    /// Later changes are picked up in the background while requests go on with what there is.
+    /// </summary>
+    private Snapshot GetSnapshot(PluginConfiguration cfg)
     {
-        var cfg = _config();
-        var commercialsPath = (cfg.CommercialsFolderPath ?? string.Empty).Trim();
-        var channelOverrides = (cfg.ChannelOverridesJson ?? string.Empty).Trim();
-
-        lock (_cacheLock)
+        var settings = CatalogSettings.From(cfg);
+        if (_snapshot is { } snapshot && snapshot.Settings == settings)
         {
-            var expired = (DateTime.UtcNow - _catalogCachedAt) > TimeSpan.FromMinutes(5);
-            if (expired || _snapshot.Catalog.Channels.Count == 0 || _cachedCommercialFolder != commercialsPath || _cachedChannelOverrides != channelOverrides)
+            StartRefreshIfDue(snapshot);
+            return snapshot;
+        }
+
+        lock (_buildLock)
+        {
+            if (_snapshot is { } built && built.Settings == settings) return built;
+
+            try
             {
-                _cachedCommercialFolder = commercialsPath;
-                _cachedChannelOverrides = channelOverrides;
-                _snapshot = new Snapshot(BuildCatalog(cfg, _clipFolder.Scan(commercialsPath)));
-                _catalogCachedAt = DateTime.UtcNow;
+                snapshot = new Snapshot(BuildCatalog(settings), settings);
+                ScheduleRefresh(snapshot.Catalog.Channels.Count > 0 ? RefreshInterval : RetryInterval);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Couldn't read the library for the Live TV line-up. Trying again in {Seconds} seconds.", RetryInterval.TotalSeconds);
+                snapshot = new Snapshot(_snapshot?.Catalog ?? new ChannelCatalog(), settings);
+                ScheduleRefresh(RetryInterval);
             }
 
-            return _snapshot;
+            _snapshot = snapshot;
+            return snapshot;
+        }
+    }
+
+    /// <summary>The refresh that is running or ran last.</summary>
+    internal Task Refresh { get; private set; } = Task.CompletedTask;
+
+    private void StartRefreshIfDue(Snapshot snapshot)
+    {
+        lock (_refreshLock)
+        {
+            if (Refresh.IsCompleted && _time.GetUtcNow() >= _refreshAt)
+            {
+                Refresh = Task.Run(() => RefreshCatalog(snapshot));
+            }
+        }
+    }
+
+    private void ScheduleRefresh(TimeSpan delay)
+    {
+        lock (_refreshLock)
+        {
+            _refreshAt = _time.GetUtcNow() + delay;
+        }
+    }
+
+    private void RefreshCatalog(Snapshot before)
+    {
+        var delay = RetryInterval;
+        try
+        {
+            var catalog = BuildCatalog(before.Settings);
+            if (catalog.Channels.Count > 0) delay = RefreshInterval;
+            if (catalog.Fingerprint() == before.Fingerprint) return;
+
+            var next = before.Next(catalog, _time.GetUtcNow().UtcDateTime);
+            lock (_buildLock)
+            {
+                // A request may have built a newer one for changed settings meanwhile
+                if (_snapshot == before) _snapshot = next;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Couldn't refresh the Live TV line-up, so it stays as it is for now.");
+        }
+        finally
+        {
+            ScheduleRefresh(delay);
         }
     }
 
@@ -789,8 +885,9 @@ public class BroadcastScheduleService
         return map;
     }
 
-    private ChannelCatalog BuildCatalog(PluginConfiguration cfg, List<AdClip> clips)
+    private ChannelCatalog BuildCatalog(CatalogSettings settings)
     {
+        var clips = _clipFolder.Scan(settings.ClipFolder);
         var allMovies = _libraryManager.GetItemList(new InternalItemsQuery
         {
             IncludeItemTypes = [BaseItemKind.Movie],
@@ -861,8 +958,8 @@ public class BroadcastScheduleService
                 .Select(sg => sg.ToList())
                 .ToList());
 
-        var maxChannels = Math.Clamp(cfg.MaxVirtualChannels, 8, 120);
-        var channelOverrides = ParseChannelOverrides(cfg.ChannelOverridesJson);
+        var maxChannels = settings.MaxChannels;
+        var channelOverrides = ParseChannelOverrides(settings.ChannelOverrides);
         var channels = new List<VirtualChannel>();
 
         VirtualChannel? MakeCh(
@@ -987,7 +1084,7 @@ public class BroadcastScheduleService
         // =====================================================================
         // Seasonal Pop-Up Channel (Ch 239)
         // =====================================================================
-        if (cfg.EnableSeasonalProgramming && all.Count > 0 && channels.Count < maxChannels)
+        if (settings.SeasonalProgramming && all.Count > 0 && channels.Count < maxChannels)
         {
             // One version per season: which one airs follows from the broadcast day, not from when the catalog was built
             var seasons = SeasonInfo.All.ToDictionary(season => season.Flag, season =>
@@ -1228,6 +1325,7 @@ public class BroadcastScheduleService
         return new ChannelCatalog
         {
             Channels = channels.OrderBy(c => c.Number).ToList(),
+            Items = all.ToDictionary(p => p.Id),
             SeriesSeasons = seriesSeasons,
             Clips = clips,
             Trailers = localTrailers

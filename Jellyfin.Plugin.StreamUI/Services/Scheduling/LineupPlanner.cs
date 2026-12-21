@@ -7,12 +7,14 @@ namespace Jellyfin.Plugin.StreamUI.Services.Scheduling;
 internal sealed record LineupOptions(
     ScheduleClock Clock, bool Breaks, bool CardsWithoutClips, int MaxBreakSeconds, bool SeasonalProgramming);
 
-/// <summary>All channels' schedules for one broadcast day.</summary>
-internal sealed record DayPlan(DateTime Date, IReadOnlyDictionary<string, ChannelDay> Channels);
+/// <summary>One broadcast day: the channels in the order of their numbers, and their schedules by id.</summary>
+internal sealed record DayPlan(
+    DateTime Date, IReadOnlyList<VirtualChannel> Channels, IReadOnlyDictionary<string, ChannelDay> Schedules);
 
 /// <summary>
 /// Plans broadcast days for all channels of a catalog. The same catalog, options and date always give the same plan, and
-/// a day never depends on earlier ones: where a channel's day starts and ends follows from the date alone.
+/// a day never depends on earlier ones: where a channel's day starts and ends follows from the date alone. The one
+/// exception is the day after a library change, see <see cref="ContinueWith"/>.
 /// </summary>
 internal sealed class LineupPlanner
 {
@@ -31,6 +33,7 @@ internal sealed class LineupPlanner
     private readonly BreakPlanner _kids;
     private readonly BreakPlanner _premium;
     private readonly ConcurrentDictionary<DateTime, Lazy<DayPlan>> _days = new();
+    private readonly Dictionary<DateTime, DayPlan> _carried = [];
     private readonly ConcurrentDictionary<(string ChannelId, SeasonFlags Season), Lazy<ShowLoop?>> _loops = new();
 
     public LineupPlanner(ChannelCatalog catalog, LineupOptions options)
@@ -45,8 +48,104 @@ internal sealed class LineupPlanner
 
     public LineupOptions Options => _options;
 
+    /// <summary>
+    /// A planner for a changed library that leaves the day viewers are watching as it is, down to channel names and
+    /// numbers. Only what can't be played any more is replaced, together with the rest of that channel's day. The new
+    /// library takes over the next morning, when each channel's last show has ended.
+    /// </summary>
+    public LineupPlanner ContinueWith(ChannelCatalog catalog, DateTime nowUtc)
+    {
+        var next = new LineupPlanner(catalog, _options);
+        var today = _options.Clock.BroadcastDate(nowUtc);
+        foreach (var date in new[] { today.AddDays(-1), today })
+        {
+            if (FindBuiltDay(date) is { } day)
+            {
+                next._carried[date] = date == today ? next.ReplaceMissing(day, nowUtc) : day;
+            }
+        }
+
+        return next;
+    }
+
+    private DayPlan? FindBuiltDay(DateTime date)
+        => _carried.GetValueOrDefault(date)
+            ?? (_days.TryGetValue(date, out var day) && day.IsValueCreated ? day.Value : null);
+
+    private DayPlan ReplaceMissing(DayPlan day, DateTime nowUtc)
+    {
+        var clips = _catalog.Clips.Select(c => c.Index).ToHashSet();
+        var trailers = _catalog.Trailers.Select(t => t.TrailerId).ToHashSet();
+        var firstMissing = new Dictionary<string, DateTime>();
+        foreach (var (id, schedule) in day.Schedules)
+        {
+            // A clip missing from the show that is on now isn't worth taking the show off the air
+            var missing = schedule.Segments.FirstOrDefault(s =>
+                s.ProgramEndUtc > nowUtc && !CanPlay(s) && (s.ProgramStartUtc > nowUtc || !s.IsCommercial));
+            if (missing is not null) firstMissing[id] = missing.ProgramStartUtc;
+        }
+
+        if (firstMissing.Count == 0) return day;
+
+        var onAir = new OnAirTimes();
+        foreach (var (id, schedule) in day.Schedules)
+        {
+            var until = firstMissing.GetValueOrDefault(id, DateTime.MaxValue);
+            foreach (var s in schedule.Segments.Where(s => !s.IsCommercial && s.ProgramStartUtc < until))
+            {
+                if (_catalog.Items.TryGetValue(s.ItemId, out var item)) onAir.Add(item, s.ProgramStartUtc, s.ProgramEndUtc);
+            }
+        }
+
+        var channels = new List<VirtualChannel>();
+        var schedules = new Dictionary<string, ChannelDay>(day.Schedules, StringComparer.OrdinalIgnoreCase);
+        foreach (var channel in day.Channels)
+        {
+            if (!firstMissing.TryGetValue(channel.Id, out var from))
+            {
+                channels.Add(channel);
+                continue;
+            }
+
+            var pool = Remaining(channel.Pool);
+            var nightPool = Remaining(channel.NightPool);
+            if (pool.Count == 0)
+            {
+                // Nothing left to show, so the channel closes
+                schedules.Remove(channel.Id);
+                continue;
+            }
+
+            var before = day.Schedules[channel.Id];
+            var version = channel.WithPools(pool, nightPool.Count > 0 ? nightPool : pool);
+            var rest = new ChannelDayBuilder(_catalog, _options, version, day.Date, onAir, DayBreaks(version), _regular)
+                .Build(from, before.EndUtc, loop: null);
+            channels.Add(version);
+            schedules[channel.Id] = new ChannelDay(
+                before.StartUtc,
+                before.EndUtc,
+                [.. before.Programs.Where(p => p.StartUtc < from), .. rest.Programs],
+                [.. before.Segments.Where(s => s.StartUtc < from), .. rest.Segments]);
+        }
+
+        return new DayPlan(day.Date, channels, schedules);
+
+        List<ProgramItem> Remaining(List<ProgramItem> pool)
+            => pool.Select(p => _catalog.Items.GetValueOrDefault(p.Id)).OfType<ProgramItem>().ToList();
+
+        bool CanPlay(ScheduleSegment s) => s.CommercialKind switch
+        {
+            "file" => clips.Contains(s.CommercialFileIndex),
+            "trailer" => trailers.Contains(s.TrailerItemId),
+            "bumper" => true,
+            _ => _catalog.Items.ContainsKey(s.ItemId)
+        };
+    }
+
     public DayPlan GetDay(DateTime date)
     {
+        if (_carried.TryGetValue(date, out var carried)) return carried;
+
         // Lazy makes concurrent first requests (guide, tune and stream arrive together on a zap) share one build
         var day = _days.GetOrAdd(date, d => new Lazy<DayPlan>(() => BuildDay(d)));
         try
@@ -72,10 +171,10 @@ internal sealed class LineupPlanner
     public ChannelDay? GetChannelDay(string channelId, DateTime utc)
     {
         var date = _options.Clock.BroadcastDate(utc);
-        if (!GetDay(date).Channels.TryGetValue(channelId, out var day)) return null;
+        if (!GetDay(date).Schedules.TryGetValue(channelId, out var day)) return null;
 
         // Some channels hand over after 6 AM, when the last programme of the day before is over
-        return utc >= day.StartUtc ? day : GetDay(date.AddDays(-1)).Channels.GetValueOrDefault(channelId);
+        return utc >= day.StartUtc ? day : GetDay(date.AddDays(-1)).Schedules.GetValueOrDefault(channelId);
     }
 
     public ScheduleSegment? SegmentAt(string channelId, DateTime utc) => GetChannelDay(channelId, utc)?.SegmentAt(utc);
@@ -100,7 +199,7 @@ internal sealed class LineupPlanner
     {
         var season = SeasonInfo.For(date);
         var onAir = new OnAirTimes();
-        var channels = new Dictionary<string, ChannelDay>(StringComparer.OrdinalIgnoreCase);
+        var schedules = new Dictionary<string, ChannelDay>(StringComparer.OrdinalIgnoreCase);
 
         // Loops have no choice, so they go first. Then channels with the smallest, most specific pools, so niche and 24/7
         // channels get priority and larger channels route around them.
@@ -113,11 +212,11 @@ internal sealed class LineupPlanner
         {
             var start = DayStart(channel.Id, date);
             var end = DayStart(channel.Id, date.AddDays(1));
-            channels[channel.Id] = new ChannelDayBuilder(_catalog, _options, channel, date, onAir, DayBreaks(channel), _regular)
+            schedules[channel.Id] = new ChannelDayBuilder(_catalog, _options, channel, date, onAir, DayBreaks(channel), _regular)
                 .Build(start, end, loop);
         }
 
-        return new DayPlan(date, channels);
+        return new DayPlan(date, _catalog.Channels.Select(c => c.For(season)).ToList(), schedules);
     }
 
     private BreakPlanner DayBreaks(VirtualChannel channel)
@@ -179,9 +278,14 @@ internal sealed class LineupPlanner
     /// </summary>
     private DateTime DayStart(string channelId, DateTime date)
     {
+        var six = _options.Clock.DayStartUtc(date);
+        if (_carried.TryGetValue(date.AddDays(-1), out var before))
+        {
+            return before.Schedules.TryGetValue(channelId, out var day) ? day.EndUtc : six;
+        }
+
         // The day that ends here decides, which matters to a channel that changes with the season
         var season = SeasonInfo.For(date.AddDays(-1));
-        var six = _options.Clock.DayStartUtc(date);
         return GetLoop(_channels[channelId], season)?.NextChange(six) ?? six;
     }
 

@@ -1,0 +1,223 @@
+using Jellyfin.Plugin.StreamUI.Configuration;
+using Jellyfin.Plugin.StreamUI.Services;
+
+namespace Jellyfin.Plugin.StreamUI.Tests;
+
+/// <summary>How the line-up follows changes in the library and the settings.</summary>
+[Collection("Schedule")]
+public class ScheduleRefreshTests
+{
+    private static readonly DateTime Six = new(2026, 3, 10, 6, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Noon = Six.AddHours(6);
+
+    private readonly ScheduleTestLibrary _library = ScheduleTestLibrary.CreateDefault();
+    private readonly PluginConfiguration _config = new() { LiveTvTimeZone = "UTC" };
+    private readonly TimeZoneTests.RecordingLogger _log = new();
+    private readonly ManualTime _time = new() { Now = Noon };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TodayStaysWhenTheLibraryChanges(bool ads)
+    {
+        _library.AddTrailer(_library.Movies[3], TimeSpan.FromSeconds(60));
+        var service = CreateService();
+        var ids = ScheduleWalk.ChannelIds(service, Noon);
+        var today = ids.ToDictionary(id => id, id => Walk(service, id, Six.AddDays(1).AddMinutes(-1), ads));
+        var names = Names(service);
+
+        // This also makes another show the longest one, which would move the numbers of the 24/7 channels
+        var series = _library.Series[4];
+        for (var i = 0; i < 9; i++)
+        {
+            _library.AddEpisode(series, 3, i + 1, TimeSpan.FromSeconds(1301 + (i * 7)));
+        }
+
+        _library.AddMovie("New movie", TimeSpan.FromMinutes(101), ["Comedy", "Drama"], "PG-13", 2025, 8.1f);
+        await RefreshAsync(service);
+
+        Assert.Equal(names, Names(service));
+        Assert.Equal(today, ids.ToDictionary(id => id, id => Walk(service, id, Six.AddDays(1).AddMinutes(-1), ads)));
+
+        // Tomorrow joins up without a gap, and by the day after nothing is left of the change
+        var fresh = CreateService();
+        foreach (var id in ScheduleWalk.ChannelIds(service, Six.AddDays(1).AddHours(1)))
+        {
+            var aired = ScheduleWalk.Channel(service, id, Noon, Six.AddDays(3), ads);
+            Assert.All(aired.Zip(aired.Skip(1)), pair => Assert.True(
+                pair.First.ProgramStartUtc == pair.Second.ProgramStartUtc || pair.First.ProgramEndUtc == pair.Second.ProgramStartUtc));
+        }
+
+        Assert.Equal(Names(fresh, Six.AddDays(1).AddHours(1)), Names(service, Six.AddDays(1).AddHours(1)));
+        var dayAfter = Six.AddDays(2).AddHours(3);
+        Assert.Equal(
+            ScheduleWalk.ChannelIds(fresh, dayAfter).Select(id => Walk(fresh, id, dayAfter.AddHours(8), ads, dayAfter)),
+            ScheduleWalk.ChannelIds(service, dayAfter).Select(id => Walk(service, id, dayAfter.AddHours(8), ads, dayAfter)));
+    }
+
+    [Fact]
+    public async Task RemovedItemsAreReplacedAndTheRestOfTheirChannelOnly()
+    {
+        var service = CreateService();
+        var ids = ScheduleWalk.ChannelIds(service, Noon);
+        var before = ids.ToDictionary(id => id, id => ScheduleWalk.Channel(service, id, Noon, Six.AddDays(1).AddHours(2)));
+        // A movie that some channel airs later today
+        var (channel, removed) = before
+            .SelectMany(c => c.Value.Where(s => s.ProgramStartUtc > Noon.AddHours(3) && s.EpisodeCode.Length == 0).Select(s => (c.Key, s.Title)))
+            .First();
+
+        _library.Remove(_library.Movies.Single(m => m.Name == removed));
+        await RefreshAsync(service);
+
+        foreach (var id in ids)
+        {
+            var after = ScheduleWalk.Channel(service, id, Noon, Six.AddDays(1).AddHours(2));
+            Assert.DoesNotContain(after, s => s.Title == removed && s.StartUtc > Noon.AddMinutes(1));
+            Assert.All(after.Zip(after.Skip(1)), pair => Assert.True(
+                pair.First.ProgramStartUtc == pair.Second.ProgramStartUtc || pair.First.ProgramEndUtc == pair.Second.ProgramStartUtc));
+
+            var until = before[id].FirstOrDefault(s => s.Title == removed)?.ProgramStartUtc ?? Six.AddDays(1).AddMinutes(-1);
+            Assert.Equal(
+                before[id].TakeWhile(s => s.StartUtc < until).Select(s => (s.StartUtc, s.Title, s.EpisodeCode)),
+                after.TakeWhile(s => s.StartUtc < until).Select(s => (s.StartUtc, s.Title, s.EpisodeCode)));
+        }
+
+        Assert.Contains(before[channel], s => s.Title == removed);
+    }
+
+    [Fact]
+    public async Task AMuchLargerLibraryTakesOverAtOnce()
+    {
+        var service = CreateService();
+        ScheduleWalk.Guide(service, Noon);
+        for (var s = 0; s < 4; s++)
+        {
+            var series = _library.AddSeries($"Added {s}", ["Drama"], "TV-14", 2020);
+            for (var i = 0; i < 20; i++) _library.AddEpisode(series, 1, i + 1, TimeSpan.FromSeconds(2500 + (i * 13)));
+        }
+
+        await RefreshAsync(service);
+
+        Assert.Contains(Names(service), n => n.Contains("Added 0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RequestsDoNotWaitForARefresh()
+    {
+        var service = CreateService();
+        var before = ScheduleWalk.Guide(service, Noon).ToJsonString();
+        using var release = new ManualResetEventSlim();
+        _library.BeforeQuery = () => release.Wait(TimeSpan.FromSeconds(30));
+        _library.AddMovie("New movie", TimeSpan.FromMinutes(101), ["Comedy"], "PG-13", 2025, 8.1f);
+        _time.Now += TimeSpan.FromMinutes(6);
+
+        // The refresh is stuck in its first query, and only one runs
+        var queries = _library.ItemQueries;
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(before, ScheduleWalk.Guide(service, Noon).ToJsonString());
+        }
+
+        Assert.False(service.Refresh.IsCompleted);
+        release.Set();
+        await service.Refresh;
+        Assert.Equal(queries + 3, _library.ItemQueries);
+    }
+
+    [Fact]
+    public async Task ConcurrentFirstRequestsBuildOnce()
+    {
+        var service = CreateService();
+
+        var guides = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => ScheduleWalk.Guide(service, Noon).ToJsonString())));
+
+        Assert.Single(guides.Distinct());
+        Assert.Equal(3, _library.ItemQueries);
+    }
+
+    [Fact]
+    public async Task AnEmptyLibraryIsTriedAgainSoonButNotOnEveryRequest()
+    {
+        var empty = new ScheduleTestLibrary();
+        var service = new BroadcastScheduleService(empty.Manager, _log, () => _config, _time);
+        for (var i = 0; i < 5; i++) Assert.Empty(ScheduleWalk.ChannelIds(service, Noon));
+        Assert.Equal(3, empty.ItemQueries);
+
+        for (var i = 0; i < 12; i++) empty.AddMovie($"Movie {i}", TimeSpan.FromMinutes(90 + i), ["Comedy"], "PG", 2000 + i, 7f);
+        _time.Now += TimeSpan.FromSeconds(31);
+        ScheduleWalk.Guide(service, Noon);
+        await service.Refresh;
+
+        Assert.NotEmpty(ScheduleWalk.ChannelIds(service, Noon));
+    }
+
+    [Fact]
+    public async Task AFailingLibraryDoesNotBreakTheGuide()
+    {
+        _library.FailQueries = true;
+        var service = CreateService();
+        Assert.Empty(ScheduleWalk.ChannelIds(service, Noon));
+        Assert.Single(_log.Warnings);
+
+        _library.FailQueries = false;
+        _time.Now += TimeSpan.FromSeconds(31);
+        ScheduleWalk.Guide(service, Noon);
+        await service.Refresh;
+        var guide = ScheduleWalk.Guide(service, Noon).ToJsonString();
+        Assert.NotEmpty(ScheduleWalk.ChannelIds(service, Noon));
+
+        // Later failures keep what there is
+        _library.FailQueries = true;
+        await RefreshAsync(service);
+        Assert.Equal(guide, ScheduleWalk.Guide(service, Noon).ToJsonString());
+        Assert.Equal(2, _log.Warnings.Count);
+    }
+
+    [Fact]
+    public void SettingsApplyAtOnce()
+    {
+        var service = CreateService();
+        Assert.Contains("ch-239", ScheduleWalk.ChannelIds(service, Noon));
+
+        _config.EnableSeasonalProgramming = false;
+        Assert.DoesNotContain("ch-239", ScheduleWalk.ChannelIds(service, Noon));
+
+        _config.ChannelOverridesJson = """{ "2": { "name": "My channel" } }""";
+        Assert.Contains("ch-2 My channel", Names(service));
+    }
+
+    [Fact]
+    public void AskingForAnAdClipNeverReadsTheLibrary()
+    {
+        var service = CreateService();
+        ScheduleWalk.Guide(service, Noon);
+        _time.Now += TimeSpan.FromHours(1);
+
+        Assert.Null(service.GetCommercialByIndex(0));
+
+        Assert.True(service.Refresh.IsCompleted);
+        Assert.Equal(3, _library.ItemQueries);
+    }
+
+    private async Task RefreshAsync(BroadcastScheduleService service)
+    {
+        _time.Now += TimeSpan.FromMinutes(6);
+        ScheduleWalk.Guide(service, Noon);
+        await service.Refresh;
+    }
+
+    private BroadcastScheduleService CreateService() => new(_library.Manager, _log, () => _config, _time);
+
+    private static List<string> Names(BroadcastScheduleService service, DateTime? at = null)
+        => ScheduleWalk.Guide(service, at ?? Noon)["channels"]!.AsArray().Select(c => $"{c!["id"]} {c["name"]}").ToList();
+
+    private static string Walk(BroadcastScheduleService service, string id, DateTime to, bool ads, DateTime? from = null)
+        => ScheduleWalk.Describe(ScheduleWalk.Channel(service, id, from ?? Noon, to, ads));
+
+    private sealed class ManualTime : TimeProvider
+    {
+        public DateTime Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

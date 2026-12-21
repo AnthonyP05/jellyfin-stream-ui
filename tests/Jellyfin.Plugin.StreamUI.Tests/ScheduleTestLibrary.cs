@@ -39,6 +39,9 @@ public sealed class ScheduleTestLibrary
 
     public bool FailQueries { get; set; }
 
+    /// <summary>Runs before each library query, to hold it up.</summary>
+    public Action? BeforeQuery { get; set; }
+
     /// <summary>
     /// 40 movies and 10 shows (two seasons of eight episodes each) with mixed genres, ratings, years and runtimes
     /// that don't fall on whole seconds.
@@ -187,6 +190,7 @@ public sealed class ScheduleTestLibrary
                     return query.OwnerIds.SelectMany(id => Trailers.GetValueOrDefault(id) ?? []).ToList();
                 }
 
+                BeforeQuery?.Invoke();
                 ItemQueries++;
                 return query.IncludeItemTypes[0] switch
                 {
