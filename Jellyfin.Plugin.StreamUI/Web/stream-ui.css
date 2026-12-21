@@ -8,16 +8,13 @@
     --nf-bg: #141414;
     --nf-bg-elevated: #181818;
     --nf-bg-card: #1f1f1f;
-    --nf-bg-hover: #2a2a2a;
     --nf-accent: #e50914;
-    --nf-accent-hover: #f6121d;
     --nf-explore: #54b9c5;
     --nf-green: #46d369;
     --nf-gold: #f5c518;
     --nf-text: #ffffff;
     --nf-text-secondary: #d2d2d2;
     --nf-text-muted: #999999;
-    --nf-border: rgba(255, 255, 255, 0.14);
     --nf-nav-height: 68px;
     --nf-side-pad: 4%;
     --nf-card-radius: 4px;
@@ -39,7 +36,6 @@ body.nf-active {
     background-color: var(--nf-bg) !important;
     overflow: hidden !important;
     scrollbar-width: none;
-    -ms-overflow-style: none;
 }
 
 body.nf-active #reactRoot {
@@ -105,7 +101,6 @@ body.nf-modal-open #nf-bottom-nav {
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    -ms-overflow-style: none;
     box-sizing: border-box;
     line-height: 1.4;
     -webkit-font-smoothing: antialiased;
@@ -125,7 +120,6 @@ body.nf-active::-webkit-scrollbar {
 #nf-modal-backdrop,
 #nf-explore-backdrop {
     scrollbar-width: none;
-    -ms-overflow-style: none;
 }
 
 #nf-root *,
@@ -1192,7 +1186,6 @@ body.nf-active::-webkit-scrollbar {
     overflow-y: visible;
     scroll-behavior: smooth;
     scrollbar-width: none;
-    -ms-overflow-style: none;
 }
 
 .nf-carousel-track::-webkit-scrollbar {
@@ -1386,7 +1379,6 @@ body.nf-active::-webkit-scrollbar {
 .nf-progress-fill {
     height: 100%;
     background: var(--nf-accent);
-    transition: width 0.3s ease;
 }
 
 .nf-cw-footer {
@@ -1918,10 +1910,6 @@ body.nf-active::-webkit-scrollbar {
     opacity: 1;
 }
 
-.nf-modal-fade-in {
-    animation: nfViewEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 #nf-main.nf-view-enter {
     animation: nfViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1932,7 +1920,6 @@ body.nf-from-shell {
 }
 
 body.nf-from-shell #reactRoot .itemDetailPage,
-body.nf-from-shell #reactRoot [data-type="itemdetails"],
 body.nf-from-shell .skinHeader,
 body.nf-from-shell .backdropContainer,
 body.nf-from-shell .backgroundContainer {
@@ -2736,7 +2723,7 @@ body.nf-from-shell .backgroundContainer {
 }
 
 /* ==========================================================================
-   Tablet / Foldable Unfolded (600px - 1023px)
+   Tablet / Foldable Unfolded (<= 1023px; also applies on phones, refined below)
    ========================================================================== */
 @media (max-width: 1023px) {
     :root {
@@ -2836,7 +2823,6 @@ body.nf-from-shell .backgroundContainer {
 
     .nf-hero-mobile-card .nf-hero-media { border-radius: 14px; }
     .nf-hero-mobile-card .nf-hero-backdrop { object-position: center top; }
-    .nf-hero-mobile-card .nf-hero-vignette-left { display: none; }
     .nf-hero-mobile-card .nf-hero-vignette-bottom {
         height: 62%;
         background: linear-gradient(180deg, transparent 0%, rgba(12, 12, 12, 0.76) 56%, rgba(12, 12, 12, 0.96) 100%);
@@ -2861,7 +2847,6 @@ body.nf-from-shell .backgroundContainer {
     .nf-hero-mobile-card .nf-hero-logo { max-width: 72%; max-height: 66px; margin-bottom: 8px; }
     .nf-hero-mobile-card .nf-hero-title { font-size: 25px; margin-bottom: 6px; }
     .nf-hero-mobile-card .nf-meta-row { justify-content: center; font-size: 12px; gap: 7px; margin-bottom: 7px; }
-    .nf-hero-mobile-card .nf-hero-overview { display: none; }
     .nf-hero-mobile-genres { font-size: 12px; color: #e2e2e2; margin-bottom: 12px; font-weight: 500; }
 
     .nf-hero-mobile-card .nf-hero-actions {
