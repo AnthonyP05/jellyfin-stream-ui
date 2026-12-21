@@ -338,6 +338,7 @@
             myListRowStale: false,   // My List changed while the details covered Home
             returnModalState: null, // { itemId, seasonId } to restore Show Detail + Season when returning from playback
             uiHistoryDepth: 0,
+            searchEntryDepth: 0,     // depth of the history entry the search has, 0 = none
             pendingAutoPlay: false,
             currentPlayingItemId: null,
             nextEpData: null,
@@ -2502,7 +2503,7 @@
         if (state.exploreState) return true;
         const catSheet = document.getElementById('sui-category-sheet');
         if (catSheet && catSheet.classList.contains('open')) return true;
-        if (state.section === 'search' || state.searchQuery) return true;
+        if (state.section === 'search' || state.searchQuery || state.searchEntryDepth) return true;
         if (state.section !== 'home' || state.selectedGenre) return true;
         return false;
     }
@@ -2613,6 +2614,12 @@
             switchSection(targetSec, { fromHistoryPop: true, preserveGenre: !!restoreGenre });
             return finish(true);
         }
+        // The search field was only opened -> close it
+        if (state.searchEntryDepth) {
+            state.searchEntryDepth = 0;
+            document.getElementById('sui-search-wrap')?.classList.remove('open');
+            return finish(true);
+        }
         // 7. Genre filter / Non-Home Tab -> return cleanly to Home
         if (state.section !== 'home' || state.selectedGenre) {
             switchSection('home', { fromHistoryPop: true });
@@ -2668,6 +2675,7 @@
         document.querySelectorAll('[data-pick-cat]').forEach(btn => {
             btn.addEventListener('click', () => {
                 selectGenreFromMenu(btn.dataset.pickCat);
+                trimUiHistory();
                 document.getElementById('sui-cat-wrap')?.classList.remove('open');
                 refreshHeroPool();
                 renderNavbar();
@@ -2686,7 +2694,7 @@
                 searchWrap.classList.add('open');
                 if (state.section !== 'search') {
                     const root = rememberPreSearchState();
-                    pushUiHistory('search');
+                    pushSearchHistory();
                     if (isMobileViewport()) {
                         state.section = 'search';
                         clearHeroTrailer();
@@ -2702,7 +2710,8 @@
                     clearSearch();
                 } else {
                     searchWrap.classList.remove('open');
-                    popUiHistory(1);
+                    if (state.searchEntryDepth) popUiHistory(1);
+                    state.searchEntryDepth = 0;
                 }
             }
         });
@@ -2766,6 +2775,20 @@
         state.searchResultsFor = '';
         state.searchFailed = false;
         state.searchTypeFilter = 'all';
+        state.searchEntryDepth = 0;
+    }
+
+    function pushSearchHistory() {
+        if (state.searchEntryDepth) return;
+        pushUiHistory('search');
+        state.searchEntryDepth = state.uiHistoryDepth;
+    }
+
+    // Home needs no history entry and every other page or genre one, so that Back leads Home in a single step. Drops the
+    // entries of places that were left by a click.
+    function trimUiHistory() {
+        const needed = state.section === 'home' && !state.selectedGenre ? 0 : 1;
+        if (state.uiHistoryDepth > needed) popUiHistory(state.uiHistoryDepth - needed);
     }
 
     // Genre picked in the navbar menu or the mobile category sheet; pages without genre rows fall back to Home
@@ -2792,7 +2815,6 @@
         const root = document.getElementById('sui-root');
         const wasSearch = state.section === 'search' || !!state.searchQuery;
         const hadGenre = !!state.selectedGenre && !preserveGenre;
-        const prevSection = state.section;
 
         // Always close the search bar UI cleanly (callers never switch to 'search' through here)
         resetSearch();
@@ -2804,14 +2826,10 @@
         // Clicking the ALREADY-ACTIVE tab again (e.g. tapping Home while on Home, with no search/genre filter)
         // smoothly scrolls back to the top instead of resetting mid-scroll!
         if (section === state.section && !wasSearch && !hadGenre) {
+            if (!fromHistoryPop) trimUiHistory();
             state.tabScrollTop[section] = 0;
             if (root) root.scrollTo({ top: 0, behavior: 'smooth' });
             return;
-        }
-
-        // Push a lightweight history entry when leaving Home so phone Back returns to Home instead of exiting Jellyfin!
-        if (!fromHistoryPop && prevSection === 'home' && section !== 'home') {
-            pushUiHistory(`section:${section}`);
         }
 
         // Save current tab's scroll position so returning restores right where you left off!
@@ -2819,8 +2837,14 @@
             state.tabScrollTop[state.section] = root.scrollTop;
         }
 
-        if (section === 'home' && !preserveGenre) state.selectedGenre = '';
+        if ((section === 'home' && !preserveGenre) || options.clearGenre) state.selectedGenre = '';
         state.section = section;
+        if (!fromHistoryPop) {
+            // A lightweight history entry when leaving Home so phone Back returns to Home instead of exiting Jellyfin!
+            if (section !== 'home' && state.uiHistoryDepth === 0) pushUiHistory(`section:${section}`);
+            else if (options.historyDepth === undefined) trimUiHistory();
+            else if (state.uiHistoryDepth > options.historyDepth) popUiHistory(state.uiHistoryDepth - options.historyDepth);
+        }
         refreshHeroPool();
         clearHeroTrailer();
         clearTimeout(state.heroAutoTimer);
@@ -2855,9 +2879,7 @@
         const enteredSearchNow = state.section !== 'search';
         if (enteredSearchNow) {
             rememberPreSearchState();
-            if (!window.location.hash.includes('v=search')) {
-                pushUiHistory('search');
-            }
+            pushSearchHistory();
         }
         state.section = 'search';
         clearHeroTrailer();
@@ -2895,8 +2917,9 @@
 
     function clearSearch() {
         const restoreGenre = state.preSearchGenre || '';
+        const historyDepth = state.searchEntryDepth ? state.searchEntryDepth - 1 : undefined;
         state.selectedGenre = restoreGenre;
-        switchSection(state.preSearchSection, { preserveGenre: !!restoreGenre });
+        switchSection(state.preSearchSection, { preserveGenre: !!restoreGenre, historyDepth });
     }
 
     function openCategorySheet() {
@@ -2923,16 +2946,16 @@
         sheet.querySelectorAll('[data-cat-section]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const target = btn.dataset.catSection;
-                state.selectedGenre = '';
-                closeCategorySheet(false);
-                switchSection(target);
+                closeCategorySheet(true);
+                switchSection(target, { clearGenre: true });
             });
         });
         sheet.querySelectorAll('[data-cat]').forEach(btn => {
             btn.addEventListener('click', () => {
                 selectGenreFromMenu(btn.dataset.cat);
                 // Reuse the open 'cats' history entry if a genre filter is selected, or pop it if clearing to All Genres
-                closeCategorySheet(!!state.selectedGenre);
+                closeCategorySheet(true);
+                trimUiHistory();
                 refreshHeroPool(true);
                 renderNavbar();
                 renderMainContent({ animate: true });
@@ -4026,8 +4049,8 @@
 
         const wireCards = (scope) => scope.querySelectorAll('[data-item-id]').forEach(card => {
             onActivate(card, () => {
-                closeExploreModal(true);
-                openModal(card.dataset.itemId);
+                closeExploreModal(true, true);
+                openModal(card.dataset.itemId, { reuseHistory: true });
             });
         });
 
@@ -4354,7 +4377,7 @@
         backdrop.classList.add('mounted');
         backdrop.scrollTop = 0;
         document.body.classList.add('sui-modal-open');
-        if (!alreadyOpen) pushUiHistory('modal');
+        if (!alreadyOpen && !options.reuseHistory) pushUiHistory('modal');
         else syncBackSentinel();
         if (immediate) {
             backdrop.classList.add('sui-instant-open', 'open');
@@ -4891,7 +4914,11 @@
         document.querySelectorAll('[data-search-term]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const term = btn.dataset.searchTerm;
-                closeModal(true);
+                // Going back and adding an entry at the same time isn't reliable, so the search takes over the entry of the
+                // details, or goes back to its own
+                closeModal(true, true);
+                if (state.searchEntryDepth) popUiHistory(state.uiHistoryDepth - state.searchEntryDepth);
+                else state.searchEntryDepth = state.uiHistoryDepth;
                 state.searchQuery = term;
                 renderNavbar();
                 runSearch(term);
@@ -4903,7 +4930,8 @@
                 resetSearch();
                 state.selectedGenre = btn.dataset.filterGenre;
                 state.section = 'home';
-                closeModal(true);
+                closeModal(true, true);
+                trimUiHistory(); // the genre keeps one entry, which can be the one the details had
                 refreshHeroPool();
                 renderNavbar();
                 renderMainContent();
@@ -5057,6 +5085,8 @@
         if (returningFromPlayback && getRoutePage() === 'details') {
             try { window.history.replaceState(null, '', '#/home'); } catch { /* ignore */ }
         }
+        // The entries from before playback are behind this address and don't count any more
+        if (returningFromPlayback && !/[?&]sui=\d/.test(window.location.hash)) state.uiHistoryDepth = state.searchEntryDepth = 0;
 
         activateShell();
         if (!state.items.length || forceReload) {
