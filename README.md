@@ -104,6 +104,7 @@ Point **Ad clips folder** at a folder the Jellyfin server can read (in Docker, a
 - Accepted files: `.mp4`, `.m4v`, `.webm` and `.mov`. Subfolders are included.
 - Clips in a subfolder named `kids` play on the kids channels. With fewer than ten of them, other clips fill in.
 - Clips longer than **Longest ad break** never play, and no clip is cut short.
+- A file that doesn't say how long it is can't be used. The server log names it; converting it to a regular MP4 helps.
 - Folders with `_quarantine` in their name are skipped.
 
 ## Outbound requests

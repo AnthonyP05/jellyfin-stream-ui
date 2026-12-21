@@ -21,6 +21,7 @@ Requires Jellyfin 12.4. Your settings are kept.
 
 - Signing out or switching users or servers clears everything the previous user had on screen.
 - Live TV programs no longer overlap when the broadcast day changes at 6 AM, and long programs play through to the end.
+- Ad clips play for as long as they really last, WebM files included. One unreadable subfolder no longer hides all clips.
 - Live TV reconnects by itself after a short interruption, and says so when a channel or the guide can't be loaded.
 - Watching many channels at once no longer stops a channel somebody is watching.
 - Captions in Live TV match the picture for viewers who join a running channel.
