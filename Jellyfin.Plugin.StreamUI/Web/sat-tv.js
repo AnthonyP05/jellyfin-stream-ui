@@ -70,9 +70,9 @@
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    function fmtTime(iso) {
-        if (!iso) return '';
-        const d = new Date(iso);
+    function fmtTime(value) {
+        if (!value) return '';
+        const d = new Date(value);
         return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     }
 
@@ -100,7 +100,7 @@
 
     function onKeyDown(e) {
         if (!sat.open) return;
-        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
         // Direct channel number typing (e.g. 204) just like a 2012 satellite remote!
         if (/^[0-9]$/.test(e.key)) {
@@ -206,7 +206,7 @@
                     <button class="nf-sat-btn primary" id="nf-sat-empty-exit" type="button">Return to Stream UI</button>
                 </div>
             `;
-            document.getElementById('nf-sat-empty-exit')?.addEventListener('click', () => close(false));
+            document.getElementById('nf-sat-empty-exit')?.addEventListener('click', close);
             return;
         }
 
@@ -263,11 +263,9 @@
         clearTimeout(sat.segmentTimer);
         clearTimeout(sat.fadeOutTimer);
         clearInterval(sat.clockTimer);
-        clearInterval(sat.agcTimer);
         clearInterval(sat.guideRefreshTimer);
         clearTimeout(sat.digitTimer);
         clearTimeout(sat.prefetchTimer);
-        clearTimeout(sat.iosStallTimer);
         sat.prefetchedTune = null;
         if (sat.tuneAbort) {
             sat.tuneAbort.abort();
@@ -277,9 +275,7 @@
         sat.segmentTimer = null;
         sat.fadeOutTimer = null;
         sat.clockTimer = null;
-        sat.agcTimer = null;
         sat.guideRefreshTimer = null;
-        sat.iosStallTimer = null;
     }
 
     function startClock() {
@@ -312,9 +308,9 @@
         if (nowLine) {
             nowLine.style.left = `calc(168px + (100% - 168px) * ${pct / 100})`;
         }
-        document.querySelectorAll('.nf-sat-prog-cell[data-start-ms]').forEach(cell => {
-            const ps = Number(cell.dataset.startMs || 0);
-            const pe = Number(cell.dataset.endMs || 0);
+        document.querySelectorAll('.nf-sat-prog-cell').forEach(cell => {
+            const ps = Number(cell.dataset.startMs);
+            const pe = Number(cell.dataset.endMs);
             cell.classList.toggle('airing', ps <= nowMs && pe > nowMs);
         });
     }
@@ -587,7 +583,7 @@
         clearInterval(sat.agcTimer);
         sat.agcTimer = null;
         if (sat.audioGraph && sat.audioGraph.ctx) {
-            try { sat.audioGraph.ctx.close(); } catch { /* ignore */ }
+            try { sat.audioGraph.ctx.close().catch(() => {}); } catch { /* ignore */ }
         }
         sat.audioGraph = null;
     }
@@ -761,24 +757,26 @@
         resumeAudioContextFromGesture();
         sat.captionsEnabled = !sat.captionsEnabled;
         try { localStorage.setItem(CC_PREF_KEY, sat.captionsEnabled ? '1' : '0'); } catch { /* ignore */ }
-        syncCaptionButtons();
 
         const cur = sat.tuneData && sat.tuneData.current;
         const pb = cur && cur.playback;
         const sub = (!cur || cur.isCommercial) ? null : pickPreferredSubtitle(pb);
 
         if (sub && (!sub.isText || (pb && sat.burnInFallbackItemId === pb.itemId)) && sat.tunedChannelId) {
+            syncCaptionButtons();
             // Image-only subtitle (PGS/VobSub) or burn-in stream: re-tune THIS viewer only with burn-in on/off
             triggerBroadcastFadeOut(0.22);
             tuneChannel(sat.tunedChannelId, sat.mode === 'fullscreen');
             return;
         }
 
-        if (sat.captionsEnabled) {
-            if (sat.tuneData) loadCaptionsForCurrentTune(sat.tuneData, sat.captionDirectPlay);
-        } else {
-            clearCaptions();
+        if (sat.captionsEnabled && sat.tuneData) {
+            // Clears the overlay and syncs the caption buttons itself
+            loadCaptionsForCurrentTune(sat.tuneData, sat.captionDirectPlay);
+            return;
         }
+        syncCaptionButtons();
+        if (!sat.captionsEnabled) clearCaptions();
     }
 
     function syncCaptionButtons() {
@@ -807,7 +805,7 @@
         let list = sat.filteredCategory === 'All'
             ? sat.channels
             : sat.channels.filter(c => c.category === sat.filteredCategory);
-        const q = (sat.searchQuery || '').trim().toLowerCase();
+        const q = sat.searchQuery.trim().toLowerCase();
         if (q) {
             list = list.filter(c => {
                 const nowTitle = (c.nowPlaying && c.nowPlaying.title) || (c.programs && c.programs[0] && c.programs[0].title) || '';
@@ -834,7 +832,7 @@
         const season = sat.guideData && sat.guideData.season && sat.guideData.season.enabled ? sat.guideData.season : null;
         const iosClass = isIosDevice() ? 'is-ios' : '';
         root.innerHTML = `
-            <div class="nf-sat-shell ${sat.mode === 'fullscreen' ? 'is-fullscreen' : 'is-guide'} ${iosClass}" id="nf-sat-shell">
+            <div class="nf-sat-shell ${iosClass}" id="nf-sat-shell">
                 <!-- Persistent Video Stage (PiP inside Guide OR Full-Screen Live TV!) -->
                 <div class="nf-sat-stage" id="nf-sat-stage">
                     <div class="nf-sat-video-box" id="nf-sat-video-box">
@@ -1053,11 +1051,10 @@
         // 30-minute time slot headers
         const slots = [];
         for (let t = winStart; t < winEnd; t += 30 * 60 * 1000) {
-            slots.push(fmtTime(new Date(t).toISOString()));
+            slots.push(fmtTime(t));
         }
 
         const list = getFilteredChannels();
-        wrap.classList.toggle('mobile-grid-mode', sat.mobileView === 'grid');
         wrap.innerHTML = `
             <div class="nf-sat-mobile-cards">
                 ${list.length ? list.map(ch => {
@@ -1142,10 +1139,7 @@
                 if (sat.selectedChannelId === id && sat.tunedChannelId === id) {
                     switchToFullscreen();
                 } else {
-                    sat.selectedChannelId = id;
-                    highlightSelectedRow();
-                    renderInfoPanel();
-                    tuneChannel(id, false);
+                    selectAndTune(id, false);
                 }
             });
             btn.addEventListener('dblclick', () => {
@@ -1161,10 +1155,7 @@
                 if (sat.selectedChannelId === id && sat.tunedChannelId === id) {
                     switchToFullscreen();
                 } else {
-                    sat.selectedChannelId = id;
-                    highlightSelectedRow();
-                    renderInfoPanel();
-                    tuneChannel(id, false);
+                    selectAndTune(id, false);
                 }
             });
             btn.addEventListener('dblclick', () => {
@@ -1180,10 +1171,7 @@
                 if (sat.tunedChannelId === id) {
                     switchToFullscreen();
                 } else {
-                    sat.selectedChannelId = id;
-                    highlightSelectedRow(false);
-                    renderInfoPanel();
-                    tuneChannel(id, false);
+                    selectAndTune(id, false);
                 }
             });
         });
@@ -1198,27 +1186,31 @@
             row.classList.toggle('tuned', id === sat.tunedChannelId);
             if (isSel) selectedRow = row;
         });
-        if (scrollIntoView && selectedRow && typeof selectedRow.scrollIntoView === 'function') {
+        if (scrollIntoView && selectedRow) {
             selectedRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
     }
 
+    // Select a channel, show its info right away and tune it. tuneChannel() moves the row highlight
+    // (and scrolls it into view) before its first await.
+    function selectAndTune(id, goFullscreen) {
+        sat.selectedChannelId = id;
+        renderInfoPanel();
+        tuneChannel(id, goFullscreen);
+    }
+
     function recallLastChannel() {
         if (!sat.previousChannelId || !sat.channels.some(c => c.id === sat.previousChannelId)) return;
-        const target = sat.previousChannelId;
-        sat.selectedChannelId = target;
-        highlightSelectedRow(true);
-        renderInfoPanel();
-        tuneChannel(target, sat.mode === 'fullscreen');
+        selectAndTune(sat.previousChannelId, sat.mode === 'fullscreen');
     }
 
     function wireShellEvents() {
-        document.getElementById('nf-sat-exit')?.addEventListener('click', () => close(false));
+        document.getElementById('nf-sat-exit')?.addEventListener('click', close);
         // Full-Screen Exit returns cleanly to the Live TV Guide with the small previewer!
-        document.getElementById('nf-sat-fs-exit')?.addEventListener('click', () => switchToGuide(false));
+        document.getElementById('nf-sat-fs-exit')?.addEventListener('click', switchToGuide);
         document.getElementById('nf-sat-watch-fs')?.addEventListener('click', switchToFullscreen);
         document.getElementById('nf-sat-pip-expand')?.addEventListener('click', switchToFullscreen);
-        document.getElementById('nf-sat-fs-guide')?.addEventListener('click', () => switchToGuide(false));
+        document.getElementById('nf-sat-fs-guide')?.addEventListener('click', switchToGuide);
         document.getElementById('nf-sat-random')?.addEventListener('click', () => { resumeAudioContextFromGesture(); randomSurf(); });
         document.getElementById('nf-sat-fs-random')?.addEventListener('click', () => { resumeAudioContextFromGesture(); randomSurf(); });
         document.getElementById('nf-sat-last')?.addEventListener('click', () => { resumeAudioContextFromGesture(); recallLastChannel(); });
@@ -1247,7 +1239,7 @@
         document.getElementById('nf-sat-mob-ch-down')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(-1); });
         document.getElementById('nf-sat-mob-ch-up')?.addEventListener('click', () => { resumeAudioContextFromGesture(); stepChannel(1); });
         document.getElementById('nf-sat-mob-now')?.addEventListener('click', switchToFullscreen);
-        document.getElementById('nf-sat-mob-exit')?.addEventListener('click', () => close(false));
+        document.getElementById('nf-sat-mob-exit')?.addEventListener('click', close);
         document.getElementById('nf-sat-mob-view')?.addEventListener('click', () => {
             sat.mobileView = sat.mobileView === 'grid' ? 'cards' : 'grid';
             setButtonLabel(document.getElementById('nf-sat-mob-view'), sat.mobileView === 'grid' ? 'Cards' : 'Grid');
@@ -1268,7 +1260,6 @@
                     renderEpgGrid();
                 }
                 sat.selectedChannelId = seasonal.id;
-                highlightSelectedRow(true);
                 tuneChannel(seasonal.id, false);
             }
         });
@@ -1332,8 +1323,8 @@
             if (e.target.closest('#nf-sat-osd') || e.target.closest('#nf-sat-video-box') || e.target.closest('button')) return;
             toggleOsd();
         });
-        stage?.addEventListener('mousemove', (e) => {
-            if (sat.mode === 'fullscreen' && e.pointerType !== 'touch' && window.matchMedia('(pointer: fine)').matches) {
+        stage?.addEventListener('mousemove', () => {
+            if (sat.mode === 'fullscreen' && window.matchMedia('(pointer: fine)').matches) {
                 pulseOsd();
             }
         });
@@ -1414,10 +1405,7 @@
         if (!list.length) return;
         const curIdx = Math.max(0, list.findIndex(c => c.id === (sat.tunedChannelId || sat.selectedChannelId)));
         const nextCh = list[(curIdx + delta + list.length) % list.length];
-        sat.selectedChannelId = nextCh.id;
-        highlightSelectedRow(true);
-        renderInfoPanel();
-        tuneChannel(nextCh.id, sat.mode === 'fullscreen');
+        selectAndTune(nextCh.id, sat.mode === 'fullscreen');
     }
 
     function randomSurf() {
@@ -1425,10 +1413,7 @@
         const others = sat.channels.filter(c => c.id !== sat.tunedChannelId);
         const pool = others.length ? others : sat.channels;
         const pick = pool[Math.floor(Math.random() * pool.length)];
-        sat.selectedChannelId = pick.id;
-        highlightSelectedRow(true);
-        renderInfoPanel();
-        tuneChannel(pick.id, true);
+        selectAndTune(pick.id, true);
     }
 
     function syncMuteButtons() {
@@ -1582,7 +1567,7 @@
     // ----------------------------------------------------------------------
     async function tuneChannel(channelId, goFullscreen = false, options = {}) {
         if (!sat.open) return;
-        const silentSegment = !!(options && options.silentSegment);
+        const silentSegment = !!options.silentSegment;
         clearTimeout(sat.segmentTimer);
         clearTimeout(sat.fadeOutTimer);
         // Immediately wipe previous channel's captions so stale cues never linger on channel flip!
@@ -1708,7 +1693,8 @@
         }
     }
 
-    function renderStationBumperCard(data, base) {
+    function renderStationBumperCard(data) {
+        const base = sat.deps.getServerBase();
         const video = document.getElementById('nf-sat-video');
         const bumper = document.getElementById('nf-sat-bumper');
         if (!bumper || !data || !data.current) return;
@@ -1783,8 +1769,6 @@
             hls.attachMedia(video);
             return true;
         }
-        sat.usingServerEq = false;
-        applyAudioEqMode();
         return false;
     }
 
@@ -1861,7 +1845,7 @@
 
             // Built-in 2012 Cable Station Bumper Card (when no local commercial files configured or codec unsupported)
             sat.usingServerEq = false;
-            renderStationBumperCard(data, base);
+            renderStationBumperCard(data);
             return;
         }
 
@@ -2057,9 +2041,9 @@
     }
 
     function attachSeekAndPlay(video, offsetSec, shouldSeek, opts = {}) {
-        const skipLoad = !!(opts && opts.skipLoad);
-        const iosHlsRemux = !!(opts && opts.iosHlsRemux);
-        const isSharedStream = !!(opts && opts.sharedStream);
+        const skipLoad = !!opts.skipLoad;
+        const iosHlsRemux = !!opts.iosHlsRemux;
+        const isSharedStream = !!opts.sharedStream;
         const myToken = ++sat.switchToken;
         const videoBox = document.getElementById('nf-sat-video-box');
         let seekApplied = false;
@@ -2138,10 +2122,8 @@
             if (!isCurrent()) return;
             applyTargetSeek();
             // Suppress any built-in browser/container textTracks so only our custom synced overlay renders
-            if (video.textTracks) {
-                for (let i = 0; i < video.textTracks.length; i++) {
-                    video.textTracks[i].mode = 'disabled';
-                }
+            for (let i = 0; i < video.textTracks.length; i++) {
+                video.textTracks[i].mode = 'disabled';
             }
             renderCaptionCueForTime();
             attemptPlay();
@@ -2161,7 +2143,7 @@
         };
         video.ontimeupdate = () => {
             if (!isCurrent()) return;
-            if (!switched && !video.paused && video.readyState >= 2) finishSwitch();
+            if (!video.paused && video.readyState >= 2) finishSwitch();
             renderCaptionCueForTime();
         };
         video.onplaying = () => {
@@ -2199,7 +2181,7 @@
             }
             if (cur.isCommercial) {
                 pb._commercialFailed = true;
-                renderStationBumperCard(sat.tuneData, sat.deps.getServerBase());
+                renderStationBumperCard(sat.tuneData);
                 return;
             }
             if (isIosDevice()) {
@@ -2305,7 +2287,7 @@
         if (nextChEl) {
             const list = getFilteredChannels();
             const idx = list.findIndex(c => c.id === ch.id);
-            const nextCh = list.length > 1 ? list[(idx + 1 + list.length) % list.length] : null;
+            const nextCh = list.length > 1 ? list[(idx + 1) % list.length] : null;
             if (nextCh) {
                 const np = nextCh.nowPlaying;
                 const npTitle = (np && np.title) || nextCh.name;
