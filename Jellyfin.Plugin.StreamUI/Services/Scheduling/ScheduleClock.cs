@@ -55,9 +55,12 @@ internal sealed class ScheduleClock
     }
 
     /// <summary>The moment the broadcast day of a local date starts.</summary>
-    public DateTime DayStartUtc(DateTime broadcastDate)
+    public DateTime DayStartUtc(DateTime broadcastDate) => ToUtc(broadcastDate.Date.AddHours(DayStartHour));
+
+    /// <summary>The moment local clocks show a time, or the first valid time after it if a clock change skips it.</summary>
+    public DateTime ToUtc(DateTime local)
     {
-        var local = DateTime.SpecifyKind(broadcastDate.Date.AddHours(DayStartHour), DateTimeKind.Unspecified);
+        local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         while (_zone.IsInvalidTime(local))
         {
             local = local.AddMinutes(30);

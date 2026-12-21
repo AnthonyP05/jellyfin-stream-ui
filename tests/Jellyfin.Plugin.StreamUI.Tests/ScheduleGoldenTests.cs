@@ -23,11 +23,15 @@ public class ScheduleGoldenTests
     [Fact]
     public void LineupIsPinned()
     {
-        var service = new BroadcastScheduleService(
-            ScheduleTestLibrary.CreateDefault().Manager,
-            NullLogger<BroadcastScheduleService>.Instance,
-            // Seasonal programming off, because the seasonal channel follows the real date
-            () => new PluginConfiguration { EnableSeasonalProgramming = false, LiveTvTimeZone = "UTC" });
+        // Trailers give the breaks something to play
+        var library = ScheduleTestLibrary.CreateDefault();
+        for (var i = 0; i < 30; i++)
+        {
+            library.AddTrailer(library.Movies[i], TimeSpan.FromSeconds(25 + (i * 17 % 120)));
+        }
+
+        var config = new PluginConfiguration { LiveTvTimeZone = "UTC" };
+        var service = new BroadcastScheduleService(library.Manager, NullLogger<BroadcastScheduleService>.Instance, () => config);
 
         var days = PinnedDays.ToDictionary(d => d, d => Describe(service, d.ChannelId, d.Commercials));
         var lineups = new[] { true, false }.ToDictionary(ads => ads, ads => string.Join(
