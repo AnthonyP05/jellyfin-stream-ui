@@ -48,12 +48,7 @@ public class BroadcastScheduleService
     // Only bounds the response when a channel airs nothing but very short items
     private const int MaxGuideProgramsPerChannel = 96;
 
-    private static readonly string[] SupportedCommercialExtensions = [".mp4", ".m4v", ".webm", ".mov"];
     private static readonly JsonSerializerOptions OverrideJsonOptions = new() { PropertyNameCaseInsensitive = true };
-
-    private static readonly Regex KidsCommercialHint = new(
-        @"cartoon|animation|toy|toys|cereal|kids|junior|preschool|family|plush|playset|board\s*game",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex HolidayHint = new(
         @"christmas|xmas|santa\b|claus|\belf\b|scrooge|nutcracker|jingle|mistletoe|north pole|reindeer|\bnoel\b|holiday|festive|winter wonderland|stocking|sleigh|new year",
@@ -86,10 +81,11 @@ public class BroadcastScheduleService
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<BroadcastScheduleService> _logger;
     private readonly Func<PluginConfiguration> _config;
+    private readonly ClipFolder _clipFolder;
     private volatile ZoneClock? _zoneClock;
     private readonly object _cacheLock = new();
     private DateTime _catalogCachedAt = DateTime.MinValue;
-    private Snapshot _snapshot = new(new ChannelCatalog(), []);
+    private Snapshot _snapshot = new(new ChannelCatalog());
     private string _cachedCommercialFolder = string.Empty;
     private string _cachedChannelOverrides = string.Empty;
 
@@ -104,10 +100,10 @@ public class BroadcastScheduleService
         _libraryManager = libraryManager;
         _logger = logger;
         _config = config;
+        _clipFolder = new ClipFolder(logger);
     }
 
-    public CommercialClip? GetCommercialByIndex(int index)
-        => GetSnapshot().ClipFiles.ElementAtOrDefault(index);
+    public CommercialClip? GetCommercialByIndex(int index) => _clipFolder.Get(index);
 
     public object GetGuideResponse(DateTime utcNow, int windowHours, bool? commercialsOverride)
     {
@@ -202,13 +198,11 @@ public class BroadcastScheduleService
         PluginConfiguration Config, ScheduleClock Clock, ChannelCatalog Catalog, BreakState Breaks, LineupPlanner Planner);
 
     /// <summary>A catalog with the plans made from it. A new catalog starts without plans, so the two always match.</summary>
-    private sealed class Snapshot(ChannelCatalog catalog, IReadOnlyList<CommercialClip> clipFiles)
+    private sealed class Snapshot(ChannelCatalog catalog)
     {
         private readonly ConcurrentDictionary<LineupOptions, LineupPlanner> _planners = new();
 
         public ChannelCatalog Catalog => catalog;
-
-        public IReadOnlyList<CommercialClip> ClipFiles => clipFiles;
 
         public LineupPlanner PlannerFor(LineupOptions options)
         {
@@ -764,8 +758,7 @@ public class BroadcastScheduleService
             {
                 _cachedCommercialFolder = commercialsPath;
                 _cachedChannelOverrides = channelOverrides;
-                var (clips, files) = ScanCommercialFolder(commercialsPath);
-                _snapshot = new Snapshot(BuildCatalog(cfg, clips), files);
+                _snapshot = new Snapshot(BuildCatalog(cfg, _clipFolder.Scan(commercialsPath)));
                 _catalogCachedAt = DateTime.UtcNow;
             }
 
@@ -800,136 +793,6 @@ public class BroadcastScheduleService
 
         return map;
     }
-
-    private static (List<AdClip> Clips, List<CommercialClip> Files) ScanCommercialFolder(string folderPath)
-    {
-        var clips = new List<AdClip>();
-        var files = new List<CommercialClip>();
-
-        if (!string.IsNullOrWhiteSpace(folderPath) && Directory.Exists(folderPath))
-        {
-            try
-            {
-                var paths = Directory.EnumerateFiles(folderPath, "*.*", SearchOption.AllDirectories)
-                    .Where(f => !f.Contains("_quarantine", StringComparison.OrdinalIgnoreCase)
-                        && SupportedCommercialExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
-                    .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-                    .Take(2000);
-
-                foreach (var file in paths)
-                {
-                    var rel = Path.GetRelativePath(folderPath, file);
-                    var isKids = rel.StartsWith("kids" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                        || rel.StartsWith("kids/", StringComparison.OrdinalIgnoreCase)
-                        || rel.Contains(Path.DirectorySeparatorChar + "kids" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                        || KidsCommercialHint.IsMatch(Path.GetFileNameWithoutExtension(file));
-
-                    var dur = TryReadMp4DurationSeconds(file);
-                    var clip = new CommercialClip
-                    {
-                        Index = files.Count,
-                        FilePath = file,
-                        Title = CleanCommercialTitle(Path.GetFileNameWithoutExtension(file)),
-                        DurationSec = dur is >= 4 and <= 300 ? dur.Value : 30
-                    };
-
-                    files.Add(clip);
-                    clips.Add(new AdClip(clip.Index, clip.Title, (long)(clip.DurationSec * TimeSpan.TicksPerSecond), isKids));
-                }
-            }
-            catch
-            {
-                // Ignore unreadable paths safely
-            }
-        }
-
-        return (clips, files);
-    }
-
-    private static string CleanCommercialTitle(string raw)
-        => raw.Replace('_', ' ').Trim();
-
-    private static double? TryReadMp4DurationSeconds(string filePath)
-    {
-        try
-        {
-            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return FindMvhdDuration(fs, 0, fs.Length, 0);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static double? FindMvhdDuration(FileStream fs, long start, long end, int depth)
-    {
-        if (depth > 4) return null;
-        var pos = start;
-        var header = new byte[8];
-
-        while (pos + 8 <= end)
-        {
-            fs.Position = pos;
-            if (fs.Read(header, 0, 8) < 8) break;
-
-            long size = ((long)header[0] << 24) | ((long)header[1] << 16) | ((long)header[2] << 8) | header[3];
-            var type = System.Text.Encoding.ASCII.GetString(header, 4, 4);
-            var headerLen = 8L;
-
-            if (size == 1 && pos + 16 <= end)
-            {
-                var ext = new byte[8];
-                if (fs.Read(ext, 0, 8) < 8) break;
-                size = 0;
-                for (var i = 0; i < 8; i++) size = (size << 8) | ext[i];
-                headerLen = 16;
-            }
-            else if (size == 0)
-            {
-                size = end - pos;
-            }
-
-            if (size < headerLen || pos + size > end) break;
-
-            if (type == "moov")
-            {
-                var found = FindMvhdDuration(fs, pos + headerLen, pos + size, depth + 1);
-                if (found.HasValue) return found;
-            }
-            else if (type == "mvhd")
-            {
-                var buf = new byte[32];
-                fs.Position = pos + headerLen;
-                if (fs.Read(buf, 0, buf.Length) >= 20)
-                {
-                    var version = buf[0];
-                    if (version == 0)
-                    {
-                        var timescale = ReadUInt32BE(buf, 12);
-                        var duration = ReadUInt32BE(buf, 16);
-                        if (timescale > 0 && duration > 0) return (double)duration / timescale;
-                    }
-                    else if (version == 1 && buf.Length >= 32)
-                    {
-                        var timescale = ReadUInt32BE(buf, 20);
-                        var duration = ReadUInt64BE(buf, 24);
-                        if (timescale > 0 && duration > 0) return (double)duration / timescale;
-                    }
-                }
-            }
-
-            pos += size;
-        }
-
-        return null;
-    }
-
-    private static uint ReadUInt32BE(byte[] b, int o)
-        => ((uint)b[o] << 24) | ((uint)b[o + 1] << 16) | ((uint)b[o + 2] << 8) | b[o + 3];
-
-    private static ulong ReadUInt64BE(byte[] b, int o)
-        => ((ulong)ReadUInt32BE(b, o) << 32) | ReadUInt32BE(b, o + 4);
 
     private ChannelCatalog BuildCatalog(PluginConfiguration cfg, List<AdClip> clips)
     {
