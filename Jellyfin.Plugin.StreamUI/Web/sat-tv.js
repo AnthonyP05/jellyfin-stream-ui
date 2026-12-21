@@ -61,7 +61,6 @@
         tuneAbort: null,
         guideRefreshTimer: null,
         switchToken: 0,
-        switchFallbackTimer: null,
         iosStallTimer: null,
         deps: null
     };
@@ -163,17 +162,16 @@
         }
     }
 
-    async function open(deps, initialMode = 'guide') {
+    async function open(deps) {
         if (deps) sat.deps = deps;
         ensureDom();
         sat.open = true;
-        sat.mode = initialMode;
+        sat.mode = 'guide';
         sat.muted = false;
         sat.autoMutedByBrowser = false;
         document.body.classList.add('nf-sat-open');
         if (sat.deps && typeof sat.deps.onHistoryPush === 'function') {
             sat.deps.onHistoryPush('sat-guide');
-            if (initialMode === 'fullscreen') sat.deps.onHistoryPush('sat-fs');
         }
 
         // Synchronously prime Web Audio while still inside the user's tap gesture so mobile never blocks sound!
@@ -269,7 +267,6 @@
         clearInterval(sat.guideRefreshTimer);
         clearTimeout(sat.digitTimer);
         clearTimeout(sat.prefetchTimer);
-        clearTimeout(sat.switchFallbackTimer);
         clearTimeout(sat.iosStallTimer);
         sat.prefetchedTune = null;
         if (sat.tuneAbort) {
@@ -282,7 +279,6 @@
         sat.clockTimer = null;
         sat.agcTimer = null;
         sat.guideRefreshTimer = null;
-        sat.switchFallbackTimer = null;
         sat.iosStallTimer = null;
     }
 
@@ -332,7 +328,6 @@
             }
         } catch {
             // Keep existing guideData/channels intact on transient refresh errors so live surfing doesn't break
-            if (!sat.guideData) sat.channels = [];
         }
     }
 
@@ -881,14 +876,14 @@
                 </div>
 
                 <!-- Retro Satellite Guide Chrome -->
-                <div class="nf-sat-guide-layer" id="nf-sat-guide-layer">
+                <div class="nf-sat-guide-layer">
                     <div class="nf-sat-topbar">
                         <div class="nf-sat-brand-group">
                             <span class="nf-sat-guide-logo">SAT GUIDE <span class="nf-sat-hd-tag">HD</span></span>
                             <span class="nf-sat-clock" id="nf-sat-clock">${fmtClock(new Date())}</span>
                             ${season ? `<button class="nf-sat-season-pill" id="nf-sat-season-jump" style="border-color:${esc(season.color)};color:${esc(season.color)};" title="Jump to Ch ${season.channelNumber} (${esc(season.label)})" type="button">${esc(season.label)}</button>` : ''}
                         </div>
-                        <div class="nf-sat-cat-tabs" id="nf-sat-cat-tabs">
+                        <div class="nf-sat-cat-tabs">
                             ${cats.map(c => `<button class="nf-sat-cat-tab ${c === sat.filteredCategory ? 'active' : ''}" data-sat-cat="${esc(c)}" type="button">${esc(c)}</button>`).join('')}
                         </div>
                         <div class="nf-sat-top-actions">
@@ -908,7 +903,7 @@
                     </div>
 
                     <!-- Mobile Channel Surfing Remote & Quick Filter (shown <= 860px) -->
-                    <div class="nf-sat-mobile-remote" id="nf-sat-mobile-remote">
+                    <div class="nf-sat-mobile-remote">
                         <div class="nf-sat-mob-surf-row">
                             <button class="nf-sat-mob-step" id="nf-sat-mob-ch-down" type="button" aria-label="Previous Channel">&#9664; CH -</button>
                             <button class="nf-sat-mob-now" id="nf-sat-mob-now" type="button" title="Tap for Full Screen">
@@ -925,7 +920,7 @@
                     <div class="nf-sat-grid-wrap ${sat.mobileView === 'grid' ? 'mobile-grid-mode' : ''}" id="nf-sat-grid-wrap"></div>
 
                     <!-- Mobile Live TV Bottom Navigation Bar (matches main Stream UI bottom nav!) -->
-                    <nav class="nf-sat-mob-bnav" id="nf-sat-mob-bnav" aria-label="Live TV Controls">
+                    <nav class="nf-sat-mob-bnav" aria-label="Live TV Controls">
                         <button class="nf-sat-bnav-btn ${sat.captionsEnabled ? 'cc-on' : ''}" id="nf-sat-mob-cc" type="button">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 10a2.5 2.5 0 1 0 0 4"/><path d="M16 10a2.5 2.5 0 1 0 0 4"/></svg>
                             <span class="nf-sat-bnav-lbl">${sat.captionsEnabled ? 'CC: ON' : 'CC: OFF'}</span>
@@ -1064,7 +1059,7 @@
         const list = getFilteredChannels();
         wrap.classList.toggle('mobile-grid-mode', sat.mobileView === 'grid');
         wrap.innerHTML = `
-            <div class="nf-sat-mobile-cards" id="nf-sat-mobile-cards">
+            <div class="nf-sat-mobile-cards">
                 ${list.length ? list.map(ch => {
                     const isSel = ch.id === sat.selectedChannelId;
                     const isTuned = ch.id === sat.tunedChannelId;
@@ -1112,7 +1107,7 @@
                         ${slots.map(s => `<div class="nf-sat-time-slot">${esc(s)}</div>`).join('')}
                     </div>
                 </div>
-                <div class="nf-sat-rows" id="nf-sat-rows">
+                <div class="nf-sat-rows">
                     <div class="nf-sat-now-line" style="left:calc(168px + (100% - 168px) * ${nowPct / 100});"></div>
                     ${list.map(ch => {
                         const isSel = ch.id === sat.selectedChannelId;
@@ -1564,9 +1559,7 @@
     }
 
     function stopActiveVideo(clearSrc = true) {
-        clearTimeout(sat.switchFallbackTimer);
         clearTimeout(sat.iosStallTimer);
-        sat.switchFallbackTimer = null;
         sat.iosStallTimer = null;
         if (sat.hlsInstance) {
             try { sat.hlsInstance.destroy(); } catch { /* ignore */ }
@@ -1645,7 +1638,6 @@
                 sat.prefetchedTune = null;
                 if (pf && pf.current && (pf.current.remainingSec || 0) > elapsedSec + 3) {
                     data = pf;
-                    data.current.offsetSec = (data.current.offsetSec || 0) + elapsedSec;
                     data.current.remainingSec = Math.max(1, (data.current.remainingSec || 30) - elapsedSec);
                     if (data.current.playback) {
                         data.current.playback.offsetSec = (data.current.playback.offsetSec || 0) + elapsedSec;
@@ -1803,10 +1795,6 @@
     }
 
     function applyTunedBroadcast(data) {
-        if (!sat.open) {
-            stopActiveVideo(true);
-            return;
-        }
         const video = document.getElementById('nf-sat-video');
         const bumper = document.getElementById('nf-sat-bumper');
         const bug = document.getElementById('nf-sat-bug');
@@ -2075,10 +2063,6 @@
     }
 
     function attachSeekAndPlay(video, offsetSec, shouldSeek, opts = {}) {
-        if (!sat.open) {
-            stopActiveVideo(true);
-            return;
-        }
         const skipLoad = !!(opts && opts.skipLoad);
         const iosHlsRemux = !!(opts && opts.iosHlsRemux);
         const isSharedStream = !!(opts && opts.sharedStream);
@@ -2107,9 +2091,7 @@
             if (!isCurrent()) return;
             if (switched) return;
             switched = true;
-            clearTimeout(sat.switchFallbackTimer);
             clearTimeout(sat.iosStallTimer);
-            sat.switchFallbackTimer = null;
             sat.iosStallTimer = null;
             if (videoBox) videoBox.classList.remove('switching');
             triggerBroadcastFadeIn(0.48);
@@ -2235,12 +2217,10 @@
                 if (!pb.iosNeedsTranscode && !pb._iosForceH264) {
                     pb._iosForceH264 = true;
                     applyTunedBroadcast(sat.tuneData);
-                    return;
                 }
             } else if (pb.directPlay) {
                 pb.directPlay = false;
                 applyTunedBroadcast(sat.tuneData);
-                return;
             }
         };
 
