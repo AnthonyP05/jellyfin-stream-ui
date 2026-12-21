@@ -70,10 +70,8 @@ public class LiveTvController : ControllerBase
             (resolvedChannelId, commEnabled, segKey) =>
             {
                 var target = _broadcastSchedule.ResolveSharedStreamTarget(resolvedChannelId, now, commEnabled);
-                var url = $"/StreamUI/tv/stream/{Uri.EscapeDataString(resolvedChannelId)}/live.m3u8"
+                return $"/StreamUI/tv/stream/{Uri.EscapeDataString(resolvedChannelId)}/live.m3u8"
                     + StreamLinkQuery(resolvedChannelId, commEnabled, segKey, StreamLinkExpiry(target, segKey, now));
-                var activeBase = _liveStreams.GetActiveSessionBaseOffset(resolvedChannelId, commEnabled, segKey);
-                return (url, activeBase);
             });
         if (result is null)
         {

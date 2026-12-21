@@ -166,10 +166,10 @@ public sealed class LiveChannelStreamService : IDisposable
     }
 
     /// <summary>
-    /// Returns the media offset (in seconds) at which the running shared session for this channel &amp; segment started,
-    /// or null when there is none.
+    /// The media offset (in seconds) at which the running shared session for this channel &amp; segment started, or null
+    /// when there is none. For tests.
     /// </summary>
-    public double? GetActiveSessionBaseOffset(string channelId, bool commercialsEnabled, string segmentKey)
+    internal double? GetSessionOffset(string channelId, bool commercialsEnabled, string segmentKey)
     {
         lock (_sync)
         {

@@ -41,7 +41,7 @@ public static class ScheduleWalk
             utc,
             index => (index, "signed"),
             commercials,
-            (id, ads, key) => ($"{id}|{(ads ? 1 : 0)}|{key}", null));
+            (id, ads, key) => $"{id}|{(ads ? 1 : 0)}|{key}");
         return response is null ? null : JsonSerializer.SerializeToNode(response);
     }
 

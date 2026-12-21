@@ -383,7 +383,7 @@ public class BroadcastScheduleService
         DateTime utcNow,
         Func<int, (long Exp, string Sig)> signCommercial,
         bool? commercialsOverride,
-        Func<string, bool, string, (string Url, double? ActiveBaseOffset)> buildSharedStream)
+        Func<string, bool, string, string> buildSharedStreamUrl)
     {
         var (_, clock, catalog, breaks, planner) = OpenLineup(commercialsOverride);
         var ch = FindChannel(catalog.Channels, channelId)?.For(SeasonInfo.For(clock.BroadcastDate(utcNow)));
@@ -434,12 +434,7 @@ public class BroadcastScheduleService
         object? sharedStream = null;
         if (sharedSegmentKey is not null)
         {
-            var (url, activeBaseOffset) = buildSharedStream(ch.Id, breaks.On, sharedSegmentKey);
-            sharedStream = new
-            {
-                url,
-                baseOffsetSec = activeBaseOffset ?? offsetSec
-            };
+            sharedStream = new { url = buildSharedStreamUrl(ch.Id, breaks.On, sharedSegmentKey) };
         }
 
         return new

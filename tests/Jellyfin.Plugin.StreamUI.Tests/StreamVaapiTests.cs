@@ -18,7 +18,7 @@ public class StreamVaapiTests(FakeEncoder encoder)
         Assert.Equal(PlaylistStatus.Ready, (await tv.Watch("ch-1")).Status);
 
         // The second attempt asked the schedule again instead of reusing the offset of the failed one
-        Assert.Equal(101, tv.Service.GetActiveSessionBaseOffset("ch-1", true, "segment-1"));
+        Assert.Equal(101, tv.Service.GetSessionOffset("ch-1", true, "segment-1"));
     }
 
     [UnixFact]
