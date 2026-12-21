@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Mime;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.StreamUI.Services;
@@ -17,8 +16,7 @@ namespace Jellyfin.Plugin.StreamUI.Api;
 
 /// <summary>
 /// The Stream UI HTTP API under /StreamUI: embedded assets, public UI configuration, the full catalog with the
-/// U.S. Top 10, trailers, next episode, Continue Watching removal, and the Live TV guide, tuning, shared HLS
-/// streams and commercial clips.
+/// U.S. Top 10, trailers, next episode and Continue Watching removal. Live TV is in <see cref="LiveTvController"/>.
 /// </summary>
 [ApiController]
 [Route("StreamUI")]
@@ -38,8 +36,6 @@ public class StreamUiController : ControllerBase
     private readonly ILibraryManager _libraryManager;
     private readonly IUserManager _userManager;
     private readonly IUserDataManager _userDataManager;
-    private readonly BroadcastScheduleService _broadcastSchedule;
-    private readonly LiveChannelStreamService _liveStreams;
     private readonly Top10Service _top10Service;
 
     /// <summary>
@@ -49,15 +45,11 @@ public class StreamUiController : ControllerBase
         ILibraryManager libraryManager,
         IUserManager userManager,
         IUserDataManager userDataManager,
-        BroadcastScheduleService broadcastSchedule,
-        LiveChannelStreamService liveStreams,
         Top10Service top10Service)
     {
         _libraryManager = libraryManager;
         _userManager = userManager;
         _userDataManager = userDataManager;
-        _broadcastSchedule = broadcastSchedule;
-        _liveStreams = liveStreams;
         _top10Service = top10Service;
     }
 
