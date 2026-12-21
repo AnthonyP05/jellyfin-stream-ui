@@ -16,6 +16,18 @@
     const EQ_ON = { preGain: 1.8, dialogueGain: 2.5, compressorRatio: 8, makeupGain: 1.45, limiterRatio: 20 };
     const EQ_OFF = { preGain: 1.0, dialogueGain: 0, compressorRatio: 1, makeupGain: 1.0, limiterRatio: 1 };
 
+    const GUIDE_REFRESH_MS = 25000;
+
+    // Evaluated once: the user agent and touch support do not change during the page's life
+    const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent || '')
+        || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+
+    // Built once (toLocaleTimeString() builds a formatter on every call; the output is the same)
+    const TIME_FMT = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+    const CLOCK_FMT = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
+    const FINE_POINTER_QUERY = window.matchMedia ? window.matchMedia('(pointer: fine)') : null;
+
     const PILL_TAP_FOR_SOUND = '&#128263; Tap for Sound';
     const PILL_TAP_TO_PLAY = '&#9654; Tap to Play';
 
@@ -50,6 +62,7 @@
         muted: false,
         autoMutedByBrowser: false,
         osdTimer: null,
+        osdPulsedAt: 0,
         segmentTimer: null,
         fadeOutTimer: null,
         clockTimer: null,
@@ -63,6 +76,10 @@
         burnInFallbackItemId: null,
         mobileView: 'cards', // 'cards' | 'grid' on <= 860px mobile
         searchQuery: '',
+        searchTimer: null,
+        guideFetchedAt: 0,
+        cueCache: new Map(),
+        hlsLoading: false,
         digitBuffer: '',
         digitTimer: null,
         tuneAbort: null,
@@ -80,11 +97,12 @@
     function fmtTime(value) {
         if (!value) return '';
         const d = new Date(value);
-        return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        // Intl.DateTimeFormat throws on an invalid date where toLocaleTimeString() returned this text
+        return isNaN(d.getTime()) ? 'Invalid Date' : TIME_FMT.format(d);
     }
 
     function fmtClock(d) {
-        return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+        return CLOCK_FMT.format(d);
     }
 
     // Left edge of the "now" line: the 168px channel column plus pct of the programme track
@@ -127,6 +145,7 @@
         document.body.appendChild(el);
 
         document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('visibilitychange', onVisibilityChange);
     }
 
     function onKeyDown(e) {
@@ -223,9 +242,10 @@
         `;
         requestAnimationFrame(() => root.classList.add('open'));
 
-        // Preload self-hosted hls.light.min.js in parallel with /tv/guide on non-iOS browsers
-        const hlsPreload = isIosDevice() ? Promise.resolve(null) : ensureHlsLib();
-        await Promise.all([refreshGuide(), hlsPreload]);
+        // Load self-hosted hls.light.min.js (not used on iOS) while the guide loads. The guide is rendered as soon
+        // as it arrives; tuneChannel() waits for hls.js before it asks for a tune.
+        if (!IS_IOS) ensureHlsLib();
+        await refreshGuide();
         if (!sat.open) return;
 
         if (!sat.channels.length) {
@@ -245,14 +265,9 @@
 
         renderShell();
         startClock();
-        sat.guideRefreshTimer = setInterval(async () => {
-            if (sat.open && sat.mode === 'guide') {
-                await refreshGuide();
-                renderEpgGrid();
-                renderInfoPanel();
-                if (sat.tuneData) syncTunedCardFromTuneData(sat.tuneData);
-            }
-        }, 25000);
+        sat.guideRefreshTimer = setInterval(() => {
+            if (sat.open && sat.mode === 'guide' && !document.hidden) refreshGuideAndRender();
+        }, GUIDE_REFRESH_MS);
         await tuneChannel(sat.selectedChannelId, sat.mode === 'fullscreen');
     }
 
@@ -295,16 +310,19 @@
         clearInterval(sat.guideRefreshTimer);
         clearTimeout(sat.digitTimer);
         clearTimeout(sat.prefetchTimer);
+        clearTimeout(sat.searchTimer);
         sat.prefetchedTune = null;
         if (sat.tuneAbort) {
             sat.tuneAbort.abort();
             sat.tuneAbort = null;
         }
         sat.osdTimer = null;
+        sat.osdPulsedAt = 0;
         sat.segmentTimer = null;
         sat.fadeOutTimer = null;
         sat.clockTimer = null;
         sat.guideRefreshTimer = null;
+        sat.searchTimer = null;
     }
 
     function startClock() {
@@ -329,8 +347,8 @@
 
     function syncNowLineAndAiring() {
         if (!sat.guideData) return;
-        const winStart = new Date(sat.guideData.windowStartUtc).getTime();
-        const winEnd = new Date(sat.guideData.windowEndUtc).getTime();
+        const winStart = sat.guideData._winStartMs;
+        const winEnd = sat.guideData._winEndMs;
         const nowMs = Date.now();
         const pct = Math.min(100, Math.max(0, ((nowMs - winStart) / Math.max(1, winEnd - winStart)) * 100));
         const nowLine = document.querySelector('.nf-sat-now-line');
@@ -344,12 +362,43 @@
         });
     }
 
+    async function refreshGuideAndRender() {
+        await refreshGuide();
+        renderEpgGrid();
+        renderInfoPanel();
+        if (sat.tuneData) syncTunedCardFromTuneData(sat.tuneData);
+    }
+
+    // The periodic guide refresh is skipped while the tab is hidden; catch up once when it is shown again
+    function onVisibilityChange() {
+        if (document.hidden || !sat.open || sat.mode !== 'guide' || !sat.guideRefreshTimer) return;
+        if (Date.now() - sat.guideFetchedAt >= GUIDE_REFRESH_MS) refreshGuideAndRender();
+    }
+
+    // Parse the guide's ISO times once per fetch instead of on every render
+    function prepareGuideTimes(data) {
+        data._winStartMs = new Date(data.windowStartUtc).getTime();
+        data._winEndMs = new Date(data.windowEndUtc).getTime();
+        data.channels.forEach(ch => {
+            if (!ch || !Array.isArray(ch.programs)) return;
+            ch.programs.forEach(p => {
+                if (!p) return;
+                p._startMs = new Date(p.clampedStartUtc).getTime();
+                p._endMs = new Date(p.clampedEndUtc).getTime();
+                // Unclamped start (startUtc || clampedStartUtc), used to find the next programme
+                p._nextStartMs = p.startUtc ? new Date(p.startUtc).getTime() : p._startMs;
+            });
+        });
+    }
+
     async function refreshGuide() {
+        sat.guideFetchedAt = Date.now();
         try {
             const data = await sat.deps.apiFetch(`/StreamUI/tv/guide?hours=4&commercials=${sat.commercialsEnabled ? 'true' : 'false'}`, { cache: 'no-store' });
             if (data && Array.isArray(data.channels)) {
                 sat.guideData = data;
                 sat.channels = data.channels;
+                prepareGuideTimes(data);
             }
         } catch {
             // Keep existing guideData/channels intact on transient refresh errors so live surfing doesn't break
@@ -412,15 +461,10 @@
     // ----------------------------------------------------------------------
     // Real-Time Broadcast Audio Equalizer / Loudness Normalizer (Web Audio AGC)
     // ----------------------------------------------------------------------
-    function isIosDevice() {
-        return /iPad|iPhone|iPod/.test(navigator.userAgent || '')
-            || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
-    }
-
     function ensureAudioEq(video) {
         if (!video) return;
         // iOS WebKit has a known bug where AudioContext.createMediaElementSource() silences/stalls native HLS (.m3u8) streams.
-        if (isIosDevice()) return;
+        if (IS_IOS) return;
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
 
@@ -685,6 +729,8 @@
     }
 
     function renderCaptionCueForTime() {
+        // Runs on every timeupdate: nothing to show and nothing shown means nothing to do
+        if ((!sat.captionsEnabled || !sat.captionCues.length) && sat.captionLastHtml === '') return;
         const box = document.getElementById('nf-sat-cc-overlay');
         if (!box) return;
         const video = document.getElementById('nf-sat-video');
@@ -742,14 +788,20 @@
         const token = ++sat.captionFetchToken;
         const targetChannelId = data.channel && data.channel.id;
         const msId = pb.mediaSourceId || pb.itemId;
+        const cacheKey = `${pb.itemId}|${msId}|${sub.index}`;
         try {
-            const rawVtt = await sat.deps.apiFetchText(`/Videos/${pb.itemId}/${msId}/Subtitles/${sub.index}/0/Stream.vtt`);
+            // Parsed cues are reused when the same episode comes back (after a break, or on a CC toggle)
+            let cues = sat.cueCache.get(cacheKey) || null;
+            const rawVtt = cues ? null : await sat.deps.apiFetchText(`/Videos/${pb.itemId}/${msId}/Subtitles/${sub.index}/0/Stream.vtt`);
             if (token !== sat.captionFetchToken || !sat.open || !sat.captionsEnabled || (targetChannelId && sat.tunedChannelId !== targetChannelId)) return;
 
-            const cues = parseWebVttCues(rawVtt);
-            if (!cues.length) {
-                throw new Error('Empty WebVTT');
+            if (!cues) {
+                cues = parseWebVttCues(rawVtt);
+                if (!cues.length) {
+                    throw new Error('Empty WebVTT');
+                }
             }
+            rememberCues(cacheKey, cues);
             sat.captionCues = cues;
             sat.captionDirectPlay = !!usedDirectPlay;
             sat.captionBaseOffsetSec = Number(pb.offsetSec || 0);
@@ -763,6 +815,13 @@
                 }
             }
         }
+    }
+
+    // Keeps the two most recently used cue lists
+    function rememberCues(key, cues) {
+        sat.cueCache.delete(key);
+        sat.cueCache.set(key, cues);
+        if (sat.cueCache.size > 2) sat.cueCache.delete(sat.cueCache.keys().next().value);
     }
 
     function toggleCaptions() {
@@ -841,7 +900,7 @@
 
         const cats = getCategories();
         const season = sat.guideData && sat.guideData.season && sat.guideData.season.enabled ? sat.guideData.season : null;
-        const iosClass = isIosDevice() ? 'is-ios' : '';
+        const iosClass = IS_IOS ? 'is-ios' : '';
         root.innerHTML = `
             <div class="nf-sat-shell ${iosClass}" id="nf-sat-shell">
                 <!-- Persistent Video Stage (PiP inside Guide OR Full-Screen Live TV!) -->
@@ -1015,11 +1074,12 @@
         const ch = sat.channels.find(c => c.id === sat.selectedChannelId) || sat.channels[0];
         if (!ch) return;
 
+        const nowMs = Date.now();
         const isSameTuned = sat.tuneData && sat.tuneData.channel && sat.tuneData.channel.id === ch.id;
         const now = (isSameTuned && sat.tuneData.current) || ch.nowPlaying;
         const isComm = now && now.isCommercial;
         const title = now ? now.title : ch.name;
-        const upNext = (isSameTuned && sat.tuneData.upNext) || (ch.programs && ch.programs.find(p => new Date(p.startUtc).getTime() > Date.now()));
+        const upNext = (isSameTuned && sat.tuneData.upNext) || (ch.programs && ch.programs.find(p => p.startUtc && p._nextStartMs > nowMs));
         const epLine = now && (now.episodeCode || now.episodeTitle)
             ? `${now.episodeCode ? esc(now.episodeCode) + ' &bull; ' : ''}${esc(now.episodeTitle || '')}`
             : (isComm && upNext ? `Up Next: ${esc(upNext.title)}${upNext.episodeCode ? ' (' + esc(upNext.episodeCode) + ')' : ''}` : '');
@@ -1060,8 +1120,8 @@
         const wrap = document.getElementById('nf-sat-grid-wrap');
         if (!wrap || !sat.guideData) return;
 
-        const winStart = new Date(sat.guideData.windowStartUtc).getTime();
-        const winEnd = new Date(sat.guideData.windowEndUtc).getTime();
+        const winStart = sat.guideData._winStartMs;
+        const winEnd = sat.guideData._winEndMs;
         const winSpan = Math.max(1, winEnd - winStart);
         const nowMs = Date.now();
         const nowPct = Math.min(100, Math.max(0, ((nowMs - winStart) / winSpan) * 100));
@@ -1081,7 +1141,7 @@
                     const progs = ch.programs || [];
                     // The server sends nowPlaying whenever the channel has any segment in the window
                     const nowProg = ch.nowPlaying;
-                    const nextProg = progs.find(p => new Date(p.startUtc || p.clampedStartUtc).getTime() > nowMs);
+                    const nextProg = progs.find(p => p._nextStartMs > nowMs);
                     const pct = nowProg && typeof nowProg.progressPct === 'number' ? Math.round(nowProg.progressPct) : 0;
                     const epBits = nowProg && (nowProg.episodeCode || nowProg.episodeTitle)
                         ? `${nowProg.episodeCode ? esc(nowProg.episodeCode) : ''}${nowProg.episodeCode && nowProg.episodeTitle ? ' • ' : ''}${nowProg.episodeTitle ? esc(nowProg.episodeTitle) : ''}`
@@ -1102,7 +1162,7 @@
                                     <div class="nf-sat-progress"><div class="nf-sat-progress-fill" style="width:${pct}%"></div></div>
                                     ${nowProg && nowProg.endUtc ? `<span class="nf-sat-mcard-end">until ${fmtTime(nowProg.endUtc)}</span>` : ''}
                                 </div>
-                                ${nextProg ? `<div class="nf-sat-mcard-next">Next ${fmtTime(nextProg.startUtc || nextProg.clampedStartUtc)}: ${esc(nextProg.title)}</div>` : ''}
+                                ${nextProg ? `<div class="nf-sat-mcard-next">Next ${fmtTime(nextProg._nextStartMs)}: ${esc(nextProg.title)}</div>` : ''}
                             </div>
                         </button>
                     `;
@@ -1130,8 +1190,8 @@
                                 </button>
                                 <div class="nf-sat-prog-track">
                                     ${progs.map(p => {
-                                        const ps = new Date(p.clampedStartUtc).getTime();
-                                        const pe = new Date(p.clampedEndUtc).getTime();
+                                        const ps = p._startMs;
+                                        const pe = p._endMs;
                                         const leftPct = Math.max(0, ((ps - winStart) / winSpan) * 100);
                                         const widthPct = Math.max(0.4, ((pe - ps) / winSpan) * 100);
                                         const isAiring = ps <= nowMs && pe > nowMs;
@@ -1250,7 +1310,12 @@
         });
         document.getElementById('nf-sat-mob-search')?.addEventListener('input', (e) => {
             sat.searchQuery = e.target.value || '';
-            renderEpgGrid();
+            // Rebuild the grid once typing pauses instead of on every keystroke
+            clearTimeout(sat.searchTimer);
+            sat.searchTimer = setTimeout(() => {
+                sat.searchTimer = null;
+                renderEpgGrid();
+            }, 120);
         });
         document.getElementById('nf-sat-season-jump')?.addEventListener('click', () => {
             const seasonNumber = sat.guideData && sat.guideData.season && sat.guideData.season.channelNumber;
@@ -1326,7 +1391,8 @@
             toggleOsd();
         });
         stage?.addEventListener('mousemove', () => {
-            if (sat.mode === 'fullscreen' && window.matchMedia('(pointer: fine)').matches) {
+            // Mouse moves come in bursts; re-arming the OSD hide timer every 250 ms is enough
+            if (sat.mode === 'fullscreen' && FINE_POINTER_QUERY && FINE_POINTER_QUERY.matches && Date.now() - sat.osdPulsedAt >= 250) {
                 pulseOsd();
             }
         });
@@ -1472,6 +1538,7 @@
         const osd = document.getElementById('nf-sat-osd');
         clearTimeout(sat.osdTimer);
         sat.osdTimer = null;
+        sat.osdPulsedAt = 0;
         if (osd) osd.classList.remove('visible');
     }
 
@@ -1488,6 +1555,7 @@
     function pulseOsd() {
         const osd = document.getElementById('nf-sat-osd');
         if (!osd) return;
+        sat.osdPulsedAt = Date.now();
         osd.classList.add('visible');
         clearTimeout(sat.osdTimer);
         sat.osdTimer = setTimeout(() => osd.classList.remove('visible'), 4600);
@@ -1525,12 +1593,16 @@
     function ensureHlsLib() {
         if (window.Hls) return Promise.resolve(window.Hls);
         if (sat.hlsLoadPromise) return sat.hlsLoadPromise;
+        sat.hlsLoading = true;
         sat.hlsLoadPromise = new Promise((resolve) => {
             const base = (sat.deps && sat.deps.getServerBase) ? sat.deps.getServerBase() : '';
             const s = document.createElement('script');
             s.src = `${base}/StreamUI/assets/hls.light.min.js`;
             s.async = true;
-            const done = () => resolve(window.Hls || null);
+            const done = () => {
+                sat.hlsLoading = false;
+                resolve(window.Hls || null);
+            };
             s.onload = done;
             s.onerror = done;
             document.head.appendChild(s);
@@ -1612,6 +1684,12 @@
         }
 
         try {
+            if (sat.hlsLoading) {
+                // Only while open() is still loading hls.js: the tune then plays exactly as it did when open()
+                // waited for hls.js before rendering the guide
+                await sat.hlsLoadPromise;
+                if (!sat.open || controller.signal.aborted) return;
+            }
             let data = null;
             // Use pre-fetched next-channel tune JSON when fresh (< 8s) for ZERO network round-trip on channel surf!
             if (sat.prefetchedTune
@@ -1678,9 +1756,7 @@
         if (!cachedCh) return;
         const nowMs = Date.now();
         const cachedNow = (cachedCh.programs || []).find(p => {
-            const ps = new Date(p.clampedStartUtc).getTime();
-            const pe = new Date(p.clampedEndUtc).getTime();
-            return ps <= nowMs && pe > nowMs;
+            return p._startMs <= nowMs && p._endMs > nowMs;
         }) || cachedCh.nowPlaying;
 
         const titleMismatch = !cachedNow
@@ -1736,7 +1812,7 @@
     function attachSharedHlsStream(video, sharedUrl, cur) {
         sat.usingServerEq = true;
         applyAudioEqMode();
-        if (isIosDevice()) {
+        if (IS_IOS) {
             video.src = sharedUrl;
             attachSeekAndPlay(video, 0, false, { sharedStream: true });
             return true;
@@ -1918,7 +1994,7 @@
 
         const prefSub = pickPreferredSubtitle(pb);
         const burnInSubs = !!(sat.captionsEnabled && prefSub && (!prefSub.isText || sat.burnInFallbackItemId === pb.itemId));
-        const ios = isIosDevice();
+        const ios = IS_IOS;
 
         // Shared on-demand per-channel HLS stream with server-side broadcast audio EQ:
         // Used on ALL devices (iOS, Android, tablets, Desktop) when Vol EQ is ON and no image subtitle burn-in is needed!
@@ -2132,7 +2208,7 @@
                 renderStationBumperCard(sat.tuneData);
                 return;
             }
-            if (isIosDevice()) {
+            if (IS_IOS) {
                 if (pb.iosDirectPlay) {
                     pb.iosDirectPlay = false;
                     applyTunedBroadcast(sat.tuneData);
@@ -2171,7 +2247,7 @@
             video.load();
             // On iOS Safari, invoking play() immediately after load() keeps the media element actively loading HLS
             // instead of stalling at HAVE_NOTHING waiting for loadedmetadata!
-            if (isIosDevice()) {
+            if (IS_IOS) {
                 attemptPlay();
             }
         }
