@@ -180,11 +180,11 @@
         };
 
         if (pref.audioIndex !== undefined && pref.audioIndex !== null) {
-            const audioSel = activePage.querySelector('select.selectAudio, select[data-type="audio"], .selectAudioContainer select');
+            const audioSel = activePage.querySelector('select.selectAudio, .selectAudioContainer select');
             pickOption(audioSel, pref.audioIndex, pref.audioLang, pref.audioLabel);
         }
         if (pref.subIndex !== undefined && pref.subIndex !== null) {
-            const subSel = activePage.querySelector('select.selectSubtitles, select[data-type="subtitle"], .selectSubtitlesContainer select');
+            const subSel = activePage.querySelector('select.selectSubtitles, .selectSubtitlesContainer select');
             if (String(pref.subIndex) === '-1') {
                 pickOption(subSel, '-1', 'off', 'Off');
             } else {
@@ -978,7 +978,7 @@
                 const activePage = document.querySelector('#reactRoot .page:not(.hide)') || document.getElementById('reactRoot');
                 if (activePage) {
                     const btn = (resume
-                        ? (activePage.querySelector('button.btnResume:not(.hide)') || activePage.querySelector('button[data-action="resume"]:not(.hide)'))
+                        ? activePage.querySelector('button[data-action="resume"]:not(.hide)')
                         : null)
                         || activePage.querySelector('button.btnPlay:not(.hide)')
                         || activePage.querySelector('button[data-action="play"]:not(.hide)');
@@ -1062,7 +1062,7 @@
 
     function exitVideoPlayerToShell() {
         if (!getCurrentRoute().includes('/video')) return;
-        const backBtn = document.querySelector('.videoOsdPage button.headerBackButton, #reactRoot button.headerBackButton, .videoOsdPage button[title="Back"], .videoOsdPage .btnBack');
+        const backBtn = document.querySelector('#reactRoot button.headerBackButton');
         if (backBtn) {
             backBtn.click();
         } else {
@@ -1110,7 +1110,7 @@
                 return;
             }
 
-            const activeVideo = document.querySelector('#reactRoot video, video.htmlvideoplayer');
+            const activeVideo = document.querySelector('video.htmlvideoplayer');
             if (activeVideo) {
                 attachIosFullscreenExitHook(activeVideo);
             }
