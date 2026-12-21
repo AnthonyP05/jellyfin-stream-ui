@@ -1955,8 +1955,11 @@
         document.documentElement.classList.add('sui-active');
         document.body.classList.add('sui-active');
         document.body.classList.remove('sui-from-shell');
+        const wasActive = state.active;
         state.active = true;
         syncBackSentinel();
+        // Hero auto-advance is stopped while the shell is hidden; resume it when a kept hero becomes visible again
+        if (!wasActive && document.getElementById('sui-hero')) scheduleHeroAutoScroll();
     }
 
     function deactivateShellForNativeNavigation() {
@@ -1970,6 +1973,8 @@
         document.documentElement.classList.remove('sui-active');
         document.body.classList.remove('sui-active');
         document.body.classList.remove('sui-modal-open');
+        // After the Live TV close above (its onClose restarts the timer); activateShell starts it again
+        clearTimeout(state.heroAutoTimer);
         state.active = false;
         syncBackSentinel();
     }
@@ -2262,6 +2267,7 @@
                 syncBackSentinel();
                 if (state.active && state.heroPool[state.heroIndex]) {
                     scheduleHeroTrailer(state.heroPool[state.heroIndex], false);
+                    if (document.getElementById('sui-hero')) scheduleHeroAutoScroll();
                 }
             }
         }, 'guide');
@@ -2822,25 +2828,6 @@
             scheduleHeroTrailer(item, true);
         });
 
-        const swapHeroOnly = () => {
-            clearHeroTrailer();
-            clearTimeout(state.heroAutoTimer);
-            const nextHero = state.heroPool[state.heroIndex];
-            const currentHeroEl = document.getElementById('sui-hero');
-            if (!nextHero || !currentHeroEl) {
-                renderMainContent();
-                return;
-            }
-            const temp = document.createElement('div');
-            temp.innerHTML = renderHeroSection(nextHero);
-            const replacement = temp.firstElementChild;
-            if (replacement) {
-                currentHeroEl.replaceWith(replacement);
-                wireHeroEvents(nextHero);
-                scheduleHeroTrailer(nextHero, false);
-            }
-        };
-
         document.getElementById('sui-hero-prev')?.addEventListener('click', () => {
             state.heroIndex = (state.heroIndex - 1 + state.heroPool.length) % state.heroPool.length;
             swapHeroOnly();
@@ -2894,12 +2881,34 @@
         scheduleHeroAutoScroll();
     }
 
+    // Replaces only the hero with state.heroPool[state.heroIndex] (prev/next, dots, swipe and auto-advance)
+    function swapHeroOnly() {
+        clearHeroTrailer();
+        clearTimeout(state.heroAutoTimer);
+        const nextHero = state.heroPool[state.heroIndex];
+        const currentHeroEl = document.getElementById('sui-hero');
+        if (!nextHero || !currentHeroEl) {
+            renderMainContent();
+            return;
+        }
+        const temp = document.createElement('div');
+        temp.innerHTML = renderHeroSection(nextHero);
+        const replacement = temp.firstElementChild;
+        if (replacement) {
+            currentHeroEl.replaceWith(replacement);
+            wireHeroEvents(nextHero);
+            scheduleHeroTrailer(nextHero, false);
+        }
+    }
+
     function scheduleHeroAutoScroll() {
         clearTimeout(state.heroAutoTimer);
         if (state.heroPool.length <= 1) return;
         const scheduleNextTick = () => {
             clearTimeout(state.heroAutoTimer);
             state.heroAutoTimer = setTimeout(() => {
+                // The hero is gone (another page is shown): stop; the next render that shows a hero restarts the timer
+                if (!document.getElementById('sui-hero')) return;
                 const root = document.getElementById('sui-root');
                 const isBusy = !state.active
                     || state.heroHovering
