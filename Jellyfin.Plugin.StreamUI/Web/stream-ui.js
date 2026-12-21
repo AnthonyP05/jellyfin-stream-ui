@@ -335,6 +335,7 @@
             wasOnVideo: false,
             playedFromShell: false,
             returnedFromVideoAt: 0,
+            myListRowStale: false,   // My List changed while the details covered Home
             returnModalState: null, // { itemId, seasonId } to restore Show Detail + Season when returning from playback
             uiHistoryDepth: 0,
             pendingAutoPlay: false,
@@ -1621,7 +1622,9 @@
             popAnim(btnEl);
             if (state.section === 'mylist') {
                 renderMainContent();
-            } else if (state.section === 'home' && !state.selectedGenre && !state.modalItem) {
+            } else if (state.modalItem) {
+                state.myListRowStale = true; // closeModal() refreshes the row
+            } else {
                 refreshHomeMyListRow();
             }
         } catch {
@@ -1664,6 +1667,13 @@
         }
     }
 
+    // "Resume S1:E3" on the hero's play button depends on Continue Watching
+    function refreshHeroPlayLabel() {
+        const btn = document.getElementById('sui-hero-play');
+        const item = state.heroPool[state.heroIndex];
+        if (btn && item) btn.innerHTML = playLabelHtml(getPlayCtaInfo(item).label);
+    }
+
     function refreshHomeContinueWatchingRow() {
         if (state.section !== 'home' || state.selectedGenre) return;
         const existingRow = document.querySelector('.sui-row[data-cw-row="1"]');
@@ -1679,6 +1689,7 @@
     }
 
     function refreshHomeMyListRow() {
+        if (state.section !== 'home' || state.selectedGenre) return;
         const existingRow = document.querySelector('.sui-row[data-mylist-row="1"]');
         const favs = state.items.filter(i => state.favoriteIds.has(i.Id));
         if (!favs.length) {
@@ -1770,6 +1781,7 @@
                     }
                 }
                 refreshHomeContinueWatchingRow();
+                refreshHeroPlayLabel();
             });
         } catch {
             showToast('Could not update watched state');
@@ -1788,7 +1800,8 @@
             state.continueItems = state.continueItems.filter(c => c.Id !== item.Id && (!item.SeriesId || c.SeriesId !== item.SeriesId));
             hideHoverPortal(true);
             showToast(`Removed "${item.SeriesName || item.Name}" from Continue Watching`);
-            renderMainContent();
+            refreshHomeContinueWatchingRow();
+            refreshHeroPlayLabel();
         } catch {
             showToast('Could not remove item from Continue Watching');
         }
@@ -4322,6 +4335,7 @@
             registerItem(fullItem);
             // Sync live server favorite & like flags from fullItem.UserData
             if (fullItem.UserData) {
+                if (state.favoriteIds.has(fullItem.Id) !== !!fullItem.UserData.IsFavorite) state.myListRowStale = true;
                 if (fullItem.UserData.IsFavorite) state.favoriteIds.add(fullItem.Id);
                 else state.favoriteIds.delete(fullItem.Id);
                 if (fullItem.UserData.Likes === true) state.likedIds.add(fullItem.Id);
@@ -4918,6 +4932,10 @@
         backdrop.classList.remove('open');
         if (wasOpen && !fromHistoryPop) popUiHistory(1);
         syncBackSentinel();
+        if (state.myListRowStale) {
+            state.myListRowStale = false;
+            refreshHomeMyListRow();
+        }
         state.modalCloseTimer = setTimeout(() => {
             state.modalCloseTimer = null;
             if (!backdrop.classList.contains('open')) {
@@ -5008,6 +5026,7 @@
                 await refreshContinueWatchingOnly();
                 if (state.active) {
                     refreshHomeContinueWatchingRow();
+                    refreshHeroPlayLabel();
                 }
                 if (state.modalItem && state.modalItem.Type === 'Series' && state.modalSelectedSeasonId) {
                     const token = state.modalToken;
