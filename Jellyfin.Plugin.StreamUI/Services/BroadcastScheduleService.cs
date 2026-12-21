@@ -111,15 +111,9 @@ public class BroadcastScheduleService
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         var enableCommercials = commercialsOverride ?? cfg.EnableCommercialBreaks;
         List<VirtualChannel> channels;
-        int allCommCount;
-        int genCommCount;
-        int kidsCommCount;
         lock (_cacheLock)
         {
             channels = _cachedChannels;
-            allCommCount = _allCommercials.Count;
-            genCommCount = _generalCommercials.Count;
-            kidsCommCount = _kidsCommercials.Count;
         }
         var windowStart = FloorToHalfHour(utcNow);
         var windowEnd = windowStart.AddHours(Math.Clamp(windowHours, 2, 8));
@@ -142,9 +136,6 @@ public class BroadcastScheduleService
                 name = dynName,
                 category = ch.Category,
                 badgeColor = ch.BadgeColor,
-                isKidsChannel = ch.IsKidsChannelNow(localNow),
-                isPremium = ch.IsPremium,
-                isCommercialNow = currentSeg?.IsCommercial ?? false,
                 nowPlaying = currentSeg is null ? null : FormatSegmentSummary(currentSeg, utcNow),
                 programs
             });
@@ -152,22 +143,15 @@ public class BroadcastScheduleService
 
         return new
         {
-            serverUtc = utcNow.ToString("O"),
             windowStartUtc = windowStart.ToString("O"),
             windowEndUtc = windowEnd.ToString("O"),
-            commercialsEnabled = enableCommercials,
             season = new
             {
-                id = season.Id,
                 label = season.Label,
                 channelNumber = SeasonalChannelNumber,
-                channelCallSign = season.CallSign,
                 color = season.Color,
                 enabled = cfg.EnableSeasonalProgramming
             },
-            commercialClipCount = allCommCount,
-            generalCommercialCount = genCommCount,
-            kidsCommercialCount = kidsCommCount,
             channels = guideChannels
         };
     }
@@ -421,12 +405,8 @@ public class BroadcastScheduleService
                 commercialIndex = current.CommercialFileIndex,
                 commercialExp = commExp,
                 commercialSig = commSig,
-                isKidsAd = current.IsKidsCommercial,
                 trailerItemId = current.TrailerItemId != Guid.Empty ? current.TrailerItemId.ToString("N") : null,
                 offsetSec,
-                durationSec = Math.Max(4, (current.EndUtc - current.StartUtc).TotalSeconds),
-                promoTitle = current.PromoTitle,
-                promoYear = current.PromoYear,
                 promoItemId = current.PromoItemId != Guid.Empty ? current.PromoItemId.ToString("N") : null
             };
         }
@@ -439,33 +419,24 @@ public class BroadcastScheduleService
             sharedStream = new
             {
                 url,
-                segmentKey = sharedSegmentKey,
-                baseOffsetSec = activeBaseOffset ?? offsetSec,
-                serverAudioEq = true
+                baseOffsetSec = activeBaseOffset ?? offsetSec
             };
         }
 
         return new
         {
-            serverUtc = utcNow.ToString("O"),
             channel = new
             {
                 id = ch.Id,
                 number = ch.Number,
                 callSign = dynCall,
                 name = dynName,
-                category = ch.Category,
-                badgeColor = ch.BadgeColor,
-                isKidsChannel = ch.IsKidsChannelNow(localNow),
-                isPremium = ch.IsPremium
+                badgeColor = ch.BadgeColor
             },
             current = new
             {
                 isCommercial = current.IsCommercial,
-                isMidRoll = current.IsMidRollCommercial,
                 isResumeAfterBreak = !current.IsCommercial && current.MediaStartOffsetSec > 0.5,
-                itemId = current.ItemId != Guid.Empty ? current.ItemId.ToString("N") : null,
-                seriesId = current.SeriesId != Guid.Empty ? current.SeriesId.ToString("N") : null,
                 title = current.Title,
                 episodeTitle = current.EpisodeTitle,
                 episodeCode = current.EpisodeCode,
@@ -473,28 +444,20 @@ public class BroadcastScheduleService
                 year = current.Year,
                 officialRating = current.OfficialRating,
                 communityRating = current.CommunityRating,
-                startUtc = current.StartUtc.ToString("O"),
                 endUtc = current.EndUtc.ToString("O"),
                 programStartUtc = current.ProgramStartUtc.ToString("O"),
                 programEndUtc = current.ProgramEndUtc.ToString("O"),
-                offsetSec,
                 remainingSec,
-                durationSec = programSec,
                 progressPct = Math.Clamp((utcNow - current.ProgramStartUtc).TotalSeconds / programSec * 100.0, 0, 100),
                 playback,
                 sharedStream
             },
-            nextSegmentRemainingSec = nextSegment is null ? remainingSec : Math.Max(0.5, (nextSegment.StartUtc - utcNow).TotalSeconds),
             nextIsCommercial = nextSegment?.IsCommercial ?? false,
             upNext = nextProgram is null ? null : new
             {
                 title = nextProgram.Title,
-                episodeTitle = nextProgram.EpisodeTitle,
                 episodeCode = nextProgram.EpisodeCode,
-                startUtc = nextProgram.ProgramStartUtc.ToString("O"),
-                endUtc = nextProgram.ProgramEndUtc.ToString("O"),
-                year = nextProgram.Year,
-                officialRating = nextProgram.OfficialRating
+                startUtc = nextProgram.ProgramStartUtc.ToString("O")
             }
         };
     }
@@ -752,12 +715,8 @@ public class BroadcastScheduleService
             .Select(s => new
             {
                 index = s.Index,
-                language = s.Language ?? "und",
                 title = string.IsNullOrWhiteSpace(s.DisplayTitle) ? (s.Title ?? s.Language ?? "Subtitles") : s.DisplayTitle,
-                codec = s.Codec ?? string.Empty,
-                isText = s.IsTextSubtitleStream,
-                isDefault = s.IsDefault,
-                isForced = s.IsForced
+                isText = s.IsTextSubtitleStream
             })
             .ToList();
 
@@ -770,14 +729,9 @@ public class BroadcastScheduleService
             iosDirectPlay,
             iosNeedsTranscode,
             needsBitrateCap,
-            videoBitrate = effectiveBitrate,
             audioStreamIndex = preferredAudio?.Index,
-            audioLanguage = preferredAudio?.Language ?? "und",
             offsetSec,
             offsetTicks,
-            container = ext,
-            videoCodec = vCodec,
-            audioCodec = aCodec,
             subtitles
         };
     }
@@ -872,8 +826,7 @@ public class BroadcastScheduleService
                         Index = idx++,
                         FilePath = file,
                         Title = CleanCommercialTitle(Path.GetFileNameWithoutExtension(file)),
-                        DurationSec = dur is >= 4 and <= 300 ? dur.Value : 30,
-                        IsKids = isKids
+                        DurationSec = dur is >= 4 and <= 300 ? dur.Value : 30
                     };
 
                     all.Add(clip);
@@ -1052,7 +1005,7 @@ public class BroadcastScheduleService
             {
                 if (tr is null) continue;
                 var sec = Math.Clamp((tr.RunTimeTicks ?? 200_000_000L) / 10_000_000.0, 10, 150);
-                localTrailers.Add(new LocalTrailerRef(tr.Id, movie.Id, movie.Name, movie.ProductionYear, sec));
+                localTrailers.Add(new LocalTrailerRef(tr.Id, movie.Id, movie.Name, sec));
             }
         }
         _cachedLocalTrailers = localTrailers;
@@ -1579,17 +1532,17 @@ public class BroadcastScheduleService
         var d = localNow.Day;
 
         if ((m == 11 && d >= 25) || m == 12)
-            return new SeasonInfo("holiday", "Holiday Season", "XMAS", "Holiday Countdown HD", "#22c55e", SeasonFlags.Holiday);
+            return new SeasonInfo("Holiday Season", "XMAS", "Holiday Countdown HD", "#22c55e", SeasonFlags.Holiday);
         if (m == 10)
-            return new SeasonInfo("halloween", "Halloween Season", "SPOOK", "October Fright Fest HD", "#f97316", SeasonFlags.Halloween);
+            return new SeasonInfo("Halloween Season", "SPOOK", "October Fright Fest HD", "#f97316", SeasonFlags.Halloween);
         if (m == 9 || (m == 11 && d < 25))
-            return new SeasonInfo("autumn", "Fall Season", "FALL", "Autumn & Cozy Classics", "#d97706", SeasonFlags.Autumn);
+            return new SeasonInfo("Fall Season", "FALL", "Autumn & Cozy Classics", "#d97706", SeasonFlags.Autumn);
         if (m is >= 3 and <= 5)
-            return new SeasonInfo("spring", "Spring Season", "SPRG", "Spring Cinema & Fresh Picks", "#4ade80", SeasonFlags.Spring);
+            return new SeasonInfo("Spring Season", "SPRG", "Spring Cinema & Fresh Picks", "#4ade80", SeasonFlags.Spring);
         if (m is >= 6 and <= 8)
-            return new SeasonInfo("summer", "Summer Season", "SUMR", "Summer Blockbuster HD", "#facc15", SeasonFlags.Summer);
+            return new SeasonInfo("Summer Season", "SUMR", "Summer Blockbuster HD", "#facc15", SeasonFlags.Summer);
 
-        return new SeasonInfo("winter", "Winter Season", "WNTR", "Winter & Award Season HD", "#38bdf8", SeasonFlags.Winter);
+        return new SeasonInfo("Winter Season", "WNTR", "Winter & Award Season HD", "#38bdf8", SeasonFlags.Winter);
     }
 
     private static List<ProgramItem> BuildSeasonalFallbackPool(List<ProgramItem> all, SeasonInfo season)
@@ -1926,7 +1879,6 @@ public class BroadcastScheduleService
                     {
                         IsCommercial = false,
                         ItemId = item.Id,
-                        SeriesId = item.SeriesId,
                         Title = item.Title,
                         EpisodeTitle = item.EpisodeTitle,
                         EpisodeCode = item.EpisodeCode,
@@ -2039,8 +1991,6 @@ public class BroadcastScheduleService
                 segments.Add(new ScheduleSegment
                 {
                     IsCommercial = true,
-                    IsMidRollCommercial = isMidRoll,
-                    IsKidsCommercial = clip.IsKids,
                     CommercialKind = "file",
                     CommercialFileIndex = clip.Index,
                     Title = isMidRoll ? $"Commercial Break • {hostShowTitle}" : "Commercial Break",
@@ -2078,12 +2028,9 @@ public class BroadcastScheduleService
                         segments.Add(new ScheduleSegment
                         {
                             IsCommercial = true,
-                            IsMidRollCommercial = isMidRoll,
                             CommercialKind = "trailer",
                             TrailerItemId = tr.TrailerId,
                             PromoItemId = tr.MovieId,
-                            PromoTitle = tr.MovieTitle,
-                            PromoYear = tr.Year,
                             Title = $"Preview: {tr.MovieTitle}",
                             EpisodeTitle = $"Featured on {ch.CallSign}",
                             Overview = $"Coming up on {ch.Name}.",
@@ -2107,11 +2054,8 @@ public class BroadcastScheduleService
             segments.Add(new ScheduleSegment
             {
                 IsCommercial = true,
-                IsMidRollCommercial = isMidRoll,
                 CommercialKind = "bumper",
                 PromoItemId = promoPick.SeriesId != Guid.Empty ? promoPick.SeriesId : promoPick.Id,
-                PromoTitle = promoPick.Title,
-                PromoYear = promoPick.Year,
                 Title = ch.IsPremium ? $"{ch.CallSign} Feature Intermission" : "Station Break",
                 EpisodeTitle = $"{ch.Name}",
                 Overview = $"You're watching {ch.Name}. Programming resumes in a moment.",
@@ -2535,17 +2479,9 @@ public class BroadcastScheduleService
 
             programs.Add(new
             {
-                itemId = seg.ItemId.ToString("N"),
-                seriesId = seg.SeriesId != Guid.Empty ? seg.SeriesId.ToString("N") : null,
                 title = seg.Title,
-                episodeTitle = seg.EpisodeTitle,
                 episodeCode = seg.EpisodeCode,
-                overview = seg.Overview,
-                year = seg.Year,
-                officialRating = seg.OfficialRating,
-                communityRating = seg.CommunityRating,
                 startUtc = seg.ProgramStartUtc.ToString("O"),
-                endUtc = seg.ProgramEndUtc.ToString("O"),
                 clampedStartUtc = start.ToString("O"),
                 clampedEndUtc = end.ToString("O")
             });
@@ -2563,7 +2499,6 @@ public class BroadcastScheduleService
         return new
         {
             isCommercial = seg.IsCommercial,
-            isMidRoll = seg.IsMidRollCommercial,
             title = seg.Title,
             episodeTitle = seg.EpisodeTitle,
             episodeCode = seg.EpisodeCode,
@@ -2605,7 +2540,7 @@ public class BroadcastScheduleService
         Winter = 1 << 5
     }
 
-    private sealed record SeasonInfo(string Id, string Label, string CallSign, string ChannelName, string Color, SeasonFlags Flag);
+    private sealed record SeasonInfo(string Label, string CallSign, string ChannelName, string Color, SeasonFlags Flag);
 
     private enum DaypartFlipKind
     {
@@ -2696,16 +2631,11 @@ public class BroadcastScheduleService
     private sealed class ScheduleSegment
     {
         public bool IsCommercial { get; init; }
-        public bool IsMidRollCommercial { get; init; }
-        public bool IsKidsCommercial { get; init; }
         public string CommercialKind { get; init; } = string.Empty;
         public int CommercialFileIndex { get; init; } = -1;
         public Guid TrailerItemId { get; init; }
         public Guid PromoItemId { get; init; }
-        public string PromoTitle { get; init; } = string.Empty;
-        public int? PromoYear { get; init; }
         public Guid ItemId { get; init; }
-        public Guid SeriesId { get; init; }
         public string Title { get; init; } = string.Empty;
         public string EpisodeTitle { get; init; } = string.Empty;
         public string EpisodeCode { get; init; } = string.Empty;
@@ -2726,8 +2656,7 @@ public class BroadcastScheduleService
         public string FilePath { get; init; } = string.Empty;
         public string Title { get; init; } = string.Empty;
         public double DurationSec { get; init; }
-        public bool IsKids { get; init; }
     }
 
-    private sealed record LocalTrailerRef(Guid TrailerId, Guid MovieId, string MovieTitle, int? Year, double DurationSec);
+    private sealed record LocalTrailerRef(Guid TrailerId, Guid MovieId, string MovieTitle, double DurationSec);
 }
