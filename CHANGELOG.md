@@ -32,7 +32,7 @@ Requires Jellyfin 12.4. Your settings are kept.
 - Signing out or switching users or servers clears everything the previous user had on screen.
 - Live TV programs no longer overlap at 6 AM, and long programs play through to the end.
 - Ad clips play for as long as they really last, WebM files included. One unreadable subfolder no longer hides all clips.
-- Volume leveling in Live TV plays at normal TV loudness. It was much louder than the rest of Jellyfin, most of all right after tuning in.
+- Live TV is much quieter. It was a lot louder than the rest of Jellyfin, most of all right after tuning in.
 - Volume leveling makes all shows about equally loud. Cartoons used to be much louder than dramas.
 - Live TV no longer pauses for a few seconds at the start of programs whose video is sent as it is.
 - Live TV reconnects by itself after a short interruption, and says so when a channel or the guide can't be loaded.

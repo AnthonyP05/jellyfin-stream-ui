@@ -4656,49 +4656,7 @@ body.sui-sat-open #sui-root {
     }
 }
 
-/* TEMPORARY volume knob (see sat-tv.js) */
-.sui-sat-vol-knob {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: #e0f2fe;
-    font-size: 12.5px;
-    font-weight: 700;
-    white-space: nowrap;
-}
-
-.sui-sat-vol-knob input {
-    width: 104px;
-    margin: 0;
-    accent-color: #38bdf8;
-    cursor: pointer;
-    touch-action: none;
-}
-
-.sui-sat-vol-db {
-    min-width: 46px;
-    font-variant-numeric: tabular-nums;
-}
-
-/* iOS ignores the volume that a page asks for */
-.sui-sat-shell.is-ios .sui-sat-vol-knob {
-    display: none;
-}
-
-@media (max-width: 860px) {
-    .sui-sat-vol-knob {
-        display: none;
-    }
-}
-
-/* A phone held sideways has the knob in full screen only */
-@media (min-width: 861px) and (max-height: 520px) {
-    .sui-sat-topbar .sui-sat-vol-knob {
-        display: none;
-    }
-}
-
-/* The full-screen controls get their own line, or the knob would take the room of the title */
+/* The full-screen controls get their own line, or they would take the room of the title */
 @media (min-width: 961px) and (max-width: 1439px) {
     .sui-sat-osd {
         flex-direction: column;
@@ -4715,8 +4673,8 @@ body.sui-sat-open #sui-root {
     }
 }
 
-/* The top bar on one line: smaller buttons first, then no logo (without the volume knob 1199px and 1023px are enough) */
-@media (min-width: 861px) and (max-width: 1299px) {
+/* The top bar on one line: smaller buttons first, then no logo */
+@media (min-width: 861px) and (max-width: 1199px) {
     .sui-sat-guide-controls {
         gap: 6px;
     }
@@ -4726,7 +4684,7 @@ body.sui-sat-open #sui-root {
     }
 }
 
-@media (min-width: 861px) and (max-width: 1199px) {
+@media (min-width: 861px) and (max-width: 1023px) {
     .sui-sat-guide-logo {
         display: none;
     }

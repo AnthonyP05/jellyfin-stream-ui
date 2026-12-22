@@ -12,12 +12,6 @@
     const CC_PREF_KEY = 'sui_sat_captions';
     const EQ_PREF_KEY = 'sui_sat_audio_eq';
 
-    // TEMPORARY volume knob: it is there to find out how loud Live TV should play. That level then becomes a fixed one,
-    // and the commit that added the knob is reverted. 0 dB is the level without the knob.
-    const VOLUME_PREF_KEY = 'sui_sat_volume_db';
-    const VOLUME_MIN_DB = -40;
-    const VOLUME_DEFAULT_DB = -12;
-
     // Stream UI 2.0.0.0 and earlier saved these settings as nf_*; move them to the new names once
     try {
         [ADS_PREF_KEY, CC_PREF_KEY, EQ_PREF_KEY].forEach(key => {
@@ -54,6 +48,9 @@
     const FINE_POINTER_QUERY = window.matchMedia ? window.matchMedia('(pointer: fine)') : null;
     const NARROW_QUERY = window.matchMedia ? window.matchMedia('(max-width: 860px)') : null; // as in stream-ui.css
 
+    // How loud Live TV plays, chosen by ear: -22 dB on a computer, -12 dB on phones and tablets with their small speakers
+    const VOLUME = 10 ** ((FINE_POINTER_QUERY?.matches ? -22 : -12) / 20);
+
     const PILL_TAP_FOR_SOUND = '&#128263; Tap for Sound';
     const PILL_TAP_TO_PLAY = '&#9654; Tap to Play';
 
@@ -89,8 +86,6 @@
         commercialsEnabled: loadBoolPref(ADS_PREF_KEY, true),
         captionsEnabled: loadBoolPref(CC_PREF_KEY, false),
         eqEnabled: loadBoolPref(EQ_PREF_KEY, true),
-        volumeDb: loadVolumeDb(),
-        volumeHeld: false, // the volume knob is being dragged
         usingServerEq: false,
         muted: false,
         autoMutedByBrowser: false,
@@ -222,16 +217,14 @@
         // In the capture phase, so that Escape can be kept from the page behind Live TV
         document.addEventListener('keydown', onKeyDown, true);
         document.addEventListener('visibilitychange', onVisibilityChange);
-        document.addEventListener('pointerup', releaseVolumeKnob);
-        document.addEventListener('pointercancel', releaseVolumeKnob);
         // Safari before version 14 has no addEventListener here; the periodic refresh catches up then
         NARROW_QUERY?.addEventListener?.('change', onLayoutChange);
     }
 
-    // The button (or slider) that has the keyboard focus, unless it is hidden (the guide in full screen, the closed OSD)
-    function focusedControl(tagName) {
+    // The button that has the keyboard focus, unless it is hidden (the guide in full screen, the closed OSD)
+    function focusedButton() {
         const el = document.activeElement;
-        if (!el || el.tagName !== tagName || !el.getClientRects().length) return null;
+        if (!el || el.tagName !== 'BUTTON' || !el.getClientRects().length) return null;
         return getComputedStyle(el).visibility === 'hidden' ? null : el;
     }
 
@@ -240,18 +233,12 @@
         // Ctrl, Cmd and Alt combinations belong to the browser (reload, copy, back, ...)
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === 'Escape') e.stopPropagation();
-        const onVolumeKnob = e.target.type === 'range';
-        if ((e.target.tagName === 'INPUT' && !onVolumeKnob) || e.target.tagName === 'TEXTAREA') return;
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
         if (e.key !== 'Escape' && !document.getElementById('sui-sat-shell')) return;
 
         const fullscreen = sat.mode === 'fullscreen';
-        if ((e.key === 'Enter' || e.key === ' ') && focusedControl('BUTTON')) {
+        if ((e.key === 'Enter' || e.key === ' ') && focusedButton()) {
             // The browser turns this into a click on the button
-            if (fullscreen) pulseOsd();
-            return;
-        }
-        if (onVolumeKnob && /^(Arrow|Page|Home|End)/.test(e.key) && focusedControl('INPUT')) {
-            // The browser moves the slider
             if (fullscreen) pulseOsd();
             return;
         }
@@ -724,9 +711,9 @@
             const fadeGain = ctx.createGain();
             fadeGain.gain.value = 1.0;
 
-            // The volume knob comes after the analyser, or the automatic gain would undo it, and apart from the fades
+            // After the analyser, or the automatic gain would undo it, and apart from the fades
             const volumeGain = ctx.createGain();
-            volumeGain.gain.value = volumeFactor();
+            volumeGain.gain.value = VOLUME;
 
             source.connect(preGain);
             preGain.connect(highpass);
@@ -874,71 +861,6 @@
             setButtonLabel(btn, id === 'sui-sat-mob-eq' ? (sat.eqEnabled ? 'EQ: ON' : 'EQ: OFF') : label);
             btn.classList.toggle('eq-on', sat.eqEnabled);
         });
-    }
-
-    // ----------------------------------------------------------------------
-    // TEMPORARY volume knob (see VOLUME_PREF_KEY)
-    // ----------------------------------------------------------------------
-    function loadVolumeDb() {
-        let db = NaN;
-        try {
-            db = parseInt(localStorage.getItem(VOLUME_PREF_KEY), 10);
-        } catch { /* storage unavailable: the default applies */ }
-        return db >= VOLUME_MIN_DB && db <= 0 ? db : VOLUME_DEFAULT_DB;
-    }
-
-    function volumeFactor() {
-        return Math.pow(10, sat.volumeDb / 20);
-    }
-
-    function volumeKnobHtml() {
-        return `
-            <div class="sui-sat-vol-knob" title="Volume of Live TV">
-                <input type="range" min="${VOLUME_MIN_DB}" max="0" step="1" aria-label="Live TV volume" data-sat-volume />
-                <span class="sui-sat-vol-db" aria-hidden="true"></span>
-            </div>
-        `;
-    }
-
-    function setVolume(db) {
-        sat.volumeDb = db;
-        try { localStorage.setItem(VOLUME_PREF_KEY, String(db)); } catch { /* ignore */ }
-        syncVolumeKnobs();
-        const g = sat.audioGraph;
-        const video = document.getElementById('sui-sat-video');
-        if (g) g.volumeGain.gain.setTargetAtTime(volumeFactor(), g.ctx.currentTime, 0.02);
-        else if (video) video.volume = volumeFactor();
-    }
-
-    function syncVolumeKnobs() {
-        const text = `${sat.volumeDb} dB`;
-        document.querySelectorAll('[data-sat-volume]').forEach(input => {
-            input.value = String(sat.volumeDb);
-            input.setAttribute('aria-valuetext', text);
-        });
-        document.querySelectorAll('.sui-sat-vol-db').forEach(el => { el.textContent = text; });
-    }
-
-    function wireVolumeKnobs() {
-        document.querySelectorAll('[data-sat-volume]').forEach(input => {
-            input.addEventListener('pointerdown', () => { sat.volumeHeld = true; });
-            input.addEventListener('input', () => {
-                resumeAudioContextFromGesture();
-                setVolume(Number(input.value));
-                if (sat.mode === 'fullscreen') pulseOsd();
-            });
-        });
-        syncVolumeKnobs();
-        // Until there is an audio graph, and for good where there can't be one. iOS ignores this.
-        document.getElementById('sui-sat-video').volume = volumeFactor();
-    }
-
-    // Takes the focus from the slider, so that the arrow keys change channels again
-    function releaseVolumeKnob() {
-        if (!sat.volumeHeld) return;
-        sat.volumeHeld = false;
-        focusedControl('INPUT')?.blur();
-        if (sat.mode === 'fullscreen') pulseOsd();
     }
 
     // ----------------------------------------------------------------------
@@ -1229,7 +1151,6 @@
                             <button class="sui-sat-btn" id="sui-sat-fs-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
                             <button class="sui-sat-btn" id="sui-sat-fs-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
                             <button class="sui-sat-btn" id="sui-sat-fs-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
-                            ${volumeKnobHtml()}
                             <button class="sui-sat-btn sui-sat-ios-only" id="sui-sat-fs-rotate" title="Rotate Full Screen Landscape" type="button">Rotate &#8635;</button>
                             <button class="sui-sat-btn" id="sui-sat-fs-mute" title="Mute / Unmute (M)" type="button"></button>
                             <button class="sui-sat-btn danger" id="sui-sat-fs-exit" title="Exit Full Screen (Esc)" type="button">Exit</button>
@@ -1253,7 +1174,6 @@
                             <button class="sui-sat-btn" id="sui-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
                             <button class="sui-sat-btn" id="sui-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
                             <button class="sui-sat-btn" id="sui-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
-                            ${volumeKnobHtml()}
                             <button class="sui-sat-btn" id="sui-sat-last" title="Jump back to previous channel (L)" type="button">Last Ch</button>
                             <button class="sui-sat-btn" id="sui-sat-random" title="Random Channel (R)" type="button">Random Surf</button>
                         </div>
@@ -1319,7 +1239,8 @@
         renderInfoPanel();
         renderEpgGrid();
         wireShellEvents();
-        wireVolumeKnobs();
+        // Until there is an audio graph, and for good where there can't be one. iOS ignores this.
+        document.getElementById('sui-sat-video').volume = VOLUME;
         positionStageForMode();
     }
 
@@ -1870,10 +1791,7 @@
         sat.osdPulsedAt = Date.now();
         osd.classList.add('visible');
         clearTimeout(sat.osdTimer);
-        sat.osdTimer = setTimeout(() => {
-            if (sat.volumeHeld) pulseOsd(); // the volume knob is held still
-            else osd.classList.remove('visible');
-        }, 4600);
+        sat.osdTimer = setTimeout(() => osd.classList.remove('visible'), 4600);
     }
 
     function showDigitHud(text) {
