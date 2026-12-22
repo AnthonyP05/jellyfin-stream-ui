@@ -4,11 +4,13 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.StreamUI.Services;
+using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Querying;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -18,7 +20,7 @@ namespace Jellyfin.Plugin.StreamUI.Api;
 
 /// <summary>
 /// The Stream UI HTTP API under /StreamUI: embedded assets, public UI configuration, the full catalog with the
-/// U.S. Top 10, trailers, next episode and Continue Watching removal. Live TV is in <see cref="LiveTvController"/>.
+/// U.S. Top 10, trailers, next episode and the parts of Continue Watching that Jellyfin has no route for. Live TV is in <see cref="LiveTvController"/>.
 /// </summary>
 [ApiController]
 [Route("StreamUI")]
@@ -32,7 +34,9 @@ public class StreamUiController : ControllerBase
 
     private readonly IAuthorizationContext _authorizationContext;
     private readonly CatalogService _catalog;
+    private readonly IDtoService _dtoService;
     private readonly ILibraryManager _libraryManager;
+    private readonly NextUpService _nextUp;
     private readonly IUserManager _userManager;
     private readonly IUserDataManager _userDataManager;
     private readonly Top10Service _top10Service;
@@ -43,14 +47,18 @@ public class StreamUiController : ControllerBase
     public StreamUiController(
         IAuthorizationContext authorizationContext,
         CatalogService catalog,
+        IDtoService dtoService,
         ILibraryManager libraryManager,
+        NextUpService nextUp,
         IUserManager userManager,
         IUserDataManager userDataManager,
         Top10Service top10Service)
     {
         _authorizationContext = authorizationContext;
         _catalog = catalog;
+        _dtoService = dtoService;
         _libraryManager = libraryManager;
+        _nextUp = nextUp;
         _userManager = userManager;
         _userDataManager = userDataManager;
         _top10Service = top10Service;
@@ -362,6 +370,33 @@ public class StreamUiController : ControllerBase
     {
         var season = sortedEpisodes[index].ParentIndexNumber ?? 1;
         return sortedEpisodes.Take(index + 1).Count(e => (e.ParentIndexNumber ?? 1) == season);
+    }
+
+    /// <summary>
+    /// Returns the next episode of each show the user is watching, for the first time or again, as Jellyfin's own
+    /// <c>/Shows/NextUp</c> does for the first time only. Access is the same as for the catalog.
+    /// </summary>
+    [HttpGet("next-up/{userId:guid}")]
+    [Authorize]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult> GetNextUp([FromRoute] Guid userId, [FromQuery] Guid? seriesId = null, [FromQuery] int limit = 24)
+    {
+        if (!CallerAccess.MayActFor(await GetCallerAsync().ConfigureAwait(false), userId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (_userManager.GetUserById(userId) is not { } user)
+        {
+            return NotFound();
+        }
+
+        var options = new DtoOptions(false)
+        {
+            Fields = [ItemFields.Overview, ItemFields.Genres, ItemFields.Tags, ItemFields.ChildCount, ItemFields.DateCreated]
+        };
+        var episodes = _nextUp.GetNextUp(user, seriesId, Math.Clamp(limit, 1, 100), options);
+        return Ok(new { Items = _dtoService.GetBaseItemDtos(episodes, options, user) });
     }
 
     /// <summary>

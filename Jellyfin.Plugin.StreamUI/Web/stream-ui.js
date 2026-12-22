@@ -1198,7 +1198,7 @@
                 resume = isResumable(cw);
             } else {
                 try {
-                    const nextUp = await apiFetch(`/Shows/NextUp?SeriesId=${item.Id}&UserId=${uid}&Limit=1`);
+                    const nextUp = await fetchNextUp(uid, item.Id);
                     if (nextUp && nextUp.Items && nextUp.Items.length > 0) {
                         targetItem = nextUp.Items[0];
                         targetId = targetItem.Id;
@@ -1985,11 +1985,20 @@
         return apiFetch(`/Shows/${seriesId}/Episodes?SeasonId=${seasonId}&UserId=${uid}&Fields=${EPISODE_FIELDS}${withStreams ? ',MediaStreams,MediaSources' : ''}`);
     }
 
+    // The next episode of every show being watched (or of one show). The plugin's list also has the shows that are
+    // being watched again, which Jellyfin's own leaves out.
+    function fetchNextUp(uid, seriesId, fetchOptions) {
+        const limit = seriesId ? 1 : 24;
+        const series = seriesId ? `&seriesId=${seriesId}` : '';
+        return apiFetch(`/StreamUI/next-up/${uid}?limit=${limit}${series}`, fetchOptions)
+            .catch(() => apiFetch(`/Shows/NextUp?userId=${uid}&limit=${limit}${series}&fields=${LIST_ITEM_FIELDS}`, fetchOptions));
+    }
+
     // The Resume + Next Up pair behind Continue Watching; each falls back to an empty list
     function fetchContinueWatchingLists(uid, fields, fetchOptions) {
         return Promise.all([
             apiFetch(`/Users/${uid}/Items/Resume?Limit=24&MediaTypes=Video&Fields=${fields}`, fetchOptions).catch(() => ({ Items: [] })),
-            apiFetch(`/Shows/NextUp?UserId=${uid}&Limit=24&Fields=${fields}`, fetchOptions).catch(() => ({ Items: [] }))
+            fetchNextUp(uid, null, fetchOptions).catch(() => ({ Items: [] }))
         ]);
     }
 

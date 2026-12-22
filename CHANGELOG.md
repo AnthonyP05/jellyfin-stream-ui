@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Watching a show again:** a show you finished once now stays in Continue Watching with its next episode, and its play button goes on
+  from there.
+
 ## 2.1.0.0
 
 Requires Jellyfin 12.4. Your settings are kept.

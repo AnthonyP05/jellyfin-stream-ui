@@ -41,6 +41,14 @@ public class ApiAccessTests
     }
 
     [Fact]
+    public async Task NextUpOfAnotherUserIsRefused()
+    {
+        var result = await Controller(SignedInAs(Viewer)).GetNextUp(OtherViewer.Id);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, StatusOf(result));
+    }
+
+    [Fact]
     public async Task ContinueWatchingOfAnotherUserIsRefusedAndUntouched()
     {
         var movie = Add(new TestMovie { Name = "First Film" });
