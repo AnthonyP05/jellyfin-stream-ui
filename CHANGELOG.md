@@ -31,6 +31,7 @@ Requires Jellyfin 12.4. Your settings are kept.
 - **Channel overrides** can choose the shows of a channel: only certain networks, titles, genres, ratings or years, or everything but
   those. The README has an example.
 - On channels with only a few shows, these take turns instead of the longest one being on most of the day.
+- Shows with a 24/7 channel of their own are on the other channels as well.
 - A user's catalog can only be read by that user, administrators and API keys.
 
 ### Fixed

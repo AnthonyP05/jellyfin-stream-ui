@@ -157,7 +157,7 @@ internal sealed class ChannelDayBuilder
     {
         var plan = source.Deck.PlanSlot(source.Breaks, item.RuntimeTicks, startUtc, _options.Clock);
         var endUtc = startUtc.AddTicks(plan.SlotTicks);
-        _onAir.Add(item, startUtc, endUtc);
+        _onAir.Add(item, startUtc, endUtc, _channel.IsForOneShow);
         var program = new ScheduledProgram(item.Title, item.EpisodeCode, startUtc, endUtc);
         _programs.Add(program);
         Remember(item);

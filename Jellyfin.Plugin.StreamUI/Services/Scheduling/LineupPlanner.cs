@@ -146,11 +146,7 @@ internal sealed class LineupPlanner
         if (firstMissing.Count == 0) return day;
 
         var onAir = new OnAirTimes();
-        foreach (var (id, schedule) in day.Schedules)
-        {
-            var until = firstMissing.GetValueOrDefault(id, DateTime.MaxValue);
-            AddTo(onAir, schedule.Segments.Where(s => s.ProgramStartUtc < until));
-        }
+        AddTo(onAir, day, (id, s) => s.ProgramStartUtc < firstMissing.GetValueOrDefault(id, DateTime.MaxValue));
 
         var channels = new List<VirtualChannel>();
         var schedules = new Dictionary<string, ChannelDay>(day.Schedules, StringComparer.OrdinalIgnoreCase);
@@ -396,7 +392,7 @@ internal sealed class LineupPlanner
         var season = SeasonInfo.For(date);
         var sixUtc = _options.Clock.DayStartUtc(date);
         var onAir = new OnAirTimes();
-        AddTo(onAir, before?.Schedules.Values.SelectMany(d => d.Segments).Where(s => s.ProgramEndUtc > sixUtc) ?? []);
+        if (before is not null) AddTo(onAir, before, (_, s) => s.ProgramEndUtc > sixUtc);
 
         // Channels with the smallest, most specific pools go first, so niche and 24/7 channels get priority and larger
         // channels route around them.
@@ -440,11 +436,15 @@ internal sealed class LineupPlanner
         return places;
     }
 
-    private void AddTo(OnAirTimes onAir, IEnumerable<ScheduleSegment> segments)
+    private void AddTo(OnAirTimes onAir, DayPlan day, Func<string, ScheduleSegment, bool> isIncluded)
     {
-        foreach (var s in segments)
+        var forOneShow = day.Channels.Where(c => c.IsForOneShow).Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, schedule) in day.Schedules)
         {
-            if (!s.IsCommercial && _catalog.Items.TryGetValue(s.ItemId, out var item)) onAir.Add(item, s.ProgramStartUtc, s.ProgramEndUtc);
+            foreach (var s in schedule.Segments.Where(s => !s.IsCommercial && isIncluded(id, s)))
+            {
+                if (_catalog.Items.TryGetValue(s.ItemId, out var item)) onAir.Add(item, s.ProgramStartUtc, s.ProgramEndUtc, forOneShow.Contains(id));
+            }
         }
     }
 
@@ -518,10 +518,11 @@ internal sealed class OnAirTimes
         return false;
     }
 
-    public void Add(ProgramItem item, DateTime startUtc, DateTime endUtc)
+    /// <param name="isForOneShow">On a 24/7 channel. The series is always on there, which must not keep it off all others.</param>
+    public void Add(ProgramItem item, DateTime startUtc, DateTime endUtc, bool isForOneShow)
     {
         Add(item.Id, startUtc, endUtc);
-        if (item.SeriesId != Guid.Empty) Add(item.SeriesId, startUtc, endUtc);
+        if (item.SeriesId != Guid.Empty && !isForOneShow) Add(item.SeriesId, startUtc, endUtc);
     }
 
     private void Add(Guid id, DateTime startUtc, DateTime endUtc)

@@ -111,6 +111,22 @@ public class ScheduleChannelRuleTests
     }
 
     [Fact]
+    public void AShowWithItsOwnChannelIsOnTheOthersToo()
+    {
+        var show = Assert.Single(Titles(With(string.Empty), "ch-601", SixAm, SixAm.AddHours(24)));
+
+        var service = With($$"""{ "4": { "only": [{ "titles": ["{{show}}"] }, { "type": "movie" }] } }""");
+
+        Assert.Equal([show], Titles(service, "ch-601", SixAm, SixAm.AddHours(24)));
+        Assert.Contains(show, Titles(service, "ch-4", SixAm, SixAm.AddHours(24)));
+        // But not the same episode at the same time
+        var own = Shows("ch-601");
+        Assert.DoesNotContain(Shows("ch-4"), s => own.Any(o => o.Title == s.Title && o.EpisodeCode == s.EpisodeCode && o.StartUtc < s.EndUtc && o.EndUtc > s.StartUtc));
+
+        List<AiredSegment> Shows(string id) => ScheduleWalk.Channel(service, id, SixAm, SixAm.AddHours(24)).Where(s => !s.IsCommercial).ToList();
+    }
+
+    [Fact]
     public void AFewShowsTakeTurns()
     {
         // One has ten times as many episodes as the others
