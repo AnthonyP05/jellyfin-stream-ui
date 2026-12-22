@@ -39,6 +39,13 @@ public sealed class ScheduleTestLibrary
 
     public bool FailQueries { get; set; }
 
+    /// <summary>The media streams of every item.</summary>
+    public IReadOnlyList<MediaStream> Streams { get; set; } =
+    [
+        new() { Type = MediaStreamType.Video, Index = 0, Codec = "h264", Width = 1280, Height = 720, BitRate = 2_000_000 },
+        new() { Type = MediaStreamType.Audio, Index = 1, Codec = "aac", Channels = 2, Language = "eng" }
+    ];
+
     /// <summary>Runs before each library query, to hold it up.</summary>
     public Action? BeforeQuery { get; set; }
 
@@ -92,7 +99,7 @@ public sealed class ScheduleTestLibrary
 
     public Movie AddMovie(string name, TimeSpan runtime, string[] genres, string officialRating, int year, float rating)
     {
-        var movie = new TestMovie
+        var movie = new TestMovie(this)
         {
             Id = MakeId(1, Movies.Count),
             Name = name,
@@ -125,7 +132,7 @@ public sealed class ScheduleTestLibrary
 
     public Episode AddEpisode(Series series, int season, int number, TimeSpan runtime)
     {
-        var episode = new TestEpisode
+        var episode = new TestEpisode(this)
         {
             Id = MakeId(3, Episodes.Count),
             Name = $"Part {((season - 1) * 100) + number}",
@@ -147,7 +154,7 @@ public sealed class ScheduleTestLibrary
             Trailers[movie.Id] = list = [];
         }
 
-        var trailer = new TestMovie { Id = MakeId(4, _byId.Count), Name = movie.Name + " trailer", RunTimeTicks = runtime?.Ticks };
+        var trailer = new TestMovie(this) { Id = MakeId(4, _byId.Count), Name = movie.Name + " trailer", RunTimeTicks = runtime?.Ticks };
         list.Add(trailer);
         _byId[trailer.Id] = trailer;
     }
@@ -214,25 +221,19 @@ public sealed class ScheduleTestLibrary
             => Library!.Answer(targetMethod!, args ?? []);
     }
 
-    private sealed class TestMovie : Movie
+    private sealed class TestMovie(ScheduleTestLibrary library) : Movie
     {
         protected override Guid[] GetExtraOwnerIds() => [Id];
 
-        public override IReadOnlyList<MediaStream> GetMediaStreams() => TestStreams;
+        public override IReadOnlyList<MediaStream> GetMediaStreams() => library.Streams;
 
         public override IReadOnlyList<MediaSourceInfo> GetMediaSources(bool enablePathSubstitution) => [];
     }
 
-    private sealed class TestEpisode : Episode
+    private sealed class TestEpisode(ScheduleTestLibrary library) : Episode
     {
-        public override IReadOnlyList<MediaStream> GetMediaStreams() => TestStreams;
+        public override IReadOnlyList<MediaStream> GetMediaStreams() => library.Streams;
 
         public override IReadOnlyList<MediaSourceInfo> GetMediaSources(bool enablePathSubstitution) => [];
     }
-
-    private static readonly MediaStream[] TestStreams =
-    [
-        new() { Type = MediaStreamType.Video, Index = 0, Codec = "h264", Width = 1280, Height = 720, BitRate = 2_000_000 },
-        new() { Type = MediaStreamType.Audio, Index = 1, Codec = "aac", Channels = 2, Language = "eng" }
-    ];
 }

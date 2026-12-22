@@ -319,18 +319,9 @@ public class BroadcastScheduleService
         // External sidecar subtitles (.srt/.ass) shift Jellyfin's MediaStream.Index values ahead of
         // the container's embedded FFmpeg stream indexes. Always compute 0-based type-relative ordinals
         // over internal streams only so FFmpeg maps 0:v:{n} and 0:a:{n}? accurately.
-        var internalVideos = streams
-            .Where(s => s.Type == MediaStreamType.Video && !s.IsExternal)
-            .OrderBy(s => s.Index)
-            .ToList();
-        var internalAudios = streams
-            .Where(s => s.Type == MediaStreamType.Audio && !s.IsExternal)
-            .OrderBy(s => s.Index)
-            .ToList();
-
-        var video = internalVideos.FirstOrDefault(s =>
-                !((s.Codec ?? string.Empty).ToLowerInvariant() is "mjpeg" or "png" or "bmp" or "gif" or "webp"))
-            ?? internalVideos.FirstOrDefault();
+        var internalVideos = InternalStreams(streams, MediaStreamType.Video);
+        var internalAudios = InternalStreams(streams, MediaStreamType.Audio);
+        var video = MainVideo(internalVideos);
         var preferredAudio = SelectPreferredAudioStream(item, internalAudios);
         int? videoOrdinal = video is not null ? internalVideos.IndexOf(video) : null;
         int? audioOrdinal = preferredAudio is not null ? internalAudios.IndexOf(preferredAudio) : null;
@@ -674,6 +665,15 @@ public class BroadcastScheduleService
             || text.Contains("director");
     }
 
+    /// <summary>The streams of one type that are in the media file itself, in the file's order.</summary>
+    private static List<MediaStream> InternalStreams(IReadOnlyList<MediaStream> streams, MediaStreamType type)
+        => streams.Where(s => s.Type == type && !s.IsExternal).OrderBy(s => s.Index).ToList();
+
+    /// <summary>The film itself rather than cover art, which files carry as another video stream.</summary>
+    private static MediaStream? MainVideo(List<MediaStream> videos)
+        => videos.FirstOrDefault(s => !((s.Codec ?? string.Empty).ToLowerInvariant() is "mjpeg" or "png" or "bmp" or "gif" or "webp"))
+            ?? videos.FirstOrDefault();
+
     private object ResolvePlaybackInfo(BaseItem? item, double offsetSec)
     {
         if (item is null)
@@ -683,9 +683,11 @@ public class BroadcastScheduleService
 
         var ext = Path.GetExtension(item.Path ?? string.Empty).ToLowerInvariant();
         var streams = item.GetMediaStreams() ?? [];
-        var video = streams.FirstOrDefault(s => s.Type == MediaStreamType.Video);
-        var audioStreams = streams.Where(s => s.Type == MediaStreamType.Audio).ToList();
-        var preferredAudio = SelectPreferredAudioStream(item, streams);
+        // The same choice as for the shared stream, so both describe the same picture and sound
+        var video = MainVideo(InternalStreams(streams, MediaStreamType.Video));
+        var audioStreams = InternalStreams(streams, MediaStreamType.Audio);
+        if (audioStreams.Count == 0) audioStreams = streams.Where(s => s.Type == MediaStreamType.Audio).ToList();
+        var preferredAudio = SelectPreferredAudioStream(item, audioStreams);
 
         var firstAudio = audioStreams.FirstOrDefault();
         var needsAudioSelect = preferredAudio is not null
