@@ -340,6 +340,8 @@
             uiHistoryDepth: 0,
             searchEntryDepth: 0,     // depth of the history entry the search has, 0 = none
             pendingAutoPlay: false,
+            cancelPlay: null,        // stops waiting for the video
+            abandonedPlayUntil: 0,   // a video the user stopped waiting for can still start until then
             currentPlayingItemId: null,
             nextEpData: null,
             nextEpDismissedForId: null,
@@ -1163,6 +1165,13 @@
     // ----------------------------------------------------------------------
     // Native Playback Handoff + In-Player "Next Episode" Engine
     // ----------------------------------------------------------------------
+    const PLAY_SLOW_MS = 5000;           // then the loading screen offers a way back
+    const PLAY_PREPARE_MAX_MS = 20000;   // until Jellyfin's player is there
+    const PLAY_NATIVE_MAX_MS = 4400;     // the same in an app, whose own player this page can't see
+    const PLAY_LOADING_MAX_MS = 120000;  // for the player to get the video
+    const PLAY_PLAYER_GONE_MS = 2000;    // Jellyfin may be trying again in another format
+    const PLAY_ABANDONED_MS = 180000;    // for a video that starts after the user went back
+
     async function playItem(item, { resume = false, continued = false } = {}) {
         if (!item) return;
         // If launched from inside a Show/Movie Detail modal, remember the exact show & season so Back returns right there!
@@ -1183,7 +1192,13 @@
         hideNextEpisodeOverlay();
 
         const curtain = document.getElementById('sui-play-curtain');
-        if (curtain) curtain.classList.add('visible');
+        const status = document.getElementById('sui-play-status');
+        if (curtain) {
+            curtain.classList.remove('slow');
+            curtain.classList.add('visible');
+        }
+        if (status) status.textContent = 'Loading player...';
+        state.abandonedPlayUntil = 0;
 
         let targetItem = item;
         let targetId = item.Id;
@@ -1238,39 +1253,57 @@
 
         goNative(`/details?id=${encodeURIComponent(targetId)}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ''}`);
 
-        let attempts = 0;
-        let clickedPlay = false;
-        let sawDetailsRoute = !startedOnVideo && isDetailsRouteOf(targetId);
+        const startedAt = Date.now();
         let clickedAt = 0;
+        let sawDetailsRoute = !startedOnVideo && isDetailsRouteOf(targetId);
+        let playerSeenAt = 0;
+
+        const stopWaiting = () => {
+            clearInterval(poll);
+            state.pendingAutoPlay = false;
+            state.cancelPlay = null;
+        };
 
         const finishToVideo = () => {
-            state.pendingAutoPlay = null;
+            stopWaiting();
             state.wasOnVideo = true;
             if (curtain) curtain.classList.remove('visible');
             startPlaybackMonitor();
         };
 
+        // Back to where the user came from. Jellyfin has no way to stop a video that hasn't started, so
+        // evaluateRouteAndSync() leaves the player if the video starts after all.
+        const returnToShell = () => {
+            stopWaiting();
+            const failed = playerSeenAt && !document.querySelector('video.htmlvideoplayer');
+            if (clickedAt && !failed) state.abandonedPlayUntil = Date.now() + PLAY_ABANDONED_MS;
+            state.wasOnVideo = true;
+            evaluateRouteAndSync(false).finally(() => {
+                if (curtain && !state.pendingAutoPlay) curtain.classList.remove('visible');
+            });
+        };
+        state.cancelPlay = returnToShell;
+
         const poll = setInterval(() => {
-            attempts++;
-            if (!state.pendingAutoPlay) {
-                clearInterval(poll);
-                return;
-            }
+            const now = Date.now();
+            const player = document.querySelector('video.htmlvideoplayer');
             if (isDetailsRouteOf(targetId)) sawDetailsRoute = true;
 
             // Only treat /video as playback-ready AFTER we navigated through target /details and clicked play
             // (prevents Next Episode from aborting immediately while still on the previous episode's /video route!)
-            if (clickedPlay && isVideoRoute()) {
-                const vid = document.querySelector('video');
-                const ready = vid && (vid.readyState >= 1 || !vid.paused);
-                if (ready || (Date.now() - clickedAt) > 1400) {
-                    finishToVideo();
-                    clearInterval(poll);
-                    return;
-                }
+            if (clickedAt && isVideoRoute()) {
+                const ready = player && (player.readyState >= 1 || !player.paused);
+                if (ready || now - clickedAt > 1400) finishToVideo();
+                return;
             }
 
-            if (!clickedPlay && sawDetailsRoute) {
+            // Back, or any other way out of the page the video is started from
+            if (sawDetailsRoute && !isVideoRoute() && !isDetailsRouteOf(targetId)) {
+                returnToShell();
+                return;
+            }
+
+            if (!clickedAt && sawDetailsRoute) {
                 const activePage = document.querySelector('#reactRoot .page:not(.hide)') || document.getElementById('reactRoot');
                 if (activePage) {
                     const btn = (resume
@@ -1282,36 +1315,34 @@
                         if (activeTrackPref) {
                             applyPreferredTracksToNativeDetails(activePage, activeTrackPref);
                         }
-                        clickedPlay = true;
-                        clickedAt = Date.now();
+                        clickedAt = now;
                         btn.click();
                         return;
                     }
                 }
             }
 
-            if (clickedPlay && document.hidden) {
+            if (clickedAt && player) playerSeenAt = now;
+
+            if (clickedAt && !player && document.hidden) {
                 // Native Android/iOS player (e.g. ExoPlayer) took focus over the WebView!
-                state.pendingAutoPlay = false;
+                stopWaiting();
                 state.wasOnVideo = true;
                 if (curtain) curtain.classList.remove('visible');
-                clearInterval(poll);
                 return;
             }
 
-            if (attempts > 55) {
-                state.pendingAutoPlay = false;
-                if (curtain) curtain.classList.remove('visible');
-                if (isVideoRoute()) {
-                    state.wasOnVideo = true;
-                    startPlaybackMonitor();
-                } else if (clickedPlay) {
-                    state.wasOnVideo = true;
-                } else {
-                    document.body.classList.remove('sui-from-shell');
-                }
-                clearInterval(poll);
+            if (curtain && now - startedAt > PLAY_SLOW_MS && !curtain.classList.contains('slow')) {
+                curtain.classList.add('slow');
+                if (status) status.textContent = 'Still loading...';
             }
+
+            // Jellyfin opens its video page only when the picture moves, which takes long with a slow disk or connection.
+            // Its video element is there while it loads and goes away when the video can't be played.
+            const waitUntil = playerSeenAt
+                ? (player ? clickedAt + PLAY_LOADING_MAX_MS : playerSeenAt + PLAY_PLAYER_GONE_MS)
+                : startedAt + (window.NativeShell ? PLAY_NATIVE_MAX_MS : PLAY_PREPARE_MAX_MS);
+            if (now > waitUntil) returnToShell();
         }, 80);
     }
 
@@ -2269,8 +2300,9 @@
 
         const curtain = document.createElement('div');
         curtain.id = 'sui-play-curtain';
-        curtain.innerHTML = '<div class="sui-spinner"></div><div style="font-size:15px;font-weight:600;letter-spacing:0.3px">Loading player...</div>';
+        curtain.innerHTML = '<div class="sui-spinner"></div><div id="sui-play-status"></div><button class="sui-btn sui-btn-info" id="sui-play-cancel" type="button">Cancel</button>';
         document.body.appendChild(curtain);
+        document.getElementById('sui-play-cancel').addEventListener('click', () => state.cancelPlay?.());
 
         const returnBtn = document.createElement('button');
         returnBtn.id = 'sui-classic-return-btn';
@@ -5130,6 +5162,12 @@
         if (state.pendingAutoPlay) return;
 
         if (isVideoRoute()) {
+            if (Date.now() < state.abandonedPlayUntil) {
+                state.abandonedPlayUntil = 0;
+                state.returnedFromVideoAt = Date.now();
+                exitVideoPlayerToShell();
+                return;
+            }
             state.wasOnVideo = true;
             deactivateShellForNativeNavigation();
             startPlaybackMonitor();
@@ -5148,6 +5186,7 @@
         }
 
         if (!authed || restricted || classic) {
+            state.abandonedPlayUntil = 0;
             if (restricted || classic) {
                 document.body.classList.remove('sui-from-shell');
             }
