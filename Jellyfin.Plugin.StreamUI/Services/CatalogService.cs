@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
@@ -24,27 +25,38 @@ public sealed class CatalogService : IDisposable
 
     private readonly ILibraryManager _libraryManager;
     private readonly IUserManager _userManager;
+    private readonly IUserDataManager _userDataManager;
     private readonly ILogger<CatalogService> _logger;
     private readonly BackgroundSnapshot<CatalogSnapshot> _snapshot;
     private readonly VisibleItemCache _visibleItems;
 
+    // Jellyfin reads a user's data from the item it is given, and the items in a snapshot keep what was saved when they
+    // were loaded. So everything saved since the server started is kept here.
+    private readonly ConcurrentDictionary<(Guid UserId, Guid ItemId), UserItemData> _savedUserData = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="CatalogService"/> class.
     /// </summary>
-    public CatalogService(ILibraryManager libraryManager, IUserManager userManager, ILogger<CatalogService> logger)
-        : this(libraryManager, userManager, logger, TimeProvider.System, null)
+    public CatalogService(
+        ILibraryManager libraryManager,
+        IUserManager userManager,
+        IUserDataManager userDataManager,
+        ILogger<CatalogService> logger)
+        : this(libraryManager, userManager, userDataManager, logger, TimeProvider.System, null)
     {
     }
 
     internal CatalogService(
         ILibraryManager libraryManager,
         IUserManager userManager,
+        IUserDataManager userDataManager,
         ILogger<CatalogService> logger,
         TimeProvider time,
         Func<CatalogSnapshot>? build)
     {
         _libraryManager = libraryManager;
         _userManager = userManager;
+        _userDataManager = userDataManager;
         _logger = logger;
         _visibleItems = new VisibleItemCache(QueryVisibleIds, DescribeLibraries, logger, time);
         _snapshot = new BackgroundSnapshot<CatalogSnapshot>(
@@ -56,6 +68,7 @@ public sealed class CatalogService : IDisposable
         _libraryManager.ItemAdded += OnItemChanged;
         _libraryManager.ItemUpdated += OnItemChanged;
         _libraryManager.ItemRemoved += OnItemChanged;
+        _userDataManager.UserDataSaved += OnUserDataSaved;
     }
 
     /// <inheritdoc />
@@ -64,6 +77,7 @@ public sealed class CatalogService : IDisposable
         _libraryManager.ItemAdded -= OnItemChanged;
         _libraryManager.ItemUpdated -= OnItemChanged;
         _libraryManager.ItemRemoved -= OnItemChanged;
+        _userDataManager.UserDataSaved -= OnUserDataSaved;
         _snapshot.Dispose();
     }
 
@@ -86,6 +100,20 @@ public sealed class CatalogService : IDisposable
     {
         await _snapshot.GetAsync(cancellationToken).ConfigureAwait(false);
         PrepareVisibleItems(userIds, cancellationToken);
+    }
+
+    /// <summary>
+    /// Gets what a user has set on an item of the catalog, such as My List, as it is now.
+    /// </summary>
+    internal UserItemData? GetUserData(User user, BaseItem item) =>
+        _savedUserData.TryGetValue((user.Id, item.Id), out var saved) ? saved : _userDataManager.GetUserData(user, item);
+
+    private void OnUserDataSaved(object? sender, UserDataSaveEventArgs e)
+    {
+        if (e.Item is Movie or Series)
+        {
+            _savedUserData[(e.UserId, e.Item.Id)] = e.UserData;
+        }
     }
 
     private void OnItemChanged(object? sender, ItemChangeEventArgs e)

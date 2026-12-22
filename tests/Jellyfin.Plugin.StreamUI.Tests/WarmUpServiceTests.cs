@@ -41,7 +41,7 @@ public sealed class WarmUpServiceTests : IDisposable
                 Interlocked.Increment(ref _rounds);
                 return _users;
             });
-        _catalog = new CatalogService(libraryManager.Object, userManager.Object, NullLogger<CatalogService>.Instance, _time, () =>
+        _catalog = new CatalogService(libraryManager.Object, userManager.Object, UserData.Object, NullLogger<CatalogService>.Instance, _time, () =>
         {
             Interlocked.Increment(ref _catalogBuilds);
             return _catalogFails ? throw new InvalidOperationException("broken") : new CatalogSnapshot([]);
@@ -49,6 +49,9 @@ public sealed class WarmUpServiceTests : IDisposable
         _schedule = new BroadcastScheduleService(_library.Manager, NullLogger<BroadcastScheduleService>.Instance, () => _config, _time);
         _service = new WarmUpService(_catalog, _schedule, userManager.Object, NullLogger<WarmUpService>.Instance, () => _config, _time);
     }
+
+    private static ApiStub<IUserDataManager> UserData => ApiStub<IUserDataManager>.New()
+        .On("add_UserDataSaved", _ => null).On("remove_UserDataSaved", _ => null);
 
     private int GuideBuilds => _library.ItemQueries / 3;
 

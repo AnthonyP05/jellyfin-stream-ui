@@ -34,6 +34,7 @@ public sealed class ApiCatalogTests : IDisposable
     private readonly ApiStub<ILibraryManager> _libraryManager;
     private readonly CatalogService _catalog;
     private EventHandler<ItemChangeEventArgs>? _itemUpdated;
+    private EventHandler<UserDataSaveEventArgs>? _userDataSaved;
     private Action? _duringQuery;
     private int _queries;
     private int _builds;
@@ -65,7 +66,11 @@ public sealed class ApiCatalogTests : IDisposable
             });
         var userManager = ApiStub<IUserManager>.New()
             .On(nameof(IUserManager.GetUserById), args => _users.GetValueOrDefault((Guid)args[0]!));
-        _catalog = new CatalogService(_libraryManager.Object, userManager.Object, NullLogger<CatalogService>.Instance, _time, () =>
+        var userData = ApiStub<IUserDataManager>.New()
+            .On("add_UserDataSaved", args => _userDataSaved = (EventHandler<UserDataSaveEventArgs>)args[0]!)
+            .On("remove_UserDataSaved", _ => _userDataSaved = null)
+            .On(nameof(IUserDataManager.GetUserData), args => new UserItemData { Key = "loaded", IsFavorite = ((User)args[0]!).Id == _other.Id });
+        _catalog = new CatalogService(_libraryManager.Object, userManager.Object, userData.Object, NullLogger<CatalogService>.Instance, _time, () =>
         {
             Interlocked.Increment(ref _builds);
             return new CatalogSnapshot(_library.Select(NewCatalogItem).ToList()) { ShowOfEpisode = _showOfEpisode };
@@ -331,8 +336,6 @@ public sealed class ApiCatalogTests : IDisposable
         var config = new PluginConfiguration();
         using var top10 = new Top10Service(NullLogger<Top10Service>.Instance, new HttpClientHandler(), () => config, _time);
         var users = ApiStub<IUserManager>.New().On(nameof(IUserManager.GetUserById), _ => _other);
-        var userData = ApiStub<IUserDataManager>.New()
-            .On(nameof(IUserDataManager.GetUserData), args => new UserItemData { Key = "k", IsFavorite = ((User)args[0]!).Id == _other.Id });
         var authorization = ApiStub<IAuthorizationContext>.New()
             .On(nameof(IAuthorizationContext.GetAuthorizationInfo), _ => Task.FromResult(new AuthorizationInfo { IsAuthenticated = true, User = _other }));
         var show = new Series { Id = Guid.NewGuid(), Name = "Watched Show", PresentationUniqueKey = "watched" };
@@ -342,7 +345,7 @@ public sealed class ApiCatalogTests : IDisposable
         _visibleTo[_other.Id] = [_second, show];
         _libraryManager.On(nameof(ILibraryManager.GetItemIds), args => ((InternalItemsQuery)args[0]!).IsPlayed == true ? new[] { episode } : []);
         var controller = ApiControllerFactory.Create(
-            _libraryManager.Object, users.Object, userData.Object, authorization.Object, top10, _catalog, new WatchedShowsService(_libraryManager.Object));
+            _libraryManager.Object, users.Object, authorization.Object, top10, _catalog, new WatchedShowsService(_libraryManager.Object));
 
         var ok = Assert.IsType<OkObjectResult>(await controller.GetFullCatalog(_other.Id, CancellationToken.None));
         var json = JsonSerializer.SerializeToElement(ok.Value);
@@ -352,6 +355,20 @@ public sealed class ApiCatalogTests : IDisposable
         Assert.Equal([false, true], items.Select(i => i.GetProperty("UserData").GetProperty("Played").GetBoolean()));
         Assert.All(items, i => Assert.True(i.GetProperty("UserData").GetProperty("IsFavorite").GetBoolean()));
         Assert.Equal(JsonValueKind.Null, json.GetProperty("top10").ValueKind);
+    }
+
+    [Fact]
+    public async Task ChangesByTheUserCountWithoutARebuild()
+    {
+        await Titles(_viewer);
+        // Jellyfin saves on an item object of its own, not on the one in the catalog
+        var saved = new UserItemData { Key = "saved", IsFavorite = true, Played = true };
+        _userDataSaved!(this, new UserDataSaveEventArgs { UserId = _viewer.Id, Item = new Movie { Id = _first.Id }, UserData = saved });
+
+        Assert.Same(saved, _catalog.GetUserData(SameUserFromANewRequest(), _first));
+        Assert.Equal("loaded", _catalog.GetUserData(_viewer, _second)!.Key);
+        Assert.Equal("loaded", _catalog.GetUserData(_other, _first)!.Key);
+        Assert.Equal(1, _builds);
     }
 
     // Jellyfin hands out a new user object for every request, with the same id.

@@ -122,7 +122,7 @@ public class StreamUiController : ControllerBase
         var dtoList = new List<object>(view.Items.Count);
         foreach (var meta in view.Items)
         {
-            var userData = _userDataManager.GetUserData(user, meta.BaseItem);
+            var userData = _catalog.GetUserData(user, meta.BaseItem);
             dtoList.Add(new
             {
                 meta.Id,
