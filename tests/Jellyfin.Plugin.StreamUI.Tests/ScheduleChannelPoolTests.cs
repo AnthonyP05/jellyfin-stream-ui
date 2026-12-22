@@ -23,6 +23,22 @@ public class ScheduleChannelPoolTests
         Assert.Subset(both.ToHashSet(), separate.ToHashSet());
     }
 
+    [Fact]
+    public void AStudioCanFillTheAnimeChannel()
+    {
+        var library = ScheduleTestLibrary.CreateDefault();
+        foreach (var episode in library.Episodes.Where(e => e.SeriesId == library.Series[5].Id).ToList()) library.Remove(episode);
+        library.Series[1].Studios = ["Example Studio"];
+        var config = new PluginConfiguration { LiveTvTimeZone = "UTC", MaxVirtualChannels = 120 };
+        var service = new BroadcastScheduleService(library.Manager, new TimeZoneTests.RecordingLogger(), () => config);
+        Assert.DoesNotContain("ch-308", ScheduleWalk.ChannelIds(service, Noon));
+
+        config.ChannelOverridesJson = """{ "308": { "preferredStudios": ["Example Studio"] } }""";
+
+        Assert.Contains("ch-308", ScheduleWalk.ChannelIds(service, Noon));
+        Assert.All(ScheduleWalk.Channel(service, "ch-308", Noon, Noon.AddHours(6)), s => Assert.Equal(library.Series[1].Name, s.Title));
+    }
+
     private static List<string> Channels(string genre)
     {
         var library = new ScheduleTestLibrary();

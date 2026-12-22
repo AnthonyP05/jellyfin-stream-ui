@@ -1235,11 +1235,8 @@ public class BroadcastScheduleService
         AddCh(304, "RTRV", "Retro TV", "Comedy", "#fbbf24",
             retroTvPool, doubleRuns: true, minItems: 2);
 
-        if (animePool.Count >= 2)
-        {
-            AddCh(308, "ANIM", "Anime Zone HD", "Kids & Cartoons", "#f43f5e",
-                animePool, doubleRuns: true, minItems: 2);
-        }
+        AddCh(308, "ANIM", "Anime Zone HD", "Kids & Cartoons", "#f43f5e",
+            animePool, doubleRuns: true, minItems: 2);
 
         // =====================================================================
         // Family, Holiday & Music Cable (311 - 335)
