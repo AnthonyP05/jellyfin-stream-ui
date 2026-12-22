@@ -87,7 +87,7 @@ Open **Dashboard → Plugins → Stream UI**. Reload the page in your browser af
 
 Stream UI builds channels from the movies and episodes in your library: themed genre channels, movie channels, kids channels and
 round-the-clock channels for single shows. The schedule changes every day at 6 AM and is the same for everyone, so people watching the
-same channel see the same moment.
+same channel see the same moment. Movies and episodes you add join the schedule the next morning; changed settings apply at once.
 
 The server streams a channel through FFmpeg while someone watches it, and everyone on that channel shares one stream. It uses
 hardware encoding (VAAPI) on Linux when that works, and the processor otherwise. Up to six channels can be shared at the same time;
