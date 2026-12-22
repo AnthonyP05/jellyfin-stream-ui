@@ -43,7 +43,7 @@ Stream UI adds a "next episode" button to the player and can set a default strea
 
 ## Settings
 
-Open **Dashboard → Plugins → Stream UI**. Reload the page in your browser after saving.
+Open **Stream UI** in the dashboard's side menu, under Plugins. Reload the page in your browser after saving.
 
 ### General
 

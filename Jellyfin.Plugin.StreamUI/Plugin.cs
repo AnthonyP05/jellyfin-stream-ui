@@ -56,7 +56,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             new PluginPageInfo
             {
                 Name = Name,
-                EmbeddedResourcePath = $"{GetType().Namespace}.Configuration.configPage.html"
+                EmbeddedResourcePath = $"{GetType().Namespace}.Configuration.configPage.html",
+                // A link of its own in the dashboard's side menu, under Plugins
+                EnableInMainMenu = true,
+                DisplayName = Name,
+                MenuIcon = "theaters"
             }
         ];
     }
