@@ -6,6 +6,8 @@
 
 - **Watching a show again:** a show you finished once now stays in Continue Watching with its next episode, and its play button goes on
   from there.
+- **Continue Watching** shows where you are now in a show: an episode you left halfway no longer hides the next one after you finished
+  others.
 - Marking something as unwatched clears its progress bars right away.
 
 ## 2.1.0.0

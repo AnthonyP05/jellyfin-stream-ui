@@ -78,7 +78,33 @@ public class NextUpServiceTests
         Assert.Equal([first[1], second[2]], NextUp(limit: 2));
     }
 
-    private IReadOnlyList<BaseItem> NextUp(int limit = 24)
+    [Theory]
+    [InlineData(3, true)] // finished the second episode after leaving the first
+    [InlineData(1, false)] // left the first one again since
+    public void NextEpisodeGoesBeforeAnOlderHalfWatchedOne(int leftDaysAgo, bool expected)
+    {
+        var show = Show("First Show", 4);
+        Play(show[1], times: 1, daysAgo: 2);
+        Leave(show[0], leftDaysAgo);
+        _candidates.Add(show[2]);
+
+        Assert.Equal(expected ? [show[2].SeriesId] : [], Ask().NewerThanHalfWatched);
+    }
+
+    [Fact]
+    public void HalfWatchedNextEpisodeIsResumed()
+    {
+        var show = Show("First Show", 4);
+        Leave(show[2], daysAgo: 5);
+        Play(show[1], times: 1, daysAgo: 2);
+        _candidates.Add(show[2]);
+
+        Assert.Empty(Ask().NewerThanHalfWatched);
+    }
+
+    private IReadOnlyList<BaseItem> NextUp(int limit = 24) => Ask(limit).Episodes;
+
+    private NextUpEpisodes Ask(int limit = 24)
     {
         var series = ApiStub<ITVSeriesManager>.New().On(nameof(ITVSeriesManager.GetNextUp), args =>
         {
@@ -88,9 +114,10 @@ public class NextUpServiceTests
         var library = ApiStub<ILibraryManager>.New().On(nameof(ILibraryManager.GetItemList), args =>
         {
             var query = (InternalItemsQuery)args[0]!;
+            if (query.IsResumable == true) return _episodes.Where(e => _plays.GetValueOrDefault(e.Id)?.PlaybackPositionTicks > 0).ToList<BaseItem>();
             Assert.True(query.IsPlayed);
             Assert.Equal([(ItemSortBy.DatePlayed, SortOrder.Descending)], query.OrderBy);
-            return _episodes.Where(e => e.SeriesPresentationUniqueKey == query.SeriesPresentationUniqueKey && _plays.ContainsKey(e.Id))
+            return _episodes.Where(e => e.SeriesPresentationUniqueKey == query.SeriesPresentationUniqueKey && _plays.GetValueOrDefault(e.Id)?.Played == true)
                 .OrderByDescending(e => _plays[e.Id].LastPlayedDate).Take(query.Limit!.Value).ToList<BaseItem>();
         });
         var userData = ApiStub<IUserDataManager>.New().On(nameof(IUserDataManager.GetUserData), args => _plays.GetValueOrDefault(((BaseItem)args[1]!).Id));
@@ -120,6 +147,9 @@ public class NextUpServiceTests
     {
         foreach (var episode in episodes) Play(episode, times: 1, daysAgo);
     }
+
+    private void Leave(Episode episode, int daysAgo) =>
+        _plays[episode.Id] = new UserItemData { Key = "k", PlayCount = 1, PlaybackPositionTicks = 42, LastPlayedDate = DateTime.UtcNow.AddDays(-daysAgo) };
 
     private void Play(Episode episode, int times, int daysAgo) =>
         _plays[episode.Id] = new UserItemData { Key = "k", Played = true, PlayCount = times, LastPlayedDate = DateTime.UtcNow.AddDays(-daysAgo) };

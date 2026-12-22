@@ -28,7 +28,7 @@ public class NextUpService(ITVSeriesManager tvSeriesManager, ILibraryManager lib
     /// <param name="seriesId">Looks at this show only.</param>
     /// <param name="limit">The highest number of episodes to return.</param>
     /// <param name="options">What to load with the episodes.</param>
-    public IReadOnlyList<BaseItem> GetNextUp(User user, Guid? seriesId, int limit, DtoOptions options)
+    public NextUpEpisodes GetNextUp(User user, Guid? seriesId, int limit, DtoOptions options)
     {
         var candidates = tvSeriesManager.GetNextUp(
             new NextUpQuery
@@ -54,7 +54,33 @@ public class NextUpService(ITVSeriesManager tvSeriesManager, ILibraryManager lib
             .OfType<Episode>()
             .ToHashSet();
 
-        return candidates.Where(item => item is Episode episode && chosen.Contains(episode)).Take(limit).ToList();
+        var episodes = candidates.OfType<Episode>().Where(chosen.Contains).Take(limit).ToList();
+        return new NextUpEpisodes(episodes, NewerThanHalfWatched(user, episodes));
+    }
+
+    /// <summary>
+    /// The shows in which the user finished an episode after leaving another one halfway. Their next episode is where
+    /// the user is now, and not the one that was left.
+    /// </summary>
+    private List<Guid> NewerThanHalfWatched(User user, List<Episode> nextEpisodes)
+    {
+        if (nextEpisodes.Count == 0) return [];
+
+        var halfWatched = libraryManager.GetItemList(new InternalItemsQuery(user)
+        {
+            IncludeItemTypes = [BaseItemKind.Episode],
+            IsResumable = true,
+            IncludeOwnedItems = true, // each version of an episode has its own position
+            Recursive = true
+        }).OfType<Episode>().ToLookup(episode => episode.SeriesId);
+
+        return nextEpisodes
+            .Where(next => halfWatched.Contains(next.SeriesId)
+                && !halfWatched[next.SeriesId].Any(left => left.ParentIndexNumber == next.ParentIndexNumber && left.IndexNumber == next.IndexNumber)
+                && LatestPlays(user, next, 1).Any(play =>
+                    play.Date > halfWatched[next.SeriesId].Max(left => userDataManager.GetUserData(user, left)?.LastPlayedDate)))
+            .Select(next => next.SeriesId)
+            .ToList();
     }
 
     /// <summary>
@@ -64,25 +90,27 @@ public class NextUpService(ITVSeriesManager tvSeriesManager, ILibraryManager lib
     private bool IsWatchedAgain(User user, Episode next, bool hasUnwatched)
     {
         var needed = hasUnwatched ? 2 : 1;
-        var latest = libraryManager.GetItemList(new InternalItemsQuery(user)
+        var latest = LatestPlays(user, next, needed);
+
+        // Marking as watched counts as one play, and every start adds one
+        return latest.Count == needed && latest.All(play => play.Count > 1 && play.Date >= DateTime.UtcNow - RewatchAge);
+    }
+
+    /// <summary>The watched episodes of the same show that were played last, the latest first.</summary>
+    private List<(int Count, DateTime? Date)> LatestPlays(User user, Episode ofShow, int limit) =>
+        libraryManager.GetItemList(new InternalItemsQuery(user)
         {
-            SeriesPresentationUniqueKey = next.SeriesPresentationUniqueKey,
+            SeriesPresentationUniqueKey = ofShow.SeriesPresentationUniqueKey,
             IncludeItemTypes = [BaseItemKind.Episode],
             ParentIndexNumberNotEquals = 0,
             IsPlayed = true,
             Recursive = true,
             OrderBy = [(ItemSortBy.DatePlayed, SortOrder.Descending)],
-            Limit = needed
-        });
-
-        // Marking as watched counts as one play, and every start adds one
-        return latest.Count == needed && latest.All(episode =>
-        {
-            var plays = Versions(episode).Select(version => userDataManager.GetUserData(user, version)).OfType<UserItemData>().ToList();
-            return plays.Any(data => data.PlayCount > 1)
-                && plays.Max(data => data.LastPlayedDate) >= DateTime.UtcNow - RewatchAge;
-        });
-    }
+            Limit = limit
+        })
+        .Select(episode => Versions(episode).Select(version => userDataManager.GetUserData(user, version)).OfType<UserItemData>().ToList())
+        .Select(plays => (plays.Select(data => data.PlayCount).DefaultIfEmpty().Max(), plays.Max(data => data.LastPlayedDate)))
+        .ToList();
 
     private bool IsPlayed(User user, BaseItem item) => userDataManager.GetUserData(user, item)?.Played == true;
 
@@ -92,3 +120,8 @@ public class NextUpService(ITVSeriesManager tvSeriesManager, ILibraryManager lib
             ? video.GetAllVersions()
             : [item];
 }
+
+/// <summary>The next episodes to offer.</summary>
+/// <param name="Episodes">One per show, the show watched last first.</param>
+/// <param name="NewerThanHalfWatched">The shows whose next episode goes before one that was left halfway.</param>
+public record NextUpEpisodes(IReadOnlyList<BaseItem> Episodes, IReadOnlyList<Guid> NewerThanHalfWatched);

@@ -1948,12 +1948,18 @@
         return loaded;
     }
 
-    function mergeContinueWatchingLists(resumeList, nextUpList) {
+    // One entry per show: the half-watched episode, or the next one if another was finished since
+    function mergeContinueWatchingLists(resumeRes, nextUpRes) {
         const merged = [];
         const seenSeries = new Set();
         const seenIds = new Set();
+        const nextUpList = ((nextUpRes && nextUpRes.Items) || [])
+            .filter(ep => !state.dismissedCwIds.has(ep.Id) && !(ep.SeriesId && state.dismissedCwIds.has(ep.SeriesId)));
+        const newer = new Set((nextUpRes && nextUpRes.NewerThanHalfWatched) || []);
+        const movedOn = new Set(nextUpList.map(ep => ep.SeriesId).filter(id => newer.has(id)));
 
-        (resumeList || []).forEach(item => {
+        ((resumeRes && resumeRes.Items) || []).forEach(item => {
+            if (item.SeriesId && movedOn.has(item.SeriesId)) return;
             // If an item has fresh playback progress, always show it even if previously dismissed
             const clone = Object.assign({}, item, { _cwMode: 'resume' });
             if (item.Type === 'Episode' && item.SeriesId) {
@@ -1964,8 +1970,7 @@
             merged.push(clone);
         });
 
-        (nextUpList || []).forEach(ep => {
-            if (state.dismissedCwIds.has(ep.Id) || (ep.SeriesId && state.dismissedCwIds.has(ep.SeriesId))) return;
+        nextUpList.forEach(ep => {
             if (ep.SeriesId && seenSeries.has(ep.SeriesId)) return;
             if (seenIds.has(ep.Id)) return;
             if (ep.SeriesId) seenSeries.add(ep.SeriesId);
@@ -2012,10 +2017,7 @@
 
             if (token !== state.cwRefreshToken) return false;
 
-            state.continueItems = mergeContinueWatchingLists(
-                resumeRes && resumeRes.Items,
-                nextUpRes && nextUpRes.Items
-            );
+            state.continueItems = mergeContinueWatchingLists(resumeRes, nextUpRes);
             return true;
         } catch {
             return false;
@@ -2064,10 +2066,7 @@
     function applyPersonalData([user, [resumeRes, nextUpRes], latestRes]) {
         state.user = user;
         state.latestItems = (Array.isArray(latestRes) ? latestRes : []).sort(byDateCreatedDesc);
-        state.continueItems = mergeContinueWatchingLists(
-            resumeRes && resumeRes.Items,
-            nextUpRes && nextUpRes.Items
-        );
+        state.continueItems = mergeContinueWatchingLists(resumeRes, nextUpRes);
     }
 
     // Favorites and likes come from Jellyfin's native server UserData (true across all devices!)

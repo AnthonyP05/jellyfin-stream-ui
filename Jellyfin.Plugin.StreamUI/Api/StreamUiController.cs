@@ -395,8 +395,12 @@ public class StreamUiController : ControllerBase
         {
             Fields = [ItemFields.Overview, ItemFields.Genres, ItemFields.Tags, ItemFields.ChildCount, ItemFields.DateCreated]
         };
-        var episodes = _nextUp.GetNextUp(user, seriesId, Math.Clamp(limit, 1, 100), options);
-        return Ok(new { Items = _dtoService.GetBaseItemDtos(episodes, options, user) });
+        var nextUp = _nextUp.GetNextUp(user, seriesId, Math.Clamp(limit, 1, 100), options);
+        return Ok(new
+        {
+            Items = _dtoService.GetBaseItemDtos(nextUp.Episodes, options, user),
+            nextUp.NewerThanHalfWatched
+        });
     }
 
     /// <summary>
