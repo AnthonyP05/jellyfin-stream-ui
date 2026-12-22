@@ -2395,7 +2395,7 @@
                     ${cfg.enableLiveTvMode !== false ? `<li><button class="sui-nav-link" id="sui-open-livetv" type="button"><span class="sui-sat-nav-dot"></span>Live TV</button></li>` : ''}
                     <li class="sui-dropdown-wrap" id="sui-cat-wrap">
                         <button class="sui-nav-link ${state.selectedGenre ? 'active' : ''}" id="sui-cat-btn" type="button">
-                            ${state.selectedGenre ? esc(state.selectedGenre) : 'Categories'} <span class="sui-caret" style="margin-left:3px;"></span>
+                            <span class="sui-cat-label">${state.selectedGenre ? esc(state.selectedGenre) : 'Categories'}</span> <span class="sui-caret" style="margin-left:3px;"></span>
                         </button>
                         <div class="sui-dropdown-menu sui-categories-menu">
                             <div class="sui-categories-grid">

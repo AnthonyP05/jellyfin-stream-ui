@@ -242,6 +242,12 @@ body.sui-active::-webkit-scrollbar {
     flex-shrink: 0;
 }
 
+.sui-cat-label {
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /* 3-Column Categories Popover */
 .sui-categories-menu {
     left: 0;
@@ -2730,6 +2736,22 @@ body.sui-from-shell .backgroundContainer {
     transform: translateX(-50%) translateY(0);
 }
 
+/* Narrow windows, where the links don't fit next to the open search field */
+@media (max-width: 1299px) {
+    /* The links scroll sideways instead of running into the search button */
+    .sui-nav-links { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+    .sui-nav-links::-webkit-scrollbar { display: none; }
+    .sui-nav-links > li { flex-shrink: 0; }
+    /* Fixed, so that the scrolling list doesn't cut it off and all of it is on the screen */
+    .sui-categories-menu {
+        position: fixed;
+        top: calc(var(--sui-nav-height) + env(safe-area-inset-top, 0px));
+        left: auto;
+        right: var(--sui-side-pad);
+    }
+    .sui-search-wrap.open { width: 215px; }
+}
+
 /* ==========================================================================
    Tablet / Foldable Unfolded (<= 1023px; also applies on phones, refined below)
    ========================================================================== */
@@ -2741,17 +2763,10 @@ body.sui-from-shell .backgroundContainer {
 
     .sui-nav-left { gap: 14px; }
     .sui-brand-wordmark { font-size: 21px; }
-    /* The links scroll sideways instead of running into the search button */
-    .sui-nav-links { gap: 11px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-    .sui-nav-links::-webkit-scrollbar { display: none; }
-    .sui-nav-links > li { flex-shrink: 0; }
+    .sui-nav-links { gap: 11px; }
     .sui-nav-link { font-size: 12.5px; }
-    /* Fixed, so that the scrolling list doesn't cut it off and all of it is on the screen */
     .sui-categories-menu {
-        position: fixed;
-        top: calc(var(--sui-nav-height) + env(safe-area-inset-top, 0px));
         left: var(--sui-side-pad);
-        right: var(--sui-side-pad);
         width: auto;
         max-width: 620px;
     }
