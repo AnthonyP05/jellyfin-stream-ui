@@ -1,3 +1,4 @@
+using System.Text;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Entities;
@@ -22,30 +23,35 @@ public sealed class CatalogService : IDisposable
     private static readonly TimeSpan MaxAgeWhenEmpty = TimeSpan.FromSeconds(30);
 
     private readonly ILibraryManager _libraryManager;
+    private readonly IUserManager _userManager;
+    private readonly ILogger<CatalogService> _logger;
     private readonly BackgroundSnapshot<CatalogSnapshot> _snapshot;
     private readonly VisibleItemCache _visibleItems;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CatalogService"/> class.
     /// </summary>
-    public CatalogService(ILibraryManager libraryManager, ILogger<CatalogService> logger)
-        : this(libraryManager, logger, TimeProvider.System, null)
+    public CatalogService(ILibraryManager libraryManager, IUserManager userManager, ILogger<CatalogService> logger)
+        : this(libraryManager, userManager, logger, TimeProvider.System, null)
     {
     }
 
     internal CatalogService(
         ILibraryManager libraryManager,
+        IUserManager userManager,
         ILogger<CatalogService> logger,
         TimeProvider time,
         Func<CatalogSnapshot>? build)
     {
         _libraryManager = libraryManager;
+        _userManager = userManager;
+        _logger = logger;
+        _visibleItems = new VisibleItemCache(QueryVisibleIds, DescribeLibraries, logger, time);
         _snapshot = new BackgroundSnapshot<CatalogSnapshot>(
-            build ?? BuildSnapshot,
+            () => BuildForRecentViewers(build ?? BuildSnapshot),
             snapshot => snapshot.Items.Count > 0 ? MaxAge : MaxAgeWhenEmpty,
             logger,
             time);
-        _visibleItems = new VisibleItemCache(QueryVisibleIds, time);
 
         _libraryManager.ItemAdded += OnItemChanged;
         _libraryManager.ItemUpdated += OnItemChanged;
@@ -68,7 +74,7 @@ public sealed class CatalogService : IDisposable
     /// <param name="cancellationToken">Stops waiting for the first build.</param>
     internal async Task<CatalogView> GetViewAsync(User user, CancellationToken cancellationToken)
     {
-        // Visibility comes second, so it is never older than the snapshot it is applied to.
+        // Visibility comes second, so a change that was reported while waiting for the snapshot counts already.
         var snapshot = await _snapshot.GetAsync(cancellationToken).ConfigureAwait(false);
         return _visibleItems.GetFor(user).In(snapshot);
     }
@@ -91,6 +97,50 @@ public sealed class CatalogService : IDisposable
                 _visibleItems.Invalidate();
                 break;
         }
+    }
+
+    // A rebuild mostly follows a change in the library, which also made what is known about every user unusable. Asking
+    // again here means that nobody has to wait for it when they come back.
+    private CatalogSnapshot BuildForRecentViewers(Func<CatalogSnapshot> build)
+    {
+        var snapshot = build();
+        try
+        {
+            PrepareVisibleItems(_visibleItems.GetRecentViewers());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Couldn't prepare the catalog for all recent viewers. The others have to wait for it.");
+        }
+
+        return snapshot;
+    }
+
+    private void PrepareVisibleItems(IEnumerable<Guid> userIds)
+    {
+        foreach (var userId in userIds)
+        {
+            // Read just before the query, so that the user's current settings apply.
+            if (_userManager.GetUserById(userId) is { } user)
+            {
+                _visibleItems.Prepare(user);
+            }
+        }
+    }
+
+    // What decides about access besides the users and the items, and is not reported when it changes: which libraries
+    // there are, whether they are turned on and which folders belong to them. Jellyfin takes all of it from the same
+    // objects in memory when it is asked what a user can see.
+    private string DescribeLibraries()
+    {
+        var text = new StringBuilder();
+        foreach (var library in _libraryManager.GetUserRootFolder().Children.OfType<CollectionFolder>())
+        {
+            text.Append(library.Id).Append(library.GetLibraryOptions().Enabled ? '+' : '-').Append(library.CollectionType)
+                .Append(':').AppendJoin(',', library.PhysicalFolderIds).Append('|');
+        }
+
+        return text.ToString();
     }
 
     // Not GetItemIds, although only the ids are used: that call doesn't merge duplicate versions of a title.

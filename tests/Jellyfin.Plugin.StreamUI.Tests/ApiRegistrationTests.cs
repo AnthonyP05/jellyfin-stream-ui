@@ -23,6 +23,7 @@ public class ApiRegistrationTests
             .On("add_ItemAdded", _ => null).On("add_ItemUpdated", _ => null).On("add_ItemRemoved", _ => null)
             .On("remove_ItemAdded", _ => null).On("remove_ItemUpdated", _ => null).On("remove_ItemRemoved", _ => null)
             .Object);
+        services.AddSingleton(ApiStub<IUserManager>.New().Object);
         services.AddSingleton(ApiStub<IServerConfigurationManager>.New()
             .On(nameof(IServerConfigurationManager.GetConfiguration), _ => new NetworkConfiguration())
             .Object);
