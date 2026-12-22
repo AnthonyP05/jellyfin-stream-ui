@@ -309,7 +309,7 @@
             items: [],
             itemMap: new Map(), // Full-library O(1) lookup by ItemId
             top10: null,        // Real U.S. Top 10 matched in rank order against full library
-            continueItems: [], // Unified Resume + Next Up deduplicated per series
+            continueItems: [], // Half-watched titles and next episodes, one entry per show, the one watched last first
             dismissedCwIds: new Set(),
             latestItems: [],
             becauseYouWatched: null, // { seedTitle, items: [] }
@@ -751,7 +751,7 @@
         return `S${ep.ParentIndexNumber || 1}:E${ep.IndexNumber || 1}`;
     }
 
-    // A Continue Watching entry that came from the Resume list with saved progress
+    // A Continue Watching entry that was left halfway
     function isResumable(cw) {
         return cw._cwMode === 'resume' && getProgressPercent(cw) > 0;
     }
@@ -1979,37 +1979,13 @@
         return loaded;
     }
 
-    // One entry per show: the half-watched episode, or the next one if another was finished since
-    function mergeContinueWatchingLists(resumeRes, nextUpRes) {
-        const merged = [];
-        const seenSeries = new Set();
-        const seenIds = new Set();
-        const nextUpList = ((nextUpRes && nextUpRes.Items) || [])
-            .filter(ep => !state.dismissedCwIds.has(ep.Id) && !(ep.SeriesId && state.dismissedCwIds.has(ep.SeriesId)));
-        const newer = new Set((nextUpRes && nextUpRes.NewerThanHalfWatched) || []);
-        const movedOn = new Set(nextUpList.map(ep => ep.SeriesId).filter(id => newer.has(id)));
-
-        ((resumeRes && resumeRes.Items) || []).forEach(item => {
-            if (item.SeriesId && movedOn.has(item.SeriesId)) return;
-            // If an item has fresh playback progress, always show it even if previously dismissed
-            const clone = Object.assign({}, item, { _cwMode: 'resume' });
-            if (item.Type === 'Episode' && item.SeriesId) {
-                if (seenSeries.has(item.SeriesId)) return;
-                seenSeries.add(item.SeriesId);
-            }
-            seenIds.add(item.Id);
-            merged.push(clone);
-        });
-
-        nextUpList.forEach(ep => {
-            if (ep.SeriesId && seenSeries.has(ep.SeriesId)) return;
-            if (seenIds.has(ep.Id)) return;
-            if (ep.SeriesId) seenSeries.add(ep.SeriesId);
-            seenIds.add(ep.Id);
-            merged.push(Object.assign({}, ep, { _cwMode: 'upnext' }));
-        });
-
-        return merged;
+    // The next episode of a show that was removed from the row stays away. A half-watched title has been played since.
+    function toContinueItems({ Items, UpNext }) {
+        const upNext = new Set(UpNext);
+        const dismissed = state.dismissedCwIds;
+        return Items
+            .filter(item => !upNext.has(item.Id) || !(dismissed.has(item.Id) || dismissed.has(item.SeriesId)))
+            .map(item => Object.assign({}, item, { _cwMode: upNext.has(item.Id) ? 'upnext' : 'resume' }));
     }
 
     // Fields for list requests whose items feed cards, hero and hover (Continue Watching refresh, search)
@@ -2021,21 +1997,32 @@
         return apiFetch(`/Shows/${seriesId}/Episodes?SeasonId=${seasonId}&UserId=${uid}&Fields=${EPISODE_FIELDS}${withStreams ? ',MediaStreams,MediaSources' : ''}`);
     }
 
-    // The next episode of every show being watched (or of one show). The plugin's list also has the shows that are
-    // being watched again, which Jellyfin's own leaves out.
-    function fetchNextUp(uid, seriesId, fetchOptions) {
-        const limit = seriesId ? 1 : 24;
-        const series = seriesId ? `&seriesId=${seriesId}` : '';
-        return apiFetch(`/StreamUI/next-up/${uid}?limit=${limit}${series}`, fetchOptions)
-            .catch(() => apiFetch(`/Shows/NextUp?userId=${uid}&limit=${limit}${series}&fields=${LIST_ITEM_FIELDS}`, fetchOptions));
+    // The next episode of a show. The plugin also has one for a show that is being watched again, unlike Jellyfin.
+    function fetchNextUp(uid, seriesId) {
+        return apiFetch(`/StreamUI/next-up/${uid}?limit=1&seriesId=${seriesId}`)
+            .catch(() => apiFetch(`/Shows/NextUp?userId=${uid}&limit=1&seriesId=${seriesId}&fields=${LIST_ITEM_FIELDS}`));
     }
 
-    // The Resume + Next Up pair behind Continue Watching; each falls back to an empty list
-    function fetchContinueWatchingLists(uid, fields, fetchOptions) {
-        return Promise.all([
-            apiFetch(`/Users/${uid}/Items/Resume?Limit=24&MediaTypes=Video&Fields=${fields}`, fetchOptions).catch(() => ({ Items: [] })),
-            fetchNextUp(uid, null, fetchOptions).catch(() => ({ Items: [] }))
-        ]);
+    // What to go on with: half-watched titles and next episodes, one entry per show, the one watched last first
+    async function fetchContinueWatching(uid, fetchOptions) {
+        const own = await apiFetch(`/StreamUI/continue-watching/${uid}`, fetchOptions).catch(() => null);
+        if (own && Array.isArray(own.Items)) return own;
+
+        // Safe fallback to Jellyfin's own lists
+        const [resumeList, nextUpList] = await Promise.all([
+            `/Users/${uid}/Items/Resume?Limit=24&MediaTypes=Video&Fields=${LIST_ITEM_FIELDS}`,
+            `/Shows/NextUp?userId=${uid}&limit=24&fields=${LIST_ITEM_FIELDS}`
+        ].map(path => apiFetch(path, fetchOptions).then(res => res.Items || []).catch(() => [])));
+        const shows = new Set();
+        const oncePerShow = (item) => {
+            if (!item.SeriesId) return true;
+            const isNew = !shows.has(item.SeriesId);
+            shows.add(item.SeriesId);
+            return isNew;
+        };
+        const halfWatched = resumeList.filter(oncePerShow);
+        const upNext = nextUpList.filter(oncePerShow);
+        return { Items: halfWatched.concat(upNext), UpNext: upNext.map(ep => ep.Id) };
     }
 
     async function refreshContinueWatchingOnly() {
@@ -2044,11 +2031,11 @@
         const token = ++state.cwRefreshToken;
         try {
             // cache: 'no-store' always goes to the network, so no cache-busting query parameter is needed
-            const [resumeRes, nextUpRes] = await fetchContinueWatchingLists(uid, LIST_ITEM_FIELDS, { cache: 'no-store' });
+            const continueRes = await fetchContinueWatching(uid, { cache: 'no-store' });
 
             if (token !== state.cwRefreshToken) return false;
 
-            state.continueItems = mergeContinueWatchingLists(resumeRes, nextUpRes);
+            state.continueItems = toContinueItems(continueRes);
             return true;
         } catch {
             return false;
@@ -2094,10 +2081,10 @@
     }
 
     // The user and the lists that Jellyfin has ready at any time, unlike the catalog
-    function applyPersonalData([user, [resumeRes, nextUpRes], latestRes]) {
+    function applyPersonalData([user, continueRes, latestRes]) {
         state.user = user;
         state.latestItems = (Array.isArray(latestRes) ? latestRes : []).sort(byDateCreatedDesc);
-        state.continueItems = mergeContinueWatchingLists(resumeRes, nextUpRes);
+        state.continueItems = toContinueItems(continueRes);
     }
 
     // Favorites and likes come from Jellyfin's native server UserData (true across all devices!)
@@ -2141,7 +2128,7 @@
 
             const personalRequest = Promise.all([
                 apiFetch(`/Users/${uid}`),
-                fetchContinueWatchingLists(uid, fields),
+                fetchContinueWatching(uid),
                 apiFetch(`/Users/${uid}/Items/Latest?Limit=24&IncludeItemTypes=Movie,Series&Fields=${fields}`).catch(() => [])
             ]);
             const catalogRequest = fetchCatalog(uid, fields);

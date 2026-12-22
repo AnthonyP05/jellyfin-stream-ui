@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Continue Watching** starts with what you watched last. Before, the next episodes of your shows came after everything you had left
+  halfway, however long ago.
+
+### Fixed
+
+- **Continue Watching** left out some titles when you hide a library from your home screen: the half-watched ones whose links to their
+  library are missing in Jellyfin. Their shows went to the far end of the row, and started the episode over instead of resuming it.
+- An episode you had open in another tab or on another device no longer comes back as half-watched after you finished it.
+
 ## 2.1.1.0
 
 Requires Jellyfin 12.4. Your settings are kept.

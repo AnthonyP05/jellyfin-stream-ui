@@ -18,7 +18,7 @@ namespace Jellyfin.Plugin.StreamUI.Api;
 
 /// <summary>
 /// The Stream UI HTTP API under /StreamUI: embedded assets, public UI configuration, the full catalog with the
-/// U.S. Top 10, trailers, next episode, watched shows and the parts of Continue Watching that Jellyfin has no route for. Live TV is in <see cref="LiveTvController"/>.
+/// U.S. Top 10, trailers, next episode, watched shows and Continue Watching. Live TV is in <see cref="LiveTvController"/>.
 /// </summary>
 [ApiController]
 [Route("StreamUI")]
@@ -30,6 +30,7 @@ public class StreamUiController : ControllerBase
 
     private readonly IAuthorizationContext _authorizationContext;
     private readonly CatalogService _catalog;
+    private readonly ContinueWatchingService _continueWatching;
     private readonly IDtoService _dtoService;
     private readonly ILibraryManager _libraryManager;
     private readonly NextUpService _nextUp;
@@ -44,6 +45,7 @@ public class StreamUiController : ControllerBase
     public StreamUiController(
         IAuthorizationContext authorizationContext,
         CatalogService catalog,
+        ContinueWatchingService continueWatching,
         IDtoService dtoService,
         ILibraryManager libraryManager,
         NextUpService nextUp,
@@ -54,6 +56,7 @@ public class StreamUiController : ControllerBase
     {
         _authorizationContext = authorizationContext;
         _catalog = catalog;
+        _continueWatching = continueWatching;
         _dtoService = dtoService;
         _libraryManager = libraryManager;
         _nextUp = nextUp;
@@ -341,6 +344,12 @@ public class StreamUiController : ControllerBase
 
     private Task<AuthorizationInfo> GetCallerAsync() => _authorizationContext.GetAuthorizationInfo(HttpContext);
 
+    // What the cards of a list show
+    private static DtoOptions CardOptions() => new(false)
+    {
+        Fields = [ItemFields.Overview, ItemFields.Genres, ItemFields.Tags, ItemFields.ChildCount, ItemFields.DateCreated]
+    };
+
     // Stands in for a missing episode number: 1 for the first episode of its season in the sorted list, and so on.
     private static int PositionInSeason(List<Episode> sortedEpisodes, int index)
     {
@@ -367,15 +376,38 @@ public class StreamUiController : ControllerBase
             return NotFound();
         }
 
-        var options = new DtoOptions(false)
-        {
-            Fields = [ItemFields.Overview, ItemFields.Genres, ItemFields.Tags, ItemFields.ChildCount, ItemFields.DateCreated]
-        };
-        var nextUp = _nextUp.GetNextUp(user, seriesId, Math.Clamp(limit, 1, 100), options);
+        var options = CardOptions();
         return Ok(new
         {
-            Items = _dtoService.GetBaseItemDtos(nextUp.Episodes, options, user),
-            nextUp.NewerThanHalfWatched
+            Items = _dtoService.GetBaseItemDtos(_nextUp.GetNextUp(user, seriesId, Math.Clamp(limit, 1, 100), options), options, user)
+        });
+    }
+
+    /// <summary>
+    /// Returns what the user can go on with: half-watched titles and next episodes, one entry per show, the one watched
+    /// last first. <c>UpNext</c> has the IDs of the next episodes. Access is the same as for the catalog.
+    /// </summary>
+    [HttpGet("continue-watching/{userId:guid}")]
+    [Authorize]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult> GetContinueWatching([FromRoute] Guid userId, [FromQuery] int limit = 48)
+    {
+        if (!CallerAccess.MayActFor(await GetCallerAsync().ConfigureAwait(false), userId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (_userManager.GetUserById(userId) is not { } user)
+        {
+            return NotFound();
+        }
+
+        var options = CardOptions();
+        var entries = _continueWatching.GetEntries(user, Math.Clamp(limit, 1, 100), options);
+        return Ok(new
+        {
+            Items = _dtoService.GetBaseItemDtos(entries.Select(entry => entry.Item).ToList(), options, user),
+            UpNext = entries.Where(entry => entry.IsUpNext).Select(entry => entry.Item.Id)
         });
     }
 

@@ -41,11 +41,12 @@ public class ApiAccessTests
     }
 
     [Fact]
-    public async Task NextUpOfAnotherUserIsRefused()
+    public async Task WhatAnotherUserIsWatchingIsRefused()
     {
-        var result = await Controller(SignedInAs(Viewer)).GetNextUp(OtherViewer.Id);
+        var controller = Controller(SignedInAs(Viewer));
 
-        Assert.Equal(StatusCodes.Status403Forbidden, StatusOf(result));
+        Assert.Equal(StatusCodes.Status403Forbidden, StatusOf(await controller.GetNextUp(OtherViewer.Id)));
+        Assert.Equal(StatusCodes.Status403Forbidden, StatusOf(await controller.GetContinueWatching(OtherViewer.Id)));
     }
 
     [Fact]
