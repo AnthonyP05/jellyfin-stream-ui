@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.StreamUI.Services;
 
 /// <summary>
 /// Manages on-demand shared per-channel Live TV HLS streams with real-time server-side
-/// broadcast audio equalization (highpass + 2.4kHz vocal clarity + dynaudnorm AGC + limiter).
+/// broadcast audio equalization (highpass + 2.4kHz vocal clarity + dynaudnorm leveling + limiter).
 /// Each active channel runs at most ONE FFmpeg process shared by all concurrent viewers: 2nd+ viewers join the
 /// running session, and a session is stopped once nobody has requested it for 28 seconds (checked every 5 seconds).
 /// At most <see cref="MaxConcurrentSessions"/> sessions run at once. A new channel may take the slot of a session
@@ -22,9 +22,14 @@ public sealed class LiveChannelStreamService : IDisposable
 {
     internal const int MaxConcurrentSessions = 6;
 
-    // level_out brings the result to about -23 LUFS, the usual loudness of TV. The player's own equalizer aims at the same.
+    // dynaudnorm has to level by the average (r), which its low value makes the limit that counts. Leveling by the peaks (p)
+    // makes a cartoon much louder than a drama. Ears find high tones louder, so they are raised while it measures and lowered
+    // again after it. The result is about -23 LUFS, the usual loudness of TV. The player's own equalizer aims at the same.
+    // Stereo comes first, so that the voices in the center channel of 5.1 sound count as they will be heard.
     private const string BroadcastAudioFilter =
-        "highpass=f=65,equalizer=f=2400:t=q:w=1.1:g=2.5,dynaudnorm=f=150:g=15:p=0.88:m=12:r=0.45:s=12,alimiter=level_in=1:level_out=0.44:limit=0.90:attack=2:release=40:level=disabled";
+        "aformat=channel_layouts=stereo,highpass=f=65,equalizer=f=2400:t=q:w=1.1:g=2.5,"
+        + "treble=g=4:f=1500:t=q:w=0.7,dynaudnorm=f=150:g=15:p=0.95:m=12:r=0.09:s=12,treble=g=-4:f=1500:t=q:w=0.7,"
+        + "alimiter=limit=0.7:attack=2:release=40:level=disabled";
 
     private static readonly Regex SafeSegmentFileRegex = new(@"^(?:init\.mp4|seg\d+\.mp4)$", RegexOptions.Compiled);
     private static readonly TimeSpan IdleShutdownTimeout = TimeSpan.FromSeconds(28);
