@@ -11,6 +11,7 @@
 - Marking something as unwatched clears its progress bars right away.
 - **Watched shows:** some shows always said "Watched", even after you marked them as unwatched. The preview card of a show now knows
   whether you have watched it, too.
+- **Next episode:** in some shows the player didn't offer the next episode, and removing the show from Continue Watching didn't last.
 - **My List,** likes and watched films are up to date after reloading the page. New ones could go missing for up to half an hour.
 
 ## 2.1.0.0

@@ -144,7 +144,7 @@ public class ApiAccessTests
     [Fact]
     public async Task NextEpisodeSkipsEpisodesTheCallerCannotSee()
     {
-        var series = Add(new Series { Name = "A Show" });
+        var series = Add(new Series { Name = "A Show", PresentationUniqueKey = "a-show" });
         var first = AddEpisode(series, 1, 1);
         var hidden = AddEpisode(series, 1, 2);
         hidden.HiddenFrom = Viewer;
@@ -160,9 +160,36 @@ public class ApiAccessTests
     }
 
     [Fact]
+    public async Task NextEpisodeIsNotTheSameOneFromAnotherLibrary()
+    {
+        var series = Add(new Series { Name = "A Show", PresentationUniqueKey = "a-show" });
+        var copy = Add(new Series { Name = "A Show", PresentationUniqueKey = "a-show" });
+        var first = AddEpisode(series, 1, 1);
+        AddEpisode(copy, 1, 1);
+        var second = AddEpisode(series, 1, 2);
+
+        var next = await NextEpisode(SignedInAs(Viewer), first.Id);
+
+        Assert.Equal(second.Id.ToString("N"), next.GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task ContinueWatchingIsClearedForEveryEpisodeOfAShow()
+    {
+        var series = Add(new Series { Name = "A Show", PresentationUniqueKey = "a-show" });
+        var first = AddEpisode(series, 1, 1);
+        var second = AddEpisode(series, 1, 2);
+        AddEpisode(new Series { Id = Guid.NewGuid(), PresentationUniqueKey = "other-show" }, 1, 1);
+
+        await Controller(SignedInAs(Viewer)).RemoveFromContinueWatching(Viewer.Id, series.Id);
+
+        Assert.Equal([series.Id, first.Id, second.Id], _clearedProgress);
+    }
+
+    [Fact]
     public async Task LastVisibleEpisodeHasNoNext()
     {
-        var series = Add(new Series { Name = "A Show" });
+        var series = Add(new Series { Name = "A Show", PresentationUniqueKey = "a-show" });
         var first = AddEpisode(series, 1, 1);
         AddEpisode(series, 1, 2).HiddenFrom = Viewer;
 
@@ -174,7 +201,7 @@ public class ApiAccessTests
     [Fact]
     public async Task MissingEpisodeNumberFallsBackToThePositionInItsSeason()
     {
-        var series = Add(new Series { Name = "A Show" });
+        var series = Add(new Series { Name = "A Show", PresentationUniqueKey = "a-show" });
         AddEpisode(series, 1, 1);
         var finale = AddEpisode(series, 1, 2);
         AddEpisode(series, 2, null);
@@ -215,7 +242,7 @@ public class ApiAccessTests
     }
 
     private TestEpisode AddEpisode(Series series, int season, int? number) =>
-        Add(new TestEpisode { Name = $"S{season}E{number}", SeriesId = series.Id, ParentIndexNumber = season, IndexNumber = number });
+        Add(new TestEpisode { Name = $"S{season}E{number}", SeriesId = series.Id, SeriesPresentationUniqueKey = series.PresentationUniqueKey, ParentIndexNumber = season, IndexNumber = number });
 
     private StreamUiController Controller(AuthorizationInfo caller)
     {
@@ -231,7 +258,7 @@ public class ApiAccessTests
             .On(nameof(ILibraryManager.GetItemList), args =>
             {
                 var query = (InternalItemsQuery)args[0]!;
-                return _items.Values.OfType<Episode>().Where(e => query.AncestorIds.Contains(e.SeriesId)).ToList<BaseItem>();
+                return _items.Values.OfType<Episode>().Where(e => e.SeriesPresentationUniqueKey == query.SeriesPresentationUniqueKey).ToList<BaseItem>();
             });
         var users = ApiStub<IUserManager>.New()
             .On(nameof(IUserManager.GetUserById), args => new[] { Viewer, OtherViewer, Admin }.FirstOrDefault(u => u.Id == (Guid)args[0]!));

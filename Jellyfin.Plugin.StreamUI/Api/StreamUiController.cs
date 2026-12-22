@@ -335,12 +335,13 @@ public class StreamUiController : ControllerBase
 
         var allEpisodes = _libraryManager.GetItemList(new InternalItemsQuery
         {
-            AncestorIds = [series.Id],
+            SeriesPresentationUniqueKey = series.GetPresentationUniqueKey(), // the links behind AncestorIds can be missing
             IncludeItemTypes = [BaseItemKind.Episode],
             Recursive = true,
             IsVirtualItem = false
         })
         .OfType<Episode>()
+        .Where(e => e.SeriesId == series.Id) // the same show in another library has the same key
         .Where(e => (e.ParentIndexNumber ?? 1) > 0) // exclude Specials (Season 0) from normal binge flow
         .OrderBy(e => e.ParentIndexNumber ?? 1)
         .ThenBy(e => e.IndexNumber ?? 0)
@@ -470,7 +471,7 @@ public class StreamUiController : ControllerBase
         {
             var episodes = _libraryManager.GetItemList(new InternalItemsQuery
             {
-                AncestorIds = [series.Id],
+                SeriesPresentationUniqueKey = series.GetPresentationUniqueKey(),
                 IncludeItemTypes = [BaseItemKind.Episode],
                 Recursive = true
             });
