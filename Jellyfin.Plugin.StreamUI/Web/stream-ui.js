@@ -355,6 +355,8 @@
         sessionKey: '',          // server and user the state belongs to ('' = nobody signed in)
         sessionEpoch: 0,         // goes up whenever the per-user state is replaced
         signingOutUntil: 0,      // keeps the shell off between "Sign Out" and the end of the session
+        leaveTimer: null,        // waits for the Jellyfin page that replaces the shell
+        pageBehind: null,        // the Jellyfin page the shell covers
         searchDebounceTimer: null,
         searchToken: 0,          // goes up when the search text changes or the search ends
         heroAutoTimer: null,
@@ -1589,11 +1591,30 @@
     }
 
     function navigateNative(route) {
-        // deactivateShellForNativeNavigation() below also stops the hero trailer and the hover portal
+        clearHeroTrailer();
+        hideHoverPortal(true);
         closeModal(true);
         closeExploreModal(true);
-        deactivateShellForNativeNavigation();
-        goNative(route);
+        goNative(route); // evaluateRouteAndSync() hides Stream UI once the page is there
+    }
+
+    function rememberPageBehind() {
+        if (state.active && !isRestrictedJellyfinRoute()) state.pageBehind = document.querySelector('.page:not(.hide)');
+    }
+
+    // Jellyfin loads a page's code when it is first opened, and the page before it, such as its classic home page, stays
+    // on screen until then. So Stream UI covers that one until the new page is there, or for 1.5 seconds if it can't tell.
+    function leaveShellForNativePage(until) {
+        clearTimeout(state.leaveTimer);
+        state.leaveTimer = null;
+        if (!state.active || !isRestrictedJellyfinRoute()) return;
+        const pages = [...document.querySelectorAll('.page:not(.hide):not(.homePage)')];
+        if (Date.now() >= until || pages.some(page => page !== state.pageBehind)) {
+            state.pageBehind = null;
+            deactivateShellForNativeNavigation();
+        } else {
+            state.leaveTimer = setTimeout(() => leaveShellForNativePage(until), 15);
+        }
     }
 
     // Navigate Jellyfin Web to a native route (router when available, hash otherwise)
@@ -5120,7 +5141,8 @@
             }
             // Nothing to return to: without this every later page change would count as coming back from the player
             if (classic) state.wasOnVideo = state.playedFromShell = false;
-            deactivateShellForNativeNavigation();
+            if (!authed || !restricted || !state.active) deactivateShellForNativeNavigation();
+            else if (!state.leaveTimer) leaveShellForNativePage(Date.now() + 1500);
             return;
         }
         if (Date.now() < state.signingOutUntil) return;
@@ -5245,14 +5267,17 @@
             evaluateRouteAndSync(false);
         });
 
-        // Jellyfin's router changes the address with these two, and no event tells about it. Coming from one of Jellyfin's own
-        // pages, such as the dashboard, its classic home page would be on screen until the timer below notices.
+        // Jellyfin's router changes the address with these two, and no event tells about it. On the way from Jellyfin's own
+        // pages, such as the dashboard, its classic home page would be on screen until the timer below notices. On the way
+        // to them Stream UI would stay for as long.
         ['pushState', 'replaceState'].forEach(name => {
             const original = window.history[name];
             window.history[name] = function () {
                 const wasNativePage = isRestrictedJellyfinRoute();
+                rememberPageBehind();
                 const result = original.apply(this, arguments);
                 if (wasNativePage && !state.active && canShowShell()) evaluateRouteAndSync(!state.items.length);
+                else if (state.active && isRestrictedJellyfinRoute() && !isVideoRoute()) evaluateRouteAndSync(false);
                 return result;
             };
         });
@@ -5262,6 +5287,7 @@
         setInterval(() => {
             const userChanged = syncSession();
             if (document.hidden) return;
+            rememberPageBehind();
             const href = window.location.href;
             if (userChanged || href !== lastHref || (!state.active && !state.pendingAutoPlay && canShowShell())) {
                 lastHref = href;
