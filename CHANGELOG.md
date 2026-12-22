@@ -6,6 +6,8 @@ Requires Jellyfin 12.4. Your settings are kept.
 
 ### Changed
 
+- **Faster start:** the server prepares the home screen and the Live TV guide by itself after a restart or a settings change, and
+  remembers what each user can see. If the library isn't ready yet, Home shows Continue Watching and the new titles right away.
 - **Ad breaks** in Live TV have three modes: only when you have ad clips or local trailer files (default), always, or off. You can set
   the longest allowed break, and choose whether viewers may turn ads off for themselves.
 - **The settings** have their own link in the dashboard's side menu, under Plugins.

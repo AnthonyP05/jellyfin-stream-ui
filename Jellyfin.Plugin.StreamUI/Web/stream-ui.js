@@ -290,7 +290,7 @@
     function newSessionState() {
         return {
             user: null,
-            libraryState: 'loading', // loading | ready | failed
+            libraryState: 'loading', // loading | partial (all but the catalog is there) | ready | failed
             libraryRequest: null,    // the running load, shared by everyone who asks for one
             renderPending: false,    // a load finished while the shell was hidden
             section: 'home', // home | shows | movies | new | mylist | search
@@ -1647,7 +1647,8 @@
             } else {
                 state.favoriteIds.add(targetId);
                 // Ensure item exists in state.items so My List page & row display it immediately!
-                if (!state.items.some(i => i.Id === targetId)) {
+                // (While the library is loading, state.items is empty and the title comes with the others.)
+                if (state.items.length && !state.items.some(i => i.Id === targetId)) {
                     let full = state.itemMap.get(targetId);
                     if (!full) {
                         full = await apiFetch(`/Users/${uid}/Items/${targetId}`).catch(() => null);
@@ -1989,6 +1990,11 @@
 
     // Loads the library, showing its progress when there is nothing on screen yet
     async function loadAndRenderLibrary() {
+        if (state.libraryRequest) {
+            // Whoever started the load shows its result. Here somebody came back or opened a title in the meantime.
+            if (state.renderPending) renderShellContent();
+            return;
+        }
         if (!state.items.length) state.libraryState = 'loading';
         renderNavbar();
         if (!state.items.length) renderMainContent();
@@ -1999,8 +2005,56 @@
 
     function renderShellContent() {
         state.renderPending = false;
+        hideHoverPortal(true); // its card is about to be replaced
         renderNavbar();
         renderMainContent();
+    }
+
+    // Full library + exact non-Special season/episode counts + real U.S. Top 10!
+    async function fetchCatalog(uid, fields) {
+        const res = await apiFetch(`/StreamUI/catalog/${uid}`).catch(() => null);
+        if (res && Array.isArray(res.items)) return { items: res.items, top10: res.top10 || null };
+        // Safe fallback to native Jellyfin API
+        const fallback = await apiFetch(`/Users/${uid}/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=${fields},EndDate,Status,MediaStreams,RemoteTrailers,LocalTrailerCount&SortBy=CommunityRating,DateCreated&SortOrder=Descending`);
+        return { items: (fallback && fallback.Items) ? fallback.Items : [], top10: null };
+    }
+
+    // The user and the lists that Jellyfin has ready at any time, unlike the catalog
+    function applyPersonalData([user, [resumeRes, nextUpRes], latestRes]) {
+        state.user = user;
+        state.latestItems = (Array.isArray(latestRes) ? latestRes : []).sort(byDateCreatedDesc);
+        state.continueItems = mergeContinueWatchingLists(
+            resumeRes && resumeRes.Items,
+            nextUpRes && nextUpRes.Items
+        );
+    }
+
+    // Favorites and likes come from Jellyfin's native server UserData (true across all devices!)
+    function applyUserMarks(items) {
+        const marked = (field) => new Set(items.filter(i => i.UserData && i.UserData[field] === true).map(i => i.Id));
+        state.favoriteIds = marked('IsFavorite');
+        state.likedIds = marked('Likes');
+    }
+
+    // The server needs seconds for the catalog when it isn't ready yet, just after a start or a change in the library.
+    // Home then begins with the rows that don't need it. The delay is longer than a catalog that is ready takes, so
+    // that the page is normally drawn only once.
+    const PARTIAL_HOME_DELAY_MS = 150;
+
+    async function showPersonalRowsWhileWaiting(personalRequest, catalogRequest) {
+        const personal = await personalRequest;
+        const isLate = await forCurrentSession(() => Promise.race([
+            catalogRequest.then(() => false, () => false),
+            new Promise(resolve => setTimeout(() => resolve(true), PARTIAL_HOME_DELAY_MS))
+        ]), abandon);
+        if (!isLate) return;
+
+        applyPersonalData(personal);
+        registerItems(state.latestItems);
+        applyUserMarks(state.latestItems);
+        state.libraryState = 'partial';
+        if (!state.active) state.renderPending = true;
+        else if (state.section === 'home') renderShellContent();
     }
 
     // Replaces the library in `state` once everything has arrived; a failed load leaves what was there before
@@ -2014,47 +2068,28 @@
                 'DateCreated'
             ].join(',');
 
-            const [user, fullCatalogRes, [resumeRes, nextUpRes], latestRes] = await Promise.all([
+            const personalRequest = Promise.all([
                 apiFetch(`/Users/${uid}`),
-                apiFetch(`/StreamUI/catalog/${uid}`).catch(() => null),
                 fetchContinueWatchingLists(uid, fields),
                 apiFetch(`/Users/${uid}/Items/Latest?Limit=24&IncludeItemTypes=Movie,Series&Fields=${fields}`).catch(() => [])
             ]);
-
-            // Full library + exact non-Special season/episode counts + real U.S. Top 10!
-            let items = fullCatalogRes && fullCatalogRes.items;
-            let top10 = (fullCatalogRes && fullCatalogRes.top10) || null;
-            if (!Array.isArray(items)) {
-                // Safe fallback to native Jellyfin API
-                const fallback = await apiFetch(`/Users/${uid}/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=${fields},EndDate,Status,MediaStreams,RemoteTrailers,LocalTrailerCount&SortBy=CommunityRating,DateCreated&SortOrder=Descending`);
-                items = (fallback && fallback.Items) ? fallback.Items : [];
-                top10 = null;
+            const catalogRequest = fetchCatalog(uid, fields);
+            if (!state.items.length) {
+                showPersonalRowsWhileWaiting(personalRequest, catalogRequest).catch(() => { /* handled below */ });
             }
+            const [personal, catalog] = await Promise.all([personalRequest, catalogRequest]);
 
-            state.user = user;
-            state.items = items;
-            state.top10 = top10;
+            // Rows that are on screen already stay as they are: something may have been removed from them since
+            if (state.libraryState !== 'partial') applyPersonalData(personal);
+            state.items = catalog.items;
+            state.top10 = catalog.top10;
             state.itemMap.clear();
             registerItems(state.items);
+            applyUserMarks(state.items);
 
             // Hydrate latest items with enriched metadata from itemMap & sort newest-first
-            const rawLatest = (Array.isArray(latestRes) ? latestRes : []).map(it => state.itemMap.get(it.Id) || registerItem(it));
-            state.latestItems = (rawLatest.length ? rawLatest : state.items.slice(0, 24))
-                .slice()
-                .sort(byDateCreatedDesc);
-
-            state.continueItems = mergeContinueWatchingLists(
-                resumeRes && resumeRes.Items,
-                nextUpRes && nextUpRes.Items
-            );
-
-            state.favoriteIds = new Set(
-                state.items.filter(i => i.UserData && i.UserData.IsFavorite).map(i => i.Id)
-            );
-
-            // Hydrate likedIds from Jellyfin's native server UserData.Likes (true across all devices!)
-            const serverLikes = state.items.filter(i => i.UserData && i.UserData.Likes === true).map(i => i.Id);
-            state.likedIds = new Set(serverLikes);
+            const latest = state.latestItems.map(it => state.itemMap.get(it.Id) || registerItem(it));
+            state.latestItems = (latest.length ? latest : state.items.slice(0, 24)).sort(byDateCreatedDesc);
 
             // Compute unique raw genres sorted by count across entire library
             const genreCounts = new Map();
@@ -2979,15 +3014,29 @@
     // ----------------------------------------------------------------------
     // Main Content Rendering (Home, Movies, TV Shows, New, My List, Search)
     // ----------------------------------------------------------------------
+    const LIBRARY_LOADING_HTML = `
+        <div class="sui-spinner"></div>
+        <div style="color:#b3b3b3;font-size:15px;">Loading your library...</div>
+    `;
+
+    // Takes the hero's place until the catalog is there, and its height, so that the rows below stay where they are
+    function renderHeroPlaceholder() {
+        const centered = 'flex-direction:column;align-items:center;justify-content:center;gap:16px;';
+        if (!isMobileViewport()) {
+            return `<section class="sui-hero" style="${centered}background:none;animation:none;">${LIBRARY_LOADING_HTML}</section>`;
+        }
+        return `
+            <section class="sui-hero" style="animation:none;">
+                <div class="sui-hero-mobile-card" style="${centered}">${LIBRARY_LOADING_HTML}</div>
+                <div class="sui-hero-mobile-dots" style="visibility:hidden;"><span class="sui-hero-mobile-dot"></span></div>
+            </section>
+        `;
+    }
+
     // Shown in place of every page while there are no titles: still loading, failed, or really empty
     function renderNoLibrary(main) {
-        if (state.libraryState === 'loading') {
-            main.innerHTML = `
-                <div class="sui-loading-screen">
-                    <div class="sui-spinner"></div>
-                    <div style="color:#b3b3b3;font-size:15px;">Loading your library...</div>
-                </div>
-            `;
+        if (state.libraryState === 'loading' || state.libraryState === 'partial') {
+            main.innerHTML = `<div class="sui-loading-screen">${LIBRARY_LOADING_HTML}</div>`;
             return;
         }
         const failed = state.libraryState === 'failed';
@@ -3017,8 +3066,10 @@
             main.classList.add('sui-view-enter');
         };
 
-        // Search results come from the server, so they can be shown without the library
-        if (!state.items.length && !(state.section === 'search' && state.searchResultsFor)) {
+        // Search results come from the server, so they can be shown without the library, and so can a part of Home
+        const showsWithoutLibrary = (state.section === 'search' && state.searchResultsFor)
+            || (state.section === 'home' && state.libraryState === 'partial');
+        if (!state.items.length && !showsWithoutLibrary) {
             renderNoLibrary(main);
             return;
         }
@@ -3056,8 +3107,8 @@
         ` : '';
 
         main.innerHTML = `
-            ${heroItem ? renderHeroSection(heroItem) : ''}
-            <div class="sui-rows-container ${!heroItem ? 'no-hero' : ''}">
+            ${heroItem ? renderHeroSection(heroItem) : renderHeroPlaceholder()}
+            <div class="sui-rows-container">
                 ${subpageControls}
                 ${rowsHtml}
             </div>
