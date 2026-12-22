@@ -214,6 +214,8 @@
         // In the capture phase, so that Escape can be kept from the page behind Live TV
         document.addEventListener('keydown', onKeyDown, true);
         document.addEventListener('visibilitychange', onVisibilityChange);
+        // Safari before version 14 has no addEventListener here; the periodic refresh catches up then
+        NARROW_QUERY?.addEventListener?.('change', onLayoutChange);
     }
 
     // The button that has the keyboard focus, unless it is hidden (the guide in full screen, the closed OSD)
@@ -534,6 +536,12 @@
     function onVisibilityChange() {
         if (document.hidden || !sat.open || sat.mode !== 'guide' || !sat.guideRefreshTimer) return;
         if (Date.now() - sat.guideFetchedAt >= GUIDE_REFRESH_MS) refreshGuideAndRender();
+    }
+
+    // The category and the search only filter the narrow layout, see getFilteredChannels()
+    function onLayoutChange() {
+        renderEpgGrid();
+        updateOsd(false);
     }
 
     // Parse the guide's ISO times once per fetch instead of on every render
@@ -1067,11 +1075,12 @@
     }
 
     function getFilteredChannels() {
+        // The category tabs and the search box only exist in the narrow layout; a filter nobody can see or clear must not apply
+        if (!NARROW_QUERY || !NARROW_QUERY.matches) return sat.channels;
         let list = sat.filteredCategory === 'All'
             ? sat.channels
             : sat.channels.filter(c => c.category === sat.filteredCategory);
-        // The search box only exists in the narrow layout; a filter nobody can see or clear must not apply
-        const q = NARROW_QUERY && NARROW_QUERY.matches ? sat.searchQuery.trim().toLowerCase() : '';
+        const q = sat.searchQuery.trim().toLowerCase();
         if (q) {
             list = list.filter(c => {
                 const nowTitle = (c.nowPlaying && c.nowPlaying.title) || (c.programs && c.programs[0] && c.programs[0].title) || '';
@@ -1148,23 +1157,22 @@
                             <span class="sui-sat-clock" id="sui-sat-clock">${fmtClock(new Date())}</span>
                             ${season ? `<button class="sui-sat-season-pill" id="sui-sat-season-jump" style="border-color:${esc(season.color)};color:${esc(season.color)};" title="Jump to Ch ${season.channelNumber} (${esc(season.label)})" type="button">${esc(season.label)}</button>` : ''}
                         </div>
+                        <!-- The categories are shown <= 860px, the controls on wider screens -->
                         <div class="sui-sat-cat-tabs">
                             ${cats.map(c => `<button class="sui-sat-cat-tab ${c === sat.filteredCategory ? 'active' : ''}" data-sat-cat="${esc(c)}" type="button">${esc(c)}</button>`).join('')}
+                        </div>
+                        <div class="sui-sat-guide-controls">
+                            <button class="sui-sat-btn" id="sui-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
+                            <button class="sui-sat-btn" id="sui-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
+                            <button class="sui-sat-btn" id="sui-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
+                            <button class="sui-sat-btn" id="sui-sat-last" title="Jump back to previous channel (L)" type="button">Last Ch</button>
+                            <button class="sui-sat-btn" id="sui-sat-random" title="Random Channel (R)" type="button">Random Surf</button>
                         </div>
                         <button class="sui-sat-btn danger sui-sat-exit" id="sui-sat-exit" type="button">&times; Exit TV</button>
                     </div>
 
                     <div class="sui-sat-preview-row">
-                        <div class="sui-sat-info-col">
-                            <div class="sui-sat-info-panel" id="sui-sat-info-panel"></div>
-                            <div class="sui-sat-guide-controls">
-                                <button class="sui-sat-btn" id="sui-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
-                                <button class="sui-sat-btn" id="sui-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
-                                <button class="sui-sat-btn" id="sui-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
-                                <button class="sui-sat-btn" id="sui-sat-last" title="Jump back to previous channel (L)" type="button">Last Ch</button>
-                                <button class="sui-sat-btn" id="sui-sat-random" title="Random Channel (R)" type="button">Random Surf</button>
-                            </div>
-                        </div>
+                        <div class="sui-sat-info-panel" id="sui-sat-info-panel"></div>
                         <div class="sui-sat-pip-slot" id="sui-sat-pip-slot"></div>
                     </div>
 

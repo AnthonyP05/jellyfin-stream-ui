@@ -16,8 +16,9 @@ Requires Jellyfin 12.4. Your settings are kept.
 - **Top 10 rows** only appear when there is a real chart. The server fetches the charts in the background, and makes no requests for them
   while the rows are off.
 - **Featured trailers** play to the end, up to 60 seconds, before the next title is shown.
-- **The Live TV guide** has its controls below the "Watch Channel" button, so all categories fit in the top bar. On a computer there is
-  now one Full Screen button instead of three; clicking the picture works too.
+- **The Live TV guide** on a computer has its controls in the top bar, where the categories used to be, which leaves more room for the
+  channels. Phones and small windows keep the categories. There is now one Full Screen button instead of three; clicking the picture
+  works too.
 - **Live TV line-ups** run on without starting over every day at 6 AM: one show follows the other, and a series goes on with its next
   episode. Channels for a single show play it in order from start to end. The line-ups differ from version 2.0 after the update.
 - Adding to your library no longer reshuffles what is on in Live TV; new titles join the schedule the next morning.
