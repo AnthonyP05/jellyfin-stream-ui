@@ -25,6 +25,7 @@ Requires Jellyfin 12.4. Your settings are kept.
 - Ad clips play for as long as they really last, WebM files included. One unreadable subfolder no longer hides all clips.
 - Live TV reconnects by itself after a short interruption, and says so when a channel or the guide can't be loaded.
 - Dramas and anime with a family rating air in story order.
+- Series filed under "Action & Adventure" or "Sci-Fi & Fantasy" appear on the action, science fiction and fantasy channels.
 - Watching many channels at once no longer stops a channel somebody is watching.
 - Captions in Live TV match the picture for viewers who join a running channel.
 - Browser shortcuts such as Ctrl+R work in Live TV, and buttons can be used with the keyboard.
