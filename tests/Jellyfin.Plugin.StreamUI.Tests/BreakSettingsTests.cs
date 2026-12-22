@@ -62,6 +62,25 @@ public class BreakSettingsTests
     }
 
     [Fact]
+    public void WithAdsOffOneShowFollowsTheOther()
+    {
+        var library = ScheduleTestLibrary.CreateDefault();
+        library.AddTrailer(library.Movies[0], TimeSpan.FromSeconds(60));
+        var config = new PluginConfiguration { LiveTvTimeZone = "UTC" };
+        var service = new BroadcastScheduleService(library.Manager, NullLogger<BroadcastScheduleService>.Instance, () => config);
+
+        var aired = ScheduleWalk.Channel(service, "ch-501", Noon.AddHours(-6), Noon.AddHours(12), commercials: false);
+
+        Assert.True(aired.Count > 5);
+        Assert.All(aired, s => Assert.False(s.IsCommercial));
+        Assert.All(aired.Zip(aired.Skip(1)), pair =>
+        {
+            Assert.Equal(pair.First.EndUtc, pair.Second.StartUtc);
+            Assert.Equal(pair.Second.ProgramStartUtc, pair.Second.StartUtc);
+        });
+    }
+
+    [Fact]
     public void AStreamLinkIsNotResolvedAgain()
     {
         // Viewers may not choose here, but a link made with ads off must keep meaning that
