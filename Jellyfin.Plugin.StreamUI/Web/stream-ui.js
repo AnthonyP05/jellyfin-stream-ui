@@ -1824,9 +1824,9 @@
             const nextPlayed = !isPlayed;
             if (!item.UserData) item.UserData = {};
             item.UserData.Played = nextPlayed;
-            if (nextPlayed) item.UserData.PlaybackPositionTicks = 0;
+            item.UserData.PlaybackPositionTicks = 0; // Jellyfin forgets the position either way
             syncUserDataField(itemId, 'Played', nextPlayed);
-            if (nextPlayed) syncUserDataField(itemId, 'PlaybackPositionTicks', 0);
+            syncUserDataField(itemId, 'PlaybackPositionTicks', 0);
 
             updateAllWatchedButtons(itemId, nextPlayed);
 
@@ -1835,7 +1835,7 @@
                 state.modalEpisodes.forEach(ep => {
                     if (!ep.UserData) ep.UserData = {};
                     ep.UserData.Played = nextPlayed;
-                    if (nextPlayed) ep.UserData.PlaybackPositionTicks = 0;
+                    ep.UserData.PlaybackPositionTicks = 0;
                 });
                 const epList = document.getElementById('sui-episode-list');
                 if (epList && state.modalEpisodes.length) { // empty while another season is loading
