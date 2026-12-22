@@ -34,6 +34,9 @@ public sealed class LiveChannelStreamService : IDisposable
     // Viewers give up on a stream that hasn't started after about seven seconds
     private static readonly TimeSpan SlowStartAfter = TimeSpan.FromSeconds(6);
 
+    // How far ahead of the moment on air a playlist reaches
+    private const double LiveHeadSec = 3;
+
     // Guards _sessions and the request/retired state of the sessions in it. Never held while a process starts or stops.
     private readonly object _sync = new();
     private readonly Dictionary<string, ChannelSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
@@ -514,9 +517,11 @@ public sealed class LiveChannelStreamService : IDisposable
         args.Add("-probesize");
         args.Add("250M");
 
-        // Fast 4s initial burst for <1s startup, then tight 1.05x real-time pacing so disk/GPU stay minimal
+        // Fast 4s initial burst for <1s startup, then tight 1.05x real-time pacing so disk/GPU stay minimal.
+        // Copied video can only be cut at its own key frames, often 10s apart. The next segment has to be complete before
+        // the one on air ends, so it needs a longer head start, which costs next to nothing without encoding.
         args.Add("-readrate_initial_burst");
-        args.Add("4");
+        args.Add(target.IsH264CopySafe ? "20" : "4");
         args.Add("-readrate");
         args.Add("1.05");
 
@@ -718,7 +723,7 @@ public sealed class LiveChannelStreamService : IDisposable
             if (File.Exists(initPath))
             {
                 var parsed = ReadPlaylistIndex(session);
-                if (parsed.Segments.Count >= 1)
+                if (parsed.Segments.Count >= 1 && (exited || IsEnoughToStart(session, parsed)))
                 {
                     return parsed;
                 }
@@ -744,12 +749,17 @@ public sealed class LiveChannelStreamService : IDisposable
         return null;
     }
 
+    // The first segment of copied video can be so short that it is over before the player asks for the playlist again.
+    // The segments after it follow within moments.
+    private static bool IsEnoughToStart(ChannelSession session, ParsedIndex parsed)
+        => !session.Target.IsH264CopySafe || parsed.HasEndList || parsed.Segments[^1].EndSec >= LiveHeadSec;
+
     // `parsed` is the index returned by WaitForFirstSegmentAsync for this request; it has at least one segment.
     private static string BuildWallClockPlaylist(ChannelSession session, ParsedIndex parsed, string querySuffix, DateTime nowUtc)
     {
         // Advance the live head smoothly with wall-clock time so 2nd+ viewers join at the exact live second!
         var elapsedSec = Math.Max(0, (nowUtc - session.StartedUtc).TotalSeconds);
-        var targetHeadTime = elapsedSec + 3.0;
+        var targetHeadTime = elapsedSec + LiveHeadSec;
 
         var headIdx = 0;
         for (var i = 0; i < parsed.Segments.Count; i++)

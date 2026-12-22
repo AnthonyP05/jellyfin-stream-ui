@@ -18,6 +18,19 @@ public class StreamSessionTests(FakeEncoder encoder)
     }
 
     [UnixFact]
+    public async Task CopiedVideoStartsWithEnoughToPlayOn()
+    {
+        using var tv = new StreamHarness(encoder, encoder.Copying);
+        tv.Schedule = channelId => tv.Target(channelId) with { VideoCodec = "h264", IsH264CopySafe = true };
+
+        var playlist = await tv.Watch("ch-1");
+
+        Assert.Contains("seg1.mp4", playlist.Content);
+        var args = await File.ReadAllTextAsync(Path.Combine(tv.TempRoot, playlist.SessionId(), "args"));
+        Assert.Contains("-readrate_initial_burst 20 ", args);
+    }
+
+    [UnixFact]
     public async Task LeavingDuringStartUpDoesNotStopTheSessionForOthers()
     {
         using var tv = new StreamHarness(encoder, encoder.Slow);

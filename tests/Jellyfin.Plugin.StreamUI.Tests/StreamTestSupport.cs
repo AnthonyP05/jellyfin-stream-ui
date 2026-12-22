@@ -52,6 +52,19 @@ public sealed class FakeEncoder : IDisposable
 
         Working = WriteScript("working", $"{WriteStream()}\nread line\n");
         Long = WriteScript("long", $"{WriteStream(40, 1.5)}\nread line\n");
+        Copying = WriteScript(
+            "copying",
+            """
+            echo "$*" > args
+            printf data > init.mp4
+            printf '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.5,\nseg0.mp4\n' > index.m3u8
+            sleep 0.5
+            cp index.m3u8 index.tmp
+            printf '#EXTINF:6.5,\nseg1.mp4\n' >> index.tmp
+            mv index.tmp index.m3u8
+            read line
+
+            """);
         Slow = WriteScript("slow", $"sleep 0.6\n{WriteStream()}\nread line\n");
         Failing = WriteScript("failing", "echo broken >&2\nexit 1\n");
         FailingWithVaapi = WriteScript("failing-vaapi", $"case \"$*\" in *h264_vaapi*) exit 1;; esac\n{WriteStream()}\nread line\n");
@@ -66,6 +79,9 @@ public sealed class FakeEncoder : IDisposable
 
     /// <summary>Gets a script that writes 40 segments of 1.5 seconds.</summary>
     public string Long { get; }
+
+    /// <summary>Gets a script that writes segments of uneven length one after the other, like FFmpeg does for copied video.</summary>
+    public string Copying { get; }
 
     public string Slow { get; }
 
