@@ -43,7 +43,7 @@
                     <div class="selectContainer">
                         <label class="selectLabel" for="DefaultMaxStreamingBitrate">Default streaming quality</label>
                         <select id="DefaultMaxStreamingBitrate" name="DefaultMaxStreamingBitrate" data-setting="number" is="emby-select" class="emby-select-withcolor emby-select">
-                            <option value="0">Don't change (use Jellyfin's setting)</option>
+                            <option value="0">Use Jellyfin's own setting</option>
                             <option value="120000000">120 Mbps</option>
                             <option value="80000000">80 Mbps</option>
                             <option value="60000000">60 Mbps</option>
@@ -59,7 +59,7 @@
                             <option value="720000">720 kbps</option>
                             <option value="420000">420 kbps</option>
                         </select>
-                        <div class="fieldDescription">Applied once in each browser when you change it. Viewers can still pick another quality in Jellyfin's playback settings.</div>
+                        <div class="fieldDescription">A limit makes Jellyfin convert every video above it, which costs picture quality. It is applied once in each browser when you change it. Viewers can still pick another quality in Jellyfin's playback settings.</div>
                     </div>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">

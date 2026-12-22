@@ -1348,7 +1348,7 @@
         else state.nextEpNoneForId = playing.Id;
     }
 
-    // Admin setting "Default streaming quality" (bits/s, 0 = leave Jellyfin's setting alone). Each browser applies a value
+    // Admin setting "Default streaming quality" (bits/s, 0 = use Jellyfin's own setting). Each browser applies a value
     // once, when it differs from the last value it saw, so a user's own later choice sticks until the admin changes it.
     // Jellyfin Web 12.4 keeps the quality per browser (not per user or server) in these appSettings keys; the
     // "-true"/"-false" suffix is in-network/remote. Setting a cap turns auto-detection off, like picking a value in
@@ -1370,8 +1370,17 @@
                 localStorage.setItem(BITRATE_APPLIED_KEY, '3000000');
             }
             localStorage.removeItem(LEGACY_BITRATE_KEY);
-            if (localStorage.getItem(BITRATE_APPLIED_KEY) === value) return;
-            if (value !== '0') {
+            const applied = localStorage.getItem(BITRATE_APPLIED_KEY);
+            if (applied === value) return;
+            if (value === '0') {
+                // Take back our own cap, but not a quality the user has picked since. Without the keys it is Auto again.
+                ['true', 'false'].forEach(net => {
+                    if (!applied || localStorage.getItem(`maxbitrate-Video-${net}`) !== applied
+                        || localStorage.getItem(`enableautobitratebitrate-Video-${net}`) !== 'false') return;
+                    localStorage.removeItem(`maxbitrate-Video-${net}`);
+                    localStorage.removeItem(`enableautobitratebitrate-Video-${net}`);
+                });
+            } else {
                 localStorage.setItem('enableautobitratebitrate-Video-true', 'false');
                 localStorage.setItem('enableautobitratebitrate-Video-false', 'false');
                 localStorage.setItem('maxbitrate-Video-true', value);

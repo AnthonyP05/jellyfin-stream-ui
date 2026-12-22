@@ -53,7 +53,7 @@ Open **Stream UI** in the dashboard's side menu, under Plugins. Reload the page 
 | Brand Name | The wordmark in the top-left corner. |
 | Custom Logo Image URL | Shows an image instead of the wordmark. Every viewer's browser loads it from that address. |
 | Accent Color (Hex) | Color of buttons, progress bars and highlights. |
-| Default streaming quality | Applied once in each browser when you change it (default 3 Mbps). Viewers can still pick another quality in Jellyfin's playback settings. "Don't change" leaves Jellyfin's own setting alone; it does not undo a quality that was already applied. |
+| Default streaming quality | A limit for videos, for example to save upload bandwidth. Jellyfin converts every video above it, which costs picture quality. Applied once in each browser when you change it; viewers can still pick another quality in Jellyfin's playback settings. The default uses Jellyfin's own setting and takes back a limit applied earlier. |
 | Allow Switching to Classic Jellyfin UI | Adds a switch to Jellyfin's own interface to the profile menu. |
 
 ### Home Screen & Trailers

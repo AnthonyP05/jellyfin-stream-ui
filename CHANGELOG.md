@@ -13,7 +13,8 @@ Requires Jellyfin 12.4. Your settings are kept.
 - **The settings** have their own link in the dashboard's side menu, under Plugins.
 - **Ad clips folder:** the settings page says how many clips it found, or that Jellyfin can't read the folder.
 - **Live TV time zone** is a setting. Set it if programs run at the wrong time of day, which is common in Docker.
-- **Default streaming quality** is a setting. It was a fixed 3 Mbps before, and that is still the default.
+- **Default streaming quality** is a setting, and there is no limit unless you choose one. Before, each browser was limited to 3 Mbps
+  once, so Jellyfin converted better videos and they looked worse. That limit is taken back unless the viewer picked another quality.
 - **Turning Live TV off** now also stops running channels and closes the Live TV part of the server.
 - **Top 10 rows** only appear when there is a real chart. The server fetches the charts in the background, and makes no requests for them
   while the rows are off.

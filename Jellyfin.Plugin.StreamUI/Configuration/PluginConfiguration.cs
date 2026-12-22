@@ -125,9 +125,9 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>
     /// Gets or sets the default streaming quality cap in bits per second that each browser applies once whenever
-    /// this value changes (default 3,000,000). 0 leaves Jellyfin's own quality setting alone.
+    /// this value changes. 0 (default) uses Jellyfin's own quality setting and takes back a cap applied earlier.
     /// </summary>
-    public int DefaultMaxStreamingBitrate { get; set; } = 3000000;
+    public int DefaultMaxStreamingBitrate { get; set; }
 
     /// <summary>
     /// Gets or sets the maximum number of auto-generated themed and 24/7 channels (default 75).

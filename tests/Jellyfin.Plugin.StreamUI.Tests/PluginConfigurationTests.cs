@@ -77,6 +77,6 @@ public class PluginConfigurationTests
         Assert.Equal(180, cfg.GetMaxCommercialBreakSeconds());
         Assert.True(cfg.AllowViewerAdsToggle);
         Assert.Equal(string.Empty, cfg.LiveTvTimeZone);
-        Assert.Equal(3000000, cfg.DefaultMaxStreamingBitrate);
+        Assert.Equal(0, cfg.DefaultMaxStreamingBitrate);
     }
 }
