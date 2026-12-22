@@ -44,6 +44,7 @@ Requires Jellyfin 12.4. Your settings are kept.
 - Search, details and episode lists no longer show results of an earlier request.
 - The "next episode" card follows what is really playing.
 - The player has its back button and title again when a title was started from Stream UI.
+- Starting a title shows one loading spinner instead of two on top of each other.
 - Jellyfin's own pages for music, books, home videos, playlists, lyrics, the play queue and metadata are no longer covered.
 - Long genre, My List and search pages open faster.
 - Audio and subtitle choices are remembered per user.

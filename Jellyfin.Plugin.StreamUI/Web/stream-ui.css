@@ -2713,6 +2713,12 @@ body.sui-from-shell .backgroundContainer {
     display: flex;
 }
 
+/* Jellyfin's own loading spinner lies above everything, right on top of ours */
+body.sui-active .docspinner,
+body:has(#sui-play-curtain.visible) .docspinner {
+    visibility: hidden;
+}
+
 #sui-toast {
     position: fixed;
     left: 50%;
