@@ -172,12 +172,13 @@ public sealed class CatalogService : IDisposable
             IsVirtualItem = false
         }).OrderByDescending(i => i.DateCreated).ToList();
 
-        var episodes = _libraryManager.GetItemList(new InternalItemsQuery
+        var allEpisodes = _libraryManager.GetItemList(new InternalItemsQuery
         {
             IncludeItemTypes = [BaseItemKind.Episode],
             Recursive = true,
             IsVirtualItem = false
-        }).OfType<Episode>().Where(e => e.SeriesId != Guid.Empty && (e.ParentIndexNumber ?? 1) > 0);
+        }).OfType<Episode>().ToList();
+        var episodes = allEpisodes.Where(e => e.SeriesId != Guid.Empty && (e.ParentIndexNumber ?? 1) > 0);
 
         var epMap = new Dictionary<Guid, (HashSet<int> Seasons, int EpCount, Episode SampleEp)>();
         foreach (var ep in episodes)
@@ -208,7 +209,21 @@ public sealed class CatalogService : IDisposable
             metaList.Add(BuildItem(item, seriesStats));
         }
 
-        return new CatalogSnapshot(metaList);
+        return new CatalogSnapshot(metaList) { ShowOfEpisode = MapToShows(allEpisodes) };
+    }
+
+    private static Dictionary<Guid, string> MapToShows(List<Episode> episodes)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal); // every episode brings its own copy of the key
+        var shows = new Dictionary<Guid, string>(episodes.Count);
+        foreach (var episode in episodes)
+        {
+            if (episode.SeriesPresentationUniqueKey is not { Length: > 0 } key) continue;
+            if (!keys.TryGetValue(key, out var known)) keys.Add(known = key);
+            shows[episode.Id] = known;
+        }
+
+        return shows;
     }
 
     private static CatalogItem BuildItem(BaseItem item, Dictionary<Guid, SeriesMediaStats> seriesStats)
@@ -349,7 +364,11 @@ public sealed class CatalogService : IDisposable
 /// <summary>
 /// The metadata of every movie and series, newest first.
 /// </summary>
-internal sealed record CatalogSnapshot(List<CatalogItem> Items);
+internal sealed record CatalogSnapshot(List<CatalogItem> Items)
+{
+    /// <summary>Gets the key of the show for the id of each episode, specials included.</summary>
+    public IReadOnlyDictionary<Guid, string> ShowOfEpisode { get; init; } = new Dictionary<Guid, string>();
+}
 
 /// <summary>
 /// The part of a snapshot that one user can see.

@@ -49,6 +49,25 @@ public class ApiAccessTests
     }
 
     [Fact]
+    public async Task WatchedStateOfAnotherUserIsRefused()
+    {
+        var show = Add(new Series { Name = "First Show" });
+
+        var result = await Controller(SignedInAs(Viewer)).GetWatched(OtherViewer.Id, show.Id);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, StatusOf(result));
+    }
+
+    [Fact]
+    public async Task WatchedStateNeedsAShowTheUserCanSee()
+    {
+        var movie = Add(new TestMovie { Name = "First Film" });
+
+        Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await Controller(SignedInAs(Viewer)).GetWatched(Viewer.Id, movie.Id)));
+        Assert.Equal(StatusCodes.Status404NotFound, StatusOf(await Controller(SignedInAs(Viewer)).GetWatched(Viewer.Id, Guid.NewGuid())));
+    }
+
+    [Fact]
     public async Task ContinueWatchingOfAnotherUserIsRefusedAndUntouched()
     {
         var movie = Add(new TestMovie { Name = "First Film" });

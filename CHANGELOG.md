@@ -9,6 +9,8 @@
 - **Continue Watching** shows where you are now in a show: an episode you left halfway no longer hides the next one after you finished
   others.
 - Marking something as unwatched clears its progress bars right away.
+- **Watched shows:** some shows always said "Watched", even after you marked them as unwatched. The preview card of a show now knows
+  whether you have watched it, too.
 
 ## 2.1.0.0
 

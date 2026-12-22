@@ -20,7 +20,7 @@ namespace Jellyfin.Plugin.StreamUI.Api;
 
 /// <summary>
 /// The Stream UI HTTP API under /StreamUI: embedded assets, public UI configuration, the full catalog with the
-/// U.S. Top 10, trailers, next episode and the parts of Continue Watching that Jellyfin has no route for. Live TV is in <see cref="LiveTvController"/>.
+/// U.S. Top 10, trailers, next episode, watched shows and the parts of Continue Watching that Jellyfin has no route for. Live TV is in <see cref="LiveTvController"/>.
 /// </summary>
 [ApiController]
 [Route("StreamUI")]
@@ -40,6 +40,7 @@ public class StreamUiController : ControllerBase
     private readonly IUserManager _userManager;
     private readonly IUserDataManager _userDataManager;
     private readonly Top10Service _top10Service;
+    private readonly WatchedShowsService _watchedShows;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamUiController"/> class.
@@ -52,7 +53,8 @@ public class StreamUiController : ControllerBase
         NextUpService nextUp,
         IUserManager userManager,
         IUserDataManager userDataManager,
-        Top10Service top10Service)
+        Top10Service top10Service,
+        WatchedShowsService watchedShows)
     {
         _authorizationContext = authorizationContext;
         _catalog = catalog;
@@ -62,6 +64,7 @@ public class StreamUiController : ControllerBase
         _userManager = userManager;
         _userDataManager = userDataManager;
         _top10Service = top10Service;
+        _watchedShows = watchedShows;
     }
 
     /// <summary>
@@ -115,6 +118,7 @@ public class StreamUiController : ControllerBase
         }
 
         var view = await _catalog.GetViewAsync(user, cancellationToken).ConfigureAwait(false);
+        var watchedShows = _watchedShows.GetWatched(user, view.Snapshot.ShowOfEpisode);
         var dtoList = new List<object>(view.Items.Count);
         foreach (var meta in view.Items)
         {
@@ -149,7 +153,9 @@ public class StreamUiController : ControllerBase
                 {
                     IsFavorite = userData?.IsFavorite ?? false,
                     Likes = userData?.Likes,
-                    Played = userData?.Played ?? false,
+                    Played = meta.BaseItem is Series show
+                        ? watchedShows.Contains(show.GetPresentationUniqueKey())
+                        : userData?.Played ?? false,
                     PlaybackPositionTicks = userData?.PlaybackPositionTicks ?? 0L
                 }
             });
@@ -401,6 +407,28 @@ public class StreamUiController : ControllerBase
             Items = _dtoService.GetBaseItemDtos(nextUp.Episodes, options, user),
             nextUp.NewerThanHalfWatched
         });
+    }
+
+    /// <summary>
+    /// Returns whether the user has watched all of a show. Access is the same as for the catalog.
+    /// </summary>
+    [HttpGet("watched/{userId:guid}/{seriesId:guid}")]
+    [Authorize]
+    [Produces(MediaTypeNames.Application.Json)]
+    public async Task<ActionResult> GetWatched([FromRoute] Guid userId, [FromRoute] Guid seriesId)
+    {
+        if (!CallerAccess.MayActFor(await GetCallerAsync().ConfigureAwait(false), userId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (_userManager.GetUserById(userId) is not { } user
+            || _libraryManager.GetItemById<BaseItem>(seriesId, user) is not Series show)
+        {
+            return NotFound();
+        }
+
+        return Ok(new { Played = _watchedShows.IsWatched(user, show) });
     }
 
     /// <summary>

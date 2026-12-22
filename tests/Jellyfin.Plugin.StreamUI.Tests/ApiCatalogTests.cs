@@ -27,6 +27,7 @@ public sealed class ApiCatalogTests : IDisposable
     private readonly Dictionary<Guid, List<BaseItem>> _visibleTo = [];
     private readonly Dictionary<Guid, User> _users;
     private readonly List<BaseItem> _library;
+    private readonly Dictionary<Guid, string> _showOfEpisode = [];
     private readonly CollectionFolder _movies = new() { Id = Guid.NewGuid(), Path = "/libraries/" + Guid.NewGuid() };
     private readonly UserRootFolder _libraries;
     private readonly ManualResetEventSlim _mayAnswer = new(true);
@@ -67,7 +68,7 @@ public sealed class ApiCatalogTests : IDisposable
         _catalog = new CatalogService(_libraryManager.Object, userManager.Object, NullLogger<CatalogService>.Instance, _time, () =>
         {
             Interlocked.Increment(ref _builds);
-            return new CatalogSnapshot(_library.Select(NewCatalogItem).ToList());
+            return new CatalogSnapshot(_library.Select(NewCatalogItem).ToList()) { ShowOfEpisode = _showOfEpisode };
         });
     }
 
@@ -334,14 +335,22 @@ public sealed class ApiCatalogTests : IDisposable
             .On(nameof(IUserDataManager.GetUserData), args => new UserItemData { Key = "k", IsFavorite = ((User)args[0]!).Id == _other.Id });
         var authorization = ApiStub<IAuthorizationContext>.New()
             .On(nameof(IAuthorizationContext.GetAuthorizationInfo), _ => Task.FromResult(new AuthorizationInfo { IsAuthenticated = true, User = _other }));
-        var controller = ApiControllerFactory.Create(_libraryManager.Object, users.Object, userData.Object, authorization.Object, top10, _catalog);
+        var show = new Series { Id = Guid.NewGuid(), Name = "Watched Show", PresentationUniqueKey = "watched" };
+        var episode = Guid.NewGuid();
+        _library.Add(show);
+        _showOfEpisode[episode] = "watched";
+        _visibleTo[_other.Id] = [_second, show];
+        _libraryManager.On(nameof(ILibraryManager.GetItemIds), args => ((InternalItemsQuery)args[0]!).IsPlayed == true ? new[] { episode } : []);
+        var controller = ApiControllerFactory.Create(
+            _libraryManager.Object, users.Object, userData.Object, authorization.Object, top10, _catalog, new WatchedShowsService(_libraryManager.Object));
 
         var ok = Assert.IsType<OkObjectResult>(await controller.GetFullCatalog(_other.Id, CancellationToken.None));
         var json = JsonSerializer.SerializeToElement(ok.Value);
 
-        var item = Assert.Single(json.GetProperty("items").EnumerateArray());
-        Assert.Equal("Second Film", item.GetProperty("Name").GetString());
-        Assert.True(item.GetProperty("UserData").GetProperty("IsFavorite").GetBoolean());
+        var items = json.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(["Second Film", "Watched Show"], items.Select(i => i.GetProperty("Name").GetString()));
+        Assert.Equal([false, true], items.Select(i => i.GetProperty("UserData").GetProperty("Played").GetBoolean()));
+        Assert.All(items, i => Assert.True(i.GetProperty("UserData").GetProperty("IsFavorite").GetBoolean()));
         Assert.Equal(JsonValueKind.Null, json.GetProperty("top10").ValueKind);
     }
 

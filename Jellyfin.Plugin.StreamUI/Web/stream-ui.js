@@ -4483,6 +4483,9 @@
         // A cached Series needs its seasons too: request them alongside the item instead of after it
         const fetchSeasons = () => apiFetch(`/Shows/${itemId}/Seasons?UserId=${uid}`).catch(() => ({ Items: [] }));
         const seasonsPrefetch = (item && item.Type === 'Series') ? fetchSeasons() : null;
+        // Jellyfin also calls a show watched when it can't find its episodes
+        const fetchWatched = () => apiFetch(`/StreamUI/watched/${uid}/${itemId}`).then(res => res.Played, () => null);
+        const watchedPrefetch = (item && item.Type === 'Series') ? fetchWatched() : null;
 
         try {
             const [fullItem, trailers, similarRes] = await Promise.all([
@@ -4506,8 +4509,9 @@
             state.modalSimilar = ((similarRes && similarRes.Items) ? similarRes.Items : []).map(x => state.itemMap.get(x.Id) || registerItem(x));
 
             if (fullItem.Type === 'Series') {
-                const seasonsRes = await (seasonsPrefetch || fetchSeasons());
+                const [seasonsRes, watched] = await Promise.all([seasonsPrefetch || fetchSeasons(), watchedPrefetch || fetchWatched()]);
                 if (!isCurrent()) return;
+                if (watched !== null) fullItem.UserData = Object.assign(fullItem.UserData || {}, { Played: watched });
                 const rawSeasons = (seasonsRes && seasonsRes.Items) ? seasonsRes.Items : [];
                 // Put regular seasons (1, 2, 3...) first and Specials (Season 0) at the end!
                 const regularSeasons = rawSeasons.filter(s => (s.IndexNumber ?? 1) > 0);
