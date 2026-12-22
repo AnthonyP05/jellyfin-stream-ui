@@ -93,6 +93,7 @@ public class BroadcastScheduleService
     private readonly object _refreshLock = new();
     private volatile Snapshot? _snapshot;
     private DateTimeOffset _refreshAt;
+    private string? _reportedOverrides;
 
     public BroadcastScheduleService(ILibraryManager libraryManager, ILogger<BroadcastScheduleService> logger)
         : this(libraryManager, logger, () => Plugin.Config)
@@ -859,7 +860,7 @@ public class BroadcastScheduleService
         }
     }
 
-    private static Dictionary<int, ChannelOverride> ParseChannelOverrides(string? rawJson)
+    private Dictionary<int, ChannelOverride> ParseChannelOverrides(string? rawJson)
     {
         var map = new Dictionary<int, ChannelOverride>();
         if (string.IsNullOrWhiteSpace(rawJson))
@@ -879,9 +880,13 @@ public class BroadcastScheduleService
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore malformed override JSON so the guide never breaks
+            // The guide goes on without them. This runs at every refresh, so say it once per text
+            if (Interlocked.Exchange(ref _reportedOverrides, rawJson) != rawJson)
+            {
+                _logger.LogWarning(ex, "The Live TV channel overrides are not valid JSON, so none of them apply.");
+            }
         }
 
         return map;

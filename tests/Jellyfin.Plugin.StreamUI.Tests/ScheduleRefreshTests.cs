@@ -187,6 +187,18 @@ public class ScheduleRefreshTests
     }
 
     [Fact]
+    public async Task BrokenOverridesAreReportedOnce()
+    {
+        _config.ChannelOverridesJson = """{ "2": { "name": "My channel" }""";
+        var service = CreateService();
+
+        Assert.NotEmpty(ScheduleWalk.ChannelIds(service, Noon));
+        await RefreshAsync(service);
+
+        Assert.Single(_log.Warnings);
+    }
+
+    [Fact]
     public void AskingForAnAdClipNeverReadsTheLibrary()
     {
         var service = CreateService();
