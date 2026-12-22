@@ -187,6 +187,23 @@ public class ScheduleRefreshTests
     }
 
     [Fact]
+    public async Task TheFirstClipTurnsBreaksOnTodayAndMoreClipsWaitForTomorrow()
+    {
+        var service = CreateService();
+        Assert.False((bool)ScheduleWalk.Guide(service, Noon)["breaks"]!["on"]!);
+
+        _library.AddTrailer(_library.Movies[0], TimeSpan.FromSeconds(60));
+        await RefreshAsync(service);
+        Assert.True((bool)ScheduleWalk.Guide(service, Noon)["breaks"]!["on"]!);
+        var today = ScheduleWalk.Channel(service, "ch-501", Noon, Six.AddDays(1).AddMinutes(-1));
+        Assert.Contains(today, s => s.IsCommercial);
+
+        _library.AddTrailer(_library.Movies[1], TimeSpan.FromSeconds(75));
+        await RefreshAsync(service);
+        Assert.Equal(ScheduleWalk.Describe(today), Walk(service, "ch-501", Six.AddDays(1).AddMinutes(-1), ads: true));
+    }
+
+    [Fact]
     public async Task BrokenOverridesAreReportedOnce()
     {
         _config.ChannelOverridesJson = """{ "2": { "name": "My channel" }""";
