@@ -1342,12 +1342,17 @@ public class BroadcastScheduleService
         // Movie Channels (501 - 560): 501 - 545 are premium (no mid-movie breaks);
         // 555, 557 and 560 are regular channels with mid-roll breaks
         // =====================================================================
-        var primePool = all.Where(x => (x.CommunityRating ?? 0) >= 7.6f).ToList();
+        // A series goes by its average, so that a weaker episode doesn't leave a gap in the story
+        var seriesRatings = episodes.Where(e => e.CommunityRating is not null).GroupBy(e => e.SeriesId)
+            .ToDictionary(g => g.Key, g => g.Average(e => e.CommunityRating!.Value));
+        float RatingOf(ProgramItem x) => x.IsEpisode ? seriesRatings.GetValueOrDefault(x.SeriesId) : x.CommunityRating ?? 0;
+
+        var primePool = all.Where(x => RatingOf(x) >= 7.6f).ToList();
         AddCh(501, "CINE", "Cinema Prime HD", "Premium", "#ffffff",
             primePool.Count > 0 ? primePool : all, isPremium: true);
 
         AddCh(502, "CIN2", "Cinema Prime 2 HD", "Premium", "#cbd5e1",
-            all.Where(x => (x.CommunityRating ?? 0) >= 7.2f).ToList(),
+            all.Where(x => RatingOf(x) >= 7.2f).ToList(),
             isPremium: true, minItems: 2);
 
         AddCh(515, "MAXM", "Cinema Action HD", "Premium", "#38bdf8",

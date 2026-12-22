@@ -101,6 +101,18 @@ public class ScheduleChannelRuleTests
     }
 
     [Fact]
+    public void ASeriesOnlyAirsTheEpisodesThatFit()
+    {
+        var show = _library.Series[3];
+        foreach (var episode in _library.Episodes.Where(e => e.SeriesId == show.Id)) episode.ProductionYear = episode.ParentIndexNumber == 1 ? 2004 : 2005;
+
+        var service = With("""{ "4": { "only": [{ "titles": ["Show D"], "from": 2005 }] } }""");
+        var codes = ScheduleWalk.Channel(service, "ch-4", SixAm, SixAm.AddHours(24)).Where(s => !s.IsCommercial).Select(s => s.EpisodeCode).Distinct().Order();
+
+        Assert.Equal(Enumerable.Range(1, 8).Select(e => $"S2:E{e}"), codes);
+    }
+
+    [Fact]
     public void AChannelForOneShowStaysWithIt()
     {
         var show = Assert.Single(Titles(With(string.Empty), "ch-601", SixAm, SixAm.AddHours(24)));

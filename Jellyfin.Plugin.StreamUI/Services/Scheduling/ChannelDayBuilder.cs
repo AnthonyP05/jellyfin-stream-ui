@@ -87,7 +87,7 @@ internal sealed class ChannelDayBuilder
         {
             if (!_catalog.Items.TryGetValue(show.ItemId, out var item)) continue;
 
-            GetArc(item)?.TakeNext(e => e.Id == item.Id);
+            GetArc(item)?.TakeNext(e => e.Id == item.Id || SourceFor(show.StartUtc).Shows(e), e => e.Id == item.Id);
             Remember(item);
         }
 
@@ -127,15 +127,17 @@ internal sealed class ChannelDayBuilder
         var sourceAtStart = SourceAt(cursor);
         for (var i = 0; i < run && cursor < _nextDayUtc && SourceAt(cursor) == sourceAtStart; i++)
         {
-            // Only the first episode has a stand-in (the picked one); a run just ends early
-            var episode = arc.TakeNext(e => e.Id != _lastId && IsOverInTime(e, source, cursor)
-                && (_channel.IsForOneShow || !IsOnAirElsewhere(e, source, cursor)));
+            // Preferably one that hasn't been on today. Only the first has a stand-in (the picked one); a run just ends early
+            var episode = arc.TakeNext(source.Shows, e => IsUsable(e) && !_aired.Contains(e.Id)) ?? arc.TakeNext(source.Shows, IsUsable);
             if (episode is null && i > 0) break;
 
             cursor = AddProgram(episode ?? picked, source, cursor);
         }
 
         return cursor;
+
+        bool IsUsable(ProgramItem e) => e.Id != _lastId && IsOverInTime(e, source, cursor)
+            && (_channel.IsForOneShow || !IsOnAirElsewhere(e, source, cursor));
     }
 
     // Each show on a channel has its own place in its episodes, which it keeps from day to day
@@ -264,8 +266,7 @@ internal sealed class ChannelDayBuilder
     /// </summary>
     private (ProgramItem Item, ShowSource Source) Pick(DateTime cursor)
     {
-        // The kids shows of a daypart-flip channel begin a little before 6 AM rather than after a filler
-        var source = cursor.AddTicks(_usualNightSlot) <= _nextDayUtc ? SourceAt(cursor) : _day;
+        var source = SourceFor(cursor);
         var sample = source.Pool;
         if (sample.Count > PickSampleSize)
         {
@@ -281,8 +282,8 @@ internal sealed class ChannelDayBuilder
 
         Func<ProgramItem, bool>[] tiers =
         [
-            p => !_recent.Contains(p.RecencyKey) && !IsOnAirElsewhere(p, source, cursor)
-                && (p.SeriesId == Guid.Empty || !_onAir.IsOnAir(p.SeriesId, cursor, cursor.AddMinutes(30))),
+            p => !_aired.Contains(p.Id) && IsFresh(p),
+            IsFresh,
             p => justAired.Count > 0 && p.IsEpisode && !justAired.Contains(p.SeriesId) && !_aired.Contains(p.Id) && !IsOnAirElsewhere(p, source, cursor),
             p => !_aired.Contains(p.Id) && !IsOnAirElsewhere(p, source, cursor),
             p => p.Id != _lastId && !IsOnAirElsewhere(p, source, cursor),
@@ -302,6 +303,9 @@ internal sealed class ChannelDayBuilder
         }
 
         throw new InvalidOperationException($"{_channel.Id} has nothing to show at {cursor:O}.");
+
+        bool IsFresh(ProgramItem p) => !_recent.Contains(p.RecencyKey) && !IsOnAirElsewhere(p, source, cursor)
+            && (p.SeriesId == Guid.Empty || !_onAir.IsOnAir(p.SeriesId, cursor, cursor.AddMinutes(30)));
     }
 
     private ProgramItem PickWeighted(List<ProgramItem> candidates, DateTime cursor)
@@ -381,6 +385,9 @@ internal sealed class ChannelDayBuilder
     private bool IsOnAirElsewhere(ProgramItem item, ShowSource source, DateTime cursor)
         => _onAir.IsOnAir(item.Id, cursor, cursor.AddTicks(source.Breaks.LongestSlot(item.RuntimeTicks)));
 
+    // The kids shows of a daypart-flip channel begin a little before 6 AM rather than after a filler
+    private ShowSource SourceFor(DateTime utc) => utc.AddTicks(_usualNightSlot) <= _nextDayUtc ? SourceAt(utc) : _day;
+
     private ShowSource SourceAt(DateTime utc)
     {
         if (_night is null || utc < _nightStartUtc) return _day;
@@ -390,6 +397,10 @@ internal sealed class ChannelDayBuilder
     /// <summary>A pool of shows with the breaks that go with it: kids shows get kids breaks at any hour.</summary>
     private sealed record ShowSource(List<ProgramItem> Pool, BreakPlanner Breaks, BreakDeck Deck)
     {
+        private HashSet<Guid>? _ids;
+
         public int SeriesCount { get; } = Pool.Where(p => p.IsEpisode).Select(p => p.SeriesId).Distinct().Count();
+
+        public bool Shows(ProgramItem item) => (_ids ??= [.. Pool.Select(p => p.Id)]).Contains(item.Id);
     }
 }

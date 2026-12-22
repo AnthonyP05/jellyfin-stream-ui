@@ -38,6 +38,8 @@ Requires Jellyfin 12.4. Your settings are kept.
 
 - Signing out or switching users or servers clears everything the previous user had on screen.
 - Live TV programs no longer overlap at 6 AM, and long programs play through to the end.
+- A channel only airs the episodes that fit it. Before, one Christmas episode put the whole series on the seasonal channel, and one episode
+  for children put a series for adults on a kids channel.
 - Ad clips play for as long as they really last, WebM files included. One unreadable subfolder no longer hides all clips.
 - Live TV is much quieter. It was a lot louder than the rest of Jellyfin, most of all right after tuning in.
 - Volume leveling makes all shows about equally loud. Cartoons used to be much louder than dramas.

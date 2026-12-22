@@ -37,7 +37,7 @@ public class ScheduleSeriesArcTests
         var seasons = Show("Comedy", isKidsFriendly: false, isAnime: false).Take(seasonCount).ToList();
         var cursor = SeriesArcCursor.Create(seasons[0][0], seasons, channelNumber: 5, isSeriesChannel: false, daysSinceEpoch: 9000);
 
-        var aired = Enumerable.Range(0, 1500).Select(_ => cursor.TakeNext(_ => true)!.Id).Distinct();
+        var aired = Enumerable.Range(0, 1500).Select(_ => cursor.TakeNext(_ => true, _ => true)!.Id).Distinct();
 
         Assert.Equal(seasonCount * EpisodesPerSeason, aired.Count());
     }
@@ -56,7 +56,36 @@ public class ScheduleSeriesArcTests
 
         var cursor = SeriesArcCursor.Create(seasons[0][0], seasons, channelNumber: 5, isSeriesChannel: false, daysSinceEpoch: 9000, place);
 
-        Assert.Equal(expected.Id, cursor.TakeNext(_ => true)!.Id);
+        Assert.Equal(expected.Id, cursor.TakeNext(_ => true, _ => true)!.Id);
+    }
+
+    [Theory]
+    [InlineData("Drama")]
+    [InlineData("Comedy")]
+    public void OnlyTheEpisodesOfTheChannelAir(string genre)
+    {
+        var seasons = Show(genre, isKidsFriendly: false, isAnime: false);
+        // More than a dozen others between them
+        List<Guid> shown = [seasons[0][3].Id, seasons[1][8].Id, seasons[3][17].Id];
+        var cursor = SeriesArcCursor.Create(seasons[0][0], seasons, channelNumber: 5, isSeriesChannel: false, daysSinceEpoch: 9000);
+
+        var aired = Enumerable.Range(0, 60).Select(_ => cursor.TakeNext(e => shown.Contains(e.Id), _ => true)?.Id).OfType<Guid>().ToList();
+
+        Assert.Equal(shown.Order(), aired.Distinct().Order());
+        if (genre == "Drama") Assert.All(aired.Zip(aired.Skip(1)), pair => Assert.Equal(shown[(shown.IndexOf(pair.First) + 1) % 3], pair.Second));
+    }
+
+    [Fact]
+    public void AShowKeepsItsPlaceWhenNothingFits()
+    {
+        var seasons = Show("Drama", isKidsFriendly: false, isAnime: false);
+        var cursor = SeriesArcCursor.Create(seasons[0][0], seasons, channelNumber: 5, isSeriesChannel: false, daysSinceEpoch: 9000);
+        var place = cursor.State;
+
+        Assert.Null(cursor.TakeNext(_ => false, _ => true));
+        Assert.Null(cursor.TakeNext(_ => true, _ => false));
+
+        Assert.Equal(place, cursor.State);
     }
 
     private static List<int> Air(string genre, bool isKidsFriendly, bool isAnime)
@@ -64,7 +93,7 @@ public class ScheduleSeriesArcTests
         var seasons = Show(genre, isKidsFriendly, isAnime);
         var cursor = SeriesArcCursor.Create(seasons[0][0], seasons, channelNumber: 5, isSeriesChannel: false, daysSinceEpoch: 9000);
         return Enumerable.Range(0, 100)
-            .Select(_ => cursor.TakeNext(_ => true)!)
+            .Select(_ => cursor.TakeNext(_ => true, _ => true)!)
             .Select(p => ((p.SeasonNumber - 1) * EpisodesPerSeason) + p.EpisodeNumber - 1)
             .ToList();
     }

@@ -46,20 +46,25 @@ internal sealed class SeriesArcCursor
     }
 
     /// <summary>
-    /// The next episode that is usable now, skipping up to a dozen that aren't. When none is, the show keeps its
-    /// place and the result is null.
+    /// The next of the channel's episodes that is usable now, skipping up to a dozen that aren't. When none is, the show
+    /// keeps its place and the result is null.
     /// </summary>
-    public ProgramItem? TakeNext(Func<ProgramItem, bool> isUsable)
+    /// <param name="isShown">Whether the channel shows an episode at all.</param>
+    public ProgramItem? TakeNext(Func<ProgramItem, bool> isShown, Func<ProgramItem, bool> isUsable)
     {
         var before = _at;
-        for (var step = 0; step < Math.Min(MaxLookAhead, EpisodeCount); step++)
+        var skipped = 0;
+        for (var step = 0; step < EpisodeCount && skipped < MaxLookAhead; step++)
         {
             var ep = _seasons[_at.Season][_at.Episode];
             Advance();
+            if (!isShown(ep)) continue;
             if (isUsable(ep))
             {
                 return ep;
             }
+
+            skipped++;
         }
 
         _at = before;
