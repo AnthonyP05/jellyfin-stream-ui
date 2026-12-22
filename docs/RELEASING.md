@@ -4,8 +4,8 @@ Jellyfin installs the plugin from the zip on the GitHub release and checks it ag
 zip that is already published: the checksum would no longer match and installs would fail. Release a new version instead.
 
 1. **Set the version.** In `Jellyfin.Plugin.StreamUI/Jellyfin.Plugin.StreamUI.csproj`, change `Version` to a new
-   four-part number, for example `2.1.0.0`. The DLL's own versions follow from it. Browsers cache the plugin's scripts per version,
-   so every release needs a new number.
+   four-part number, for example `2.1.0.0`. The DLL's own versions follow from it. Servers only
+   install an update with a higher number.
 2. **Write the changelog.** Add a section for the version at the top of `CHANGELOG.md`. The packaging script copies it into the
    release.
 3. **Build the zip** from a clean checkout:

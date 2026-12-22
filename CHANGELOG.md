@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.1.1.0
+
+Requires Jellyfin 12.4. Your settings are kept.
 
 ### Fixed
 
@@ -13,7 +15,8 @@
   whether you have watched it, too.
 - An episode of a show you marked as unwatched no longer turns watched again when you only start it.
 - **Next episode:** in some shows the player didn't offer the next episode, and removing the show from Continue Watching didn't last.
-- **Slow videos:** when a video took more than about four seconds to start, Stream UI went back to the show and the video started later by itself. It now waits, and the loading screen has a Cancel button.
+- **Slow videos:** when a video took more than about four seconds to start, Stream UI went back to the show and the video started later
+  by itself. It now waits, and the loading screen has a Cancel button.
 - **Updates arrive right away,** also when a proxy or CDN such as Cloudflare in front of Jellyfin keeps copies of the plugin's files.
 - **My List,** likes and watched films are up to date after reloading the page. New ones could go missing for up to half an hour.
 
