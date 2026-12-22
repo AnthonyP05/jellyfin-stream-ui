@@ -18,7 +18,7 @@ internal sealed class ClipFolder(ILogger logger)
 
     private static readonly Regex KidsHint = new(
         @"cartoon|animation|toy|toys|cereal|kids|junior|preschool|family|plush|playset|board\s*game",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly object _lock = new();
     private readonly List<BroadcastScheduleService.CommercialClip> _clips = [];

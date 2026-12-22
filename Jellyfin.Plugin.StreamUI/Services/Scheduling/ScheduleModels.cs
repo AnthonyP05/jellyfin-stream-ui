@@ -211,7 +211,7 @@ internal sealed class ChannelCatalog
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var i in Items.Values.OrderBy(i => i.Id))
         {
-            Add($"{i.Id:N}|{i.SeriesId:N}|{i.SeasonNumber}|{i.EpisodeNumber}|{i.RuntimeTicks}|{i.Year}|{i.CommunityRating}|{i.IsKidsFriendly}|{i.IsAnime}|{(int)i.SeasonFlags}");
+            Add(FormattableString.Invariant($"{i.Id:N}|{i.SeriesId:N}|{i.SeasonNumber}|{i.EpisodeNumber}|{i.RuntimeTicks}|{i.Year}|{i.CommunityRating}|{i.IsKidsFriendly}|{i.IsAnime}|{(int)i.SeasonFlags}"));
             Add(i.Title);
             Add(i.EpisodeTitle);
             Add(i.Overview);

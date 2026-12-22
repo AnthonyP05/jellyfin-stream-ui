@@ -57,31 +57,31 @@ public class BroadcastScheduleService
 
     private static readonly Regex HolidayHint = new(
         @"christmas|xmas|santa\b|claus|\belf\b|scrooge|nutcracker|jingle|mistletoe|north pole|reindeer|\bnoel\b|holiday|festive|winter wonderland|stocking|sleigh|new year",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex HalloweenHint = new(
         @"halloween|pumpkin|ghost|haunted|witch|vampire|zombie|monster|spooky|nightmare|frankenstein|dracula|trick or treat|slasher|werewolf|october",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex AutumnHint = new(
         @"autumn|thanksgiving|turkey|harvest|november|october|september|football|boarding school|cozy|small town|new england|back to school",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex SpringHint = new(
         @"spring|easter|bloom|garden|flower|april|may\b|baseball|wedding|blossom|renewal|bunny|st\.?\s*patrick",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex SummerHint = new(
         @"summer|vacation|beach|camp\b|island|road trip|pool|surf|tropical|july|august|heatwave|amusement park|waterpark|fourth of july",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex WinterHint = new(
         @"winter|snow|blizzard|arctic|alaska|ice\b|january|february|valentine|ski\b|avalanche|cold|frost",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex AnimeHint = new(
         @"anime|shonen|seinen|isekai|mecha|shojo|josei|\bova\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<BroadcastScheduleService> _logger;
