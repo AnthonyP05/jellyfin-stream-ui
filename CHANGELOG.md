@@ -8,6 +8,7 @@ Requires Jellyfin 12.4. Your settings are kept.
 
 - **Ad breaks** in Live TV have three modes: only when you have ad clips or local trailer files (default), always, or off. You can set
   the longest allowed break, and choose whether viewers may turn ads off for themselves.
+- **Ad clips folder:** the settings page says how many clips it found, or that Jellyfin can't read the folder.
 - **Live TV time zone** is a setting. Set it if programs run at the wrong time of day, which is common in Docker.
 - **Default streaming quality** is a setting. It was a fixed 3 Mbps before, and that is still the default.
 - **Turning Live TV off** now also stops running channels and closes the Live TV part of the server.

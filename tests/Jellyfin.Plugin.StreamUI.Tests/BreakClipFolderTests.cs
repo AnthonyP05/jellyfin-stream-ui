@@ -145,6 +145,27 @@ public sealed class BreakClipFolderTests : IDisposable
     }
 
     [Fact]
+    public void TheSettingsPageLearnsWhatIsInTheFolder()
+    {
+        AddClip("general/soda.mp4", 30);
+        AddClip("general/film.mp4", 400);
+        AddClip("kids/juice.mp4", 30);
+        var config = new PluginConfiguration { CommercialsFolderPath = _folder };
+        var service = new BroadcastScheduleService(ScheduleTestLibrary.CreateDefault().Manager, _log, () => config);
+        Assert.Equal(new(IsSet: true, IsFound: true, Playable: 2, ForKids: 1, WrongLength: 1), service.GetClipFolderStatus());
+
+        // New files count at once, not only after the next look at the library
+        AddClip("general/shoes.webm", 20);
+        Assert.Equal(3, service.GetClipFolderStatus().Playable);
+
+        config.CommercialsFolderPath = Path.Combine(_folder, "nowhere");
+        Assert.Equal(new(IsSet: true, IsFound: false, 0, 0, 0), service.GetClipFolderStatus());
+
+        config.CommercialsFolderPath = " ";
+        Assert.Equal(new(IsSet: false, IsFound: false, 0, 0, 0), service.GetClipFolderStatus());
+    }
+
+    [Fact]
     public void ClipsPlayForAsLongAsTheyLast()
     {
         AddClip("a.webm", 17);

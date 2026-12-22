@@ -99,7 +99,8 @@ channel, `R` picks a random one, `C` toggles captions, `M` mutes, `E` toggles vo
 
 ### Your own ad clips
 
-Point **Ad clips folder** at a folder the Jellyfin server can read (in Docker, a path inside the container).
+Point **Ad clips folder** at a folder the Jellyfin server can read (in Docker, a path inside the container). After saving, the
+settings page says how many clips it found there.
 
 - Accepted files: `.mp4`, `.m4v`, `.webm` and `.mov`. Subfolders are included.
 - Clips in a subfolder named `kids` play on the kids channels. With fewer than ten of them, other clips fill in.

@@ -112,6 +112,21 @@ public class BroadcastScheduleService
 
     public CommercialClip? GetCommercialByIndex(int index) => _clipFolder.Get(index);
 
+    /// <summary>What is in the ad clips folder at this moment, for the settings page.</summary>
+    internal ClipFolderStatus GetClipFolderStatus()
+    {
+        var cfg = _config();
+        var folder = CatalogSettings.From(cfg).ClipFolder;
+        var clips = _clipFolder.Scan(folder);
+        var playable = clips.Where(c => FitsIntoBreak(c.RuntimeTicks, cfg.GetMaxCommercialBreakSeconds())).ToList();
+        return new ClipFolderStatus(
+            IsSet: folder.Length > 0,
+            IsFound: folder.Length > 0 && Directory.Exists(folder),
+            Playable: playable.Count,
+            ForKids: playable.Count(c => c.IsKids),
+            WrongLength: clips.Count - playable.Count);
+    }
+
     public object GetGuideResponse(DateTime utcNow, int windowHours, bool? commercialsOverride)
     {
         var (cfg, clock, breaks, planner) = OpenLineup(commercialsOverride);
@@ -194,10 +209,20 @@ public class BroadcastScheduleService
         return new BreakState(available && !(viewerToggle && viewerChoice == false), available, viewerToggle);
     }
 
-    // Clips that are longer than the longest break never play
     private static bool HasSomethingToPlay(ChannelCatalog catalog, int maxBreakSeconds)
         => catalog.Clips.Select(c => c.RuntimeTicks).Concat(catalog.Trailers.Select(t => t.RuntimeTicks))
-            .Any(ticks => BreakPlanner.AirSeconds(ticks) is >= BreakSupply.MinClipSeconds and var seconds && seconds <= maxBreakSeconds);
+            .Any(ticks => FitsIntoBreak(ticks, maxBreakSeconds));
+
+    // Clips that are longer than the longest break never play
+    private static bool FitsIntoBreak(long runtimeTicks, int maxBreakSeconds)
+        => BreakPlanner.AirSeconds(runtimeTicks) is >= BreakSupply.MinClipSeconds and var seconds && seconds <= maxBreakSeconds;
+
+    /// <param name="IsSet">Whether the administrator entered a folder at all.</param>
+    /// <param name="IsFound">Whether Jellyfin can see that folder.</param>
+    /// <param name="Playable">Clips that can play in a break.</param>
+    /// <param name="ForKids">How many of those play on the kids channels.</param>
+    /// <param name="WrongLength">Clips that are too long or too short for a break.</param>
+    internal sealed record ClipFolderStatus(bool IsSet, bool IsFound, int Playable, int ForKids, int WrongLength);
 
     /// <summary>Whether a request gets ad breaks, whether there are any to get, and whether viewers may turn them off.</summary>
     private readonly record struct BreakState(bool On, bool Available, bool ViewerToggle);

@@ -184,6 +184,7 @@
                         <label class="inputLabel inputLabelUnfocused" for="CommercialsFolderPath">Ad clips folder (optional)</label>
                         <input id="CommercialsFolderPath" name="CommercialsFolderPath" data-setting="text" type="text" is="emby-input" placeholder="/media/commercials or C:\commercials" />
                         <div class="fieldDescription">A folder on the server with your ad clips: .mp4, .m4v, .webm or .mov files, in subfolders too. Clips in a subfolder named <code>kids</code> play on the kids channels. Folders with <code>_quarantine</code> in their name are skipped.</div>
+                        <div id="CommercialsFolderStatus" class="fieldDescription" role="status" hidden></div>
                     </div>
 
                     <div class="inputContainer">
@@ -239,6 +240,8 @@
                 const form = page.querySelector("form");
                 const settings = Array.from(form.querySelectorAll("[data-setting]"));
                 const timeZones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+                const clipStatus = page.querySelector("#CommercialsFolderStatus");
+                let clipCheck = 0;
                 let loaded = false;
 
                 function field(name) {
@@ -335,6 +338,36 @@
                     return setError("ChannelOverridesJson", "");
                 }
 
+                function hideClipStatus() {
+                    clipCheck++;
+                    clipStatus.hidden = true;
+                }
+
+                // Says what the server finds in the saved folder. Without this, a wrong folder only shows as missing ad breaks.
+                function showClipStatus() {
+                    hideClipStatus();
+                    const check = clipCheck;
+                    ApiClient.getJSON(ApiClient.getUrl("StreamUI/tv/clips")).then(function (status) {
+                        if (check !== clipCheck || !status.isSet) return;
+
+                        let text;
+                        if (!status.isFound) {
+                            text = "Jellyfin can't find or read this folder, so no clips play. If Jellyfin runs in Docker, enter the path inside the container. It often differs from the path on the host.";
+                        } else if (!status.playable) {
+                            text = "This folder has no clips that can play. They must be .mp4, .m4v, .webm or .mov files and fit into the longest ad break.";
+                        } else {
+                            text = "Found " + status.playable + (status.playable === 1 ? " clip" : " clips") + " that can play, " + status.forKids + " of them for the kids channels.";
+                            if (status.wrongLength) text += " Another " + status.wrongLength + " don't fit into the longest ad break.";
+                        }
+
+                        clipStatus.textContent = text;
+                        clipStatus.style.color = status.playable ? "" : "#ff6b6b";
+                        clipStatus.hidden = false;
+                    }).catch(function () {
+                        // Live TV is off, so there is nothing to say about its clips.
+                    });
+                }
+
                 function fail(message) {
                     Dashboard.hideLoadingMsg();
                     Dashboard.alert({ title: "Stream UI", message: message });
@@ -355,10 +388,13 @@
                         setError("ChannelOverridesJson", "");
                         loaded = true;
                         Dashboard.hideLoadingMsg();
+                        showClipStatus();
                     }).catch(function () {
                         fail("The settings could not be loaded. Reload the page to try again.");
                     });
                 });
+
+                field("CommercialsFolderPath").addEventListener("input", hideClipStatus);
 
                 form.addEventListener("submit", function (e) {
                     e.preventDefault();
@@ -376,6 +412,7 @@
                         return ApiClient.updatePluginConfiguration(pluginId, read(config));
                     }).then(function (result) {
                         Dashboard.processPluginConfigurationUpdateResult(result);
+                        showClipStatus();
                     }).catch(function () {
                         fail("The settings could not be saved. Check that the server is running and try again.");
                     });

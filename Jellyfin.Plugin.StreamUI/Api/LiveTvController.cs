@@ -2,6 +2,7 @@ using System.Net.Mime;
 using System.Security.Cryptography;
 using System.Text;
 using Jellyfin.Plugin.StreamUI.Services;
+using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -149,6 +150,26 @@ public class LiveTvController : ControllerBase
 
         Response.Headers.CacheControl = "public, max-age=30";
         return File(file, "video/mp4", enableRangeProcessing: true);
+    }
+
+    /// <summary>
+    /// Tells an administrator what the server finds in the ad clips folder from the settings.
+    /// </summary>
+    [HttpGet("tv/clips")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [Produces(MediaTypeNames.Application.Json)]
+    public ActionResult GetClipFolderStatus()
+    {
+        Response.Headers.CacheControl = "no-cache";
+        var status = _broadcastSchedule.GetClipFolderStatus();
+        return Ok(new
+        {
+            isSet = status.IsSet,
+            isFound = status.IsFound,
+            playable = status.Playable,
+            forKids = status.ForKids,
+            wrongLength = status.WrongLength
+        });
     }
 
     /// <summary>
