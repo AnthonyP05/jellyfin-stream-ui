@@ -1103,6 +1103,8 @@
     function scheduleHeroTrailer(item, immediate) {
         clearHeroTrailer();
         if (!item || !state.config.enableHeroTrailers || state.modalItem || state.exploreState || document.hidden) return;
+        // Closing Live TV asks again
+        if (document.body.classList.contains('sui-sat-open')) return;
         // Skip auto-playing hero trailers on phones, foldables, and touch tablets to prevent WebView flashes
         if (isTouchOrMobileUi() && !immediate) return;
 
