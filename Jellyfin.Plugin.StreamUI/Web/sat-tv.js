@@ -24,7 +24,9 @@
     } catch { /* storage unavailable: the defaults apply */ }
 
     // Client-side broadcast EQ settings (EQ_ON while Vol EQ is on and the shared server-EQ stream is not playing)
-    const EQ_ON = { preGain: 1.8, dialogueGain: 2.5, compressorRatio: 8, makeupGain: 1.45, limiterRatio: 20 };
+    // Both this and the filter of the shared streams play at about -23 LUFS, the usual loudness of TV. The low preGain
+    // makes a channel start a little quieter. The browser's compressor adds gain of its own, hence the low makeupGain.
+    const EQ_ON = { preGain: 0.5, dialogueGain: 2.5, compressorRatio: 8, makeupGain: 0.335, limiterRatio: 20 };
     const EQ_OFF = { preGain: 1.0, dialogueGain: 0, compressorRatio: 1, makeupGain: 1.0, limiterRatio: 1 };
 
     const GUIDE_REFRESH_MS = 25000;
@@ -678,7 +680,7 @@
             compressor.attack.value = 0.004;
             compressor.release.value = 0.16;
 
-            // Makeup gain pushes normalized audio to a strong, loud broadcast floor
+            // Makeup gain sets the final loudness
             const makeupGain = ctx.createGain();
             makeupGain.gain.value = eq.makeupGain;
 
@@ -747,10 +749,9 @@
         }
         const rms = Math.sqrt(sumSq / g.buf.length);
         // Ignore pure silence / fades to black so we never amplify background hiss
-        if (rms < 0.0025) return;
+        if (rms < 0.0006) return;
 
-        // Strong, consistent broadcast loudness target (~ -13.5 dBFS RMS)
-        const targetRms = 0.21;
+        const targetRms = 0.0485;
         const ratio = targetRms / rms;
         const desired = Math.min(10.0, Math.max(0.25, g.currentGain * ratio));
         if (!isFinite(desired) || desired <= 0) return;

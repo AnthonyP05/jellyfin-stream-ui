@@ -22,8 +22,9 @@ public sealed class LiveChannelStreamService : IDisposable
 {
     internal const int MaxConcurrentSessions = 6;
 
+    // level_out brings the result to about -23 LUFS, the usual loudness of TV. The player's own equalizer aims at the same.
     private const string BroadcastAudioFilter =
-        "highpass=f=65,equalizer=f=2400:t=q:w=1.1:g=2.5,dynaudnorm=f=150:g=15:p=0.88:m=12:r=0.45:s=12,alimiter=level_in=1:level_out=0.95:limit=0.90:attack=2:release=40:level=disabled";
+        "highpass=f=65,equalizer=f=2400:t=q:w=1.1:g=2.5,dynaudnorm=f=150:g=15:p=0.88:m=12:r=0.45:s=12,alimiter=level_in=1:level_out=0.44:limit=0.90:attack=2:release=40:level=disabled";
 
     private static readonly Regex SafeSegmentFileRegex = new(@"^(?:init\.mp4|seg\d+\.mp4)$", RegexOptions.Compiled);
     private static readonly TimeSpan IdleShutdownTimeout = TimeSpan.FromSeconds(28);
