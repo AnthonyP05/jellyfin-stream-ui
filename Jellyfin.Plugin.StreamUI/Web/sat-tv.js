@@ -1150,19 +1150,20 @@
                         <div class="sui-sat-cat-tabs">
                             ${cats.map(c => `<button class="sui-sat-cat-tab ${c === sat.filteredCategory ? 'active' : ''}" data-sat-cat="${esc(c)}" type="button">${esc(c)}</button>`).join('')}
                         </div>
-                        <div class="sui-sat-top-actions">
-                            <button class="sui-sat-btn" id="sui-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
-                            <button class="sui-sat-btn" id="sui-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
-                            <button class="sui-sat-btn" id="sui-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
-                            <button class="sui-sat-btn" id="sui-sat-last" title="Jump back to previous channel (L)" type="button">Last Ch</button>
-                            <button class="sui-sat-btn" id="sui-sat-random" type="button">Random Surf</button>
-                            <button class="sui-sat-btn primary" id="sui-sat-watch-fs" type="button">Full Screen</button>
-                            <button class="sui-sat-btn danger" id="sui-sat-exit" type="button">&times; Exit TV</button>
-                        </div>
+                        <button class="sui-sat-btn danger sui-sat-exit" id="sui-sat-exit" type="button">&times; Exit TV</button>
                     </div>
 
                     <div class="sui-sat-preview-row">
-                        <div class="sui-sat-info-panel" id="sui-sat-info-panel"></div>
+                        <div class="sui-sat-info-col">
+                            <div class="sui-sat-info-panel" id="sui-sat-info-panel"></div>
+                            <div class="sui-sat-guide-controls">
+                                <button class="sui-sat-btn" id="sui-sat-ads-toggle" title="Toggle Retro Commercials On/Off (A)" type="button"></button>
+                                <button class="sui-sat-btn" id="sui-sat-cc-toggle" title="Toggle Closed Captions (C)" type="button"></button>
+                                <button class="sui-sat-btn" id="sui-sat-eq-toggle" title="Toggle Broadcast Volume Equalizer (E)" type="button"></button>
+                                <button class="sui-sat-btn" id="sui-sat-last" title="Jump back to previous channel (L)" type="button">Last Ch</button>
+                                <button class="sui-sat-btn" id="sui-sat-random" title="Random Channel (R)" type="button">Random Surf</button>
+                            </div>
+                        </div>
                         <div class="sui-sat-pip-slot" id="sui-sat-pip-slot"></div>
                     </div>
 
@@ -1309,7 +1310,11 @@
             </div>
         `;
 
-        document.getElementById('sui-sat-tune-btn')?.addEventListener('click', () => tuneChannel(ch.id, true));
+        document.getElementById('sui-sat-tune-btn')?.addEventListener('click', () => {
+            resumeAudioContextFromGesture();
+            if (sat.tunedChannelId === ch.id) switchToFullscreen();
+            else tuneChannel(ch.id, true);
+        });
         document.getElementById('sui-sat-mute-guide')?.addEventListener('click', toggleMute);
     }
 
@@ -1462,7 +1467,6 @@
         document.getElementById('sui-sat-exit')?.addEventListener('click', close);
         // The full-screen exit button returns to the guide and its small preview
         document.getElementById('sui-sat-fs-exit')?.addEventListener('click', switchToGuide);
-        document.getElementById('sui-sat-watch-fs')?.addEventListener('click', switchToFullscreen);
         document.getElementById('sui-sat-pip-expand')?.addEventListener('click', switchToFullscreen);
         document.getElementById('sui-sat-fs-guide')?.addEventListener('click', switchToGuide);
         document.getElementById('sui-sat-random')?.addEventListener('click', () => { resumeAudioContextFromGesture(); randomSurf(); });

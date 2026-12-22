@@ -3290,12 +3290,12 @@ body.sui-sat-open #sui-root {
 
 .sui-sat-cat-tabs {
     display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
+    min-width: 0;
 }
-.sui-sat-cat-tabs::-webkit-scrollbar { display: none; }
 
 .sui-sat-cat-tab {
     padding: 6px 13px;
@@ -3322,10 +3322,7 @@ body.sui-sat-open #sui-root {
     box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
 }
 
-.sui-sat-top-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+.sui-sat-exit {
     flex-shrink: 0;
 }
 
@@ -3504,10 +3501,15 @@ body.sui-sat-open #sui-root {
     overflow: hidden;
 }
 
-.sui-sat-info-actions {
+.sui-sat-info-actions,
+.sui-sat-guide-controls {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+}
+
+.sui-sat-guide-controls {
+    margin-top: 8px;
 }
 
 /* PiP Video Stage */
@@ -3614,7 +3616,9 @@ body.sui-sat-open #sui-root {
     color: #e0f2fe;
 }
 
+/* Only where "Watch Channel ... Full Screen" isn't shown */
 .sui-sat-pip-expand {
+    display: none;
     margin-left: auto;
     padding: 3px 9px;
     border-radius: 3px;
@@ -4303,11 +4307,19 @@ body.sui-sat-open #sui-root {
         max-width: 130px;
     }
 
-    .sui-sat-top-actions {
+    .sui-sat-exit {
         display: none;
     }
 
+    .sui-sat-pip-expand {
+        display: block;
+    }
+
     .sui-sat-cat-tabs {
+        flex: none;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
         padding-bottom: 2px;
     }
@@ -4323,7 +4335,7 @@ body.sui-sat-open #sui-root {
         padding: 0 10px 6px;
     }
 
-    .sui-sat-info-panel {
+    .sui-sat-info-col {
         display: none;
     }
 
@@ -4636,6 +4648,19 @@ body.sui-sat-open #sui-root {
         text-align: center;
         color: #94a3b8;
         font-size: 14px;
+    }
+}
+
+/* A phone held sideways: leave room for the channels */
+@media (min-width: 861px) and (max-height: 520px) {
+    .sui-sat-cat-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .sui-sat-info-desc {
+        display: none;
     }
 }
 
