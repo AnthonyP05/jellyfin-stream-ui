@@ -79,6 +79,15 @@ public sealed class CatalogService : IDisposable
         return _visibleItems.GetFor(user).In(snapshot);
     }
 
+    /// <summary>
+    /// Gets the catalog ready, and what the given users can see of it, so that they don't have to wait for it.
+    /// </summary>
+    internal async Task PrepareAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken)
+    {
+        await _snapshot.GetAsync(cancellationToken).ConfigureAwait(false);
+        PrepareVisibleItems(userIds, cancellationToken);
+    }
+
     private void OnItemChanged(object? sender, ItemChangeEventArgs e)
     {
         switch (e.Item)
@@ -106,7 +115,7 @@ public sealed class CatalogService : IDisposable
         var snapshot = build();
         try
         {
-            PrepareVisibleItems(_visibleItems.GetRecentViewers());
+            PrepareVisibleItems(_visibleItems.GetRecentViewers(), CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -116,10 +125,12 @@ public sealed class CatalogService : IDisposable
         return snapshot;
     }
 
-    private void PrepareVisibleItems(IEnumerable<Guid> userIds)
+    private void PrepareVisibleItems(IEnumerable<Guid> userIds, CancellationToken cancellationToken)
     {
         foreach (var userId in userIds)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             // Read just before the query, so that the user's current settings apply.
             if (_userManager.GetUserById(userId) is { } user)
             {

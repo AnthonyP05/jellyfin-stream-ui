@@ -8,8 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.StreamUI;
 
 /// <summary>
-/// Registers the broadcast scheduler, the shared Live TV stream service, the catalog and Top 10 services and the
-/// index.html injection middleware (via a startup filter) in Jellyfin's ASP.NET Core DI container.
+/// Registers the broadcast scheduler, the shared Live TV stream service, the catalog and Top 10 services, the service
+/// that prepares them at the server start and the index.html injection middleware (via a startup filter) in Jellyfin's
+/// ASP.NET Core DI container.
 /// </summary>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
@@ -21,6 +22,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<CatalogService>();
         serviceCollection.AddSingleton<Top10Service>();
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<Top10Service>());
+        serviceCollection.AddHostedService<WarmUpService>();
         serviceCollection.AddTransient<IStartupFilter, StreamUiStartupFilter>();
     }
 }

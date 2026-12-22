@@ -34,6 +34,7 @@ public class ApiRegistrationTests
         Assert.NotNull(provider.GetRequiredService<CatalogService>());
         // The fetch loop and the catalog route have to share one instance.
         Assert.Same(provider.GetRequiredService<Top10Service>(), Assert.Single(provider.GetServices<IHostedService>().OfType<Top10Service>()));
+        Assert.Single(provider.GetServices<IHostedService>().OfType<WarmUpService>());
 
         var app = new ApplicationBuilder(provider);
         Assert.Single(provider.GetServices<IStartupFilter>().OfType<StreamUiStartupFilter>())
