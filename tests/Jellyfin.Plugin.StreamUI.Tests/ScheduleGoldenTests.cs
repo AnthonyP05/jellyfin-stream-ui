@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Jellyfin.Plugin.StreamUI.Tests;
 
 /// <summary>
-/// Pins the line-up of an invented library for one broadcast day and its 6 AM rollover. A failure means
+/// Pins the line-up of an invented library for one day and night. A failure means
 /// viewers would see a different schedule. After an intended change, run the tests once with
 /// UPDATE_SCHEDULE_GOLDEN=1 to rewrite ScheduleGoldenData.cs, and commit the difference with the change.
 /// </summary>

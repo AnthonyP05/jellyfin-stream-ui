@@ -3,8 +3,8 @@ using static Jellyfin.Plugin.StreamUI.Services.Scheduling.ProgramMatch;
 namespace Jellyfin.Plugin.StreamUI.Services.Scheduling;
 
 /// <summary>
-/// Fills one channel's broadcast day with programmes and breaks. Every programme is chosen so that the rest of the day can
-/// still be filled exactly, which <see cref="DayFit"/> knows, so the last one ends where the next day starts.
+/// Puts together one channel's programmes and breaks for a broadcast day, going on from where the day before ended. The
+/// last programme starts before 6 AM and runs to its end, which is where the next day goes on.
 /// </summary>
 internal sealed class ChannelDayBuilder
 {
@@ -13,38 +13,36 @@ internal sealed class ChannelDayBuilder
     // Larger pools are sampled to bound the cost per pick
     private const int PickSampleSize = 260;
 
-    private const int MaxTailAttempts = 4;
-    private const int MaxTailCandidates = 400;
-
     private readonly ChannelCatalog _catalog;
     private readonly LineupOptions _options;
     private readonly VirtualChannel _channel;
     private readonly DateTime _date;
     private readonly SeasonInfo _season;
     private readonly OnAirTimes _onAir;
+    private readonly ChannelState _start;
     private readonly ShowSource _day;
     private readonly ShowSource? _night;
     private readonly DateTime _nightStartUtc;
-    private readonly DateTime _nightEndUtc;
+    private readonly DateTime _nextDayUtc;
+    private readonly long _usualNightSlot;
 
     private readonly Random _rng;
-    private readonly Queue<Guid> _recent = new();
+    private readonly Queue<Guid> _recent;
     private readonly int _maxRecent;
     private readonly HashSet<Guid> _aired = [];
     private Guid _lastId;
+    private DateTime _cursor;
     private readonly Dictionary<Guid, SeriesArcCursor> _arcs = [];
     private readonly List<ScheduledProgram> _programs = [];
     private readonly List<ScheduleSegment> _segments = [];
 
-    private DayFit _fit = null!;
-    private int _slack;
-    private DateTime _fillUntilUtc;
-
+    /// <param name="start">Where the channel is when the day starts.</param>
     public ChannelDayBuilder(
         ChannelCatalog catalog,
         LineupOptions options,
         VirtualChannel channel,
         DateTime date,
+        ChannelState start,
         OnAirTimes onAir,
         BreakPlanner dayBreaks,
         BreakPlanner nightBreaks)
@@ -55,200 +53,61 @@ internal sealed class ChannelDayBuilder
         _date = date;
         _season = SeasonInfo.For(date);
         _onAir = onAir;
+        _start = start;
+        _cursor = start.AtUtc;
+        _lastId = start.LastId;
+        _recent = new Queue<Guid>(start.Recent);
         _maxRecent = Math.Min(10, Math.Max(1, channel.Pool.Count - 1));
 
-        // Deterministic daily seed per channel: a new line-up each day, the same across server restarts and for all
-        // users as long as the library, settings and time zone are unchanged.
+        // Deterministic daily seed per channel: together with the start, the same day comes out after a server restart
+        // and for all users as long as the library and settings are unchanged.
         _rng = new Random(StableHash.Seed(date.Year, date.DayOfYear, channel.Number, 20130928));
         _day = new ShowSource(channel.Pool, dayBreaks, Deck(dayBreaks, 7919));
-        _nightStartUtc = _nightEndUtc = options.Clock.DayStartUtc(date.AddDays(1));
+        _nextDayUtc = options.Clock.DayStartUtc(date.AddDays(1));
         if (channel.DaypartFlip != DaypartFlipKind.None)
         {
             _night = new ShowSource(channel.NightPool, nightBreaks, Deck(nightBreaks, 104729));
             _nightStartUtc = options.Clock.ToUtc(date.AddHours(VirtualChannel.NightStartHour));
+            _usualNightSlot = channel.NightPool.Select(p => nightBreaks.LongestSlot(p.RuntimeTicks)).Order().ElementAt(channel.NightPool.Count / 2);
         }
 
         BreakDeck Deck(BreakPlanner breaks, int salt)
             => new(breaks.Supply, StableHash.Seed(date.Year, date.DayOfYear, channel.Number, salt));
     }
 
-    /// <param name="loop">The channel's loop, if it plays one.</param>
-    public ChannelDay Build(DateTime startUtc, DateTime endUtc, ShowLoop? loop)
-    {
-        // The night half of a daypart-flip channel is no part of the loop. Neither is a day that starts where another
-        // version of the channel ended.
-        if (loop is not null && _night is null && loop.NextChange(startUtc) == startUtc)
-        {
-            foreach (var (start, item, slot) in loop.From(startUtc).TakeWhile(s => s.StartUtc < endUtc))
-            {
-                AddProgram(item, _day, start, slot, slack: 0);
-            }
-
-            return new ChannelDay(startUtc, endUtc, _programs, _segments);
-        }
-
-        var filled = FindFit(startUtc, endUtc);
-        _fillUntilUtc = startUtc.AddSeconds(filled);
-        var cursor = startUtc;
-        var attempts = 0;
-        while (cursor < _fillUntilUtc)
-        {
-            if (attempts < MaxTailAttempts && TailSource(cursor) is { } source)
-            {
-                attempts++;
-                if (TryAddTail(source, cursor))
-                {
-                    cursor = _fillUntilUtc;
-                    break;
-                }
-            }
-
-            cursor = AddShow(cursor);
-        }
-
-        if (cursor < endUtc)
-        {
-            AddRestCard(cursor, endUtc);
-        }
-
-        return new ChannelDay(startUtc, endUtc, _programs, _segments);
-    }
-
     /// <summary>
-    /// Works out how the day can be filled and returns the seconds that can be. That is the whole day, except perhaps when
-    /// it starts where another version of the channel ended, like last season's: then cards may have to help.
+    /// Takes the programmes of an earlier version of this day that start before <paramref name="untilUtc"/> as aired, so
+    /// that <see cref="Build"/> goes on after them.
     /// </summary>
-    private int FindFit(DateTime startUtc, DateTime endUtc)
+    public ChannelDayBuilder GoOnAfter(ChannelDay earlier, DateTime untilUtc)
     {
-        var span = (int)((endUtc - startUtc).Ticks / Second);
-        foreach (var slack in new[] { 0, BreakPlanner.MaxCardSeconds, _options.MaxBreakSeconds })
+        foreach (var show in earlier.Segments.Where(s => s.StartUtc == s.ProgramStartUtc && s.StartUtc < untilUtc))
         {
-            _slack = slack;
-            var night = _night is null ? null : new NightSlots(
-                Slots(_night), SecondsBetween(_nightStartUtc, endUtc), SecondsBetween(_nightEndUtc, endUtc));
-            _fit = new DayFit(span, Slots(_day), night);
-            if (_fit.CanFill(span)) return span;
+            if (!_catalog.Items.TryGetValue(show.ItemId, out var item)) continue;
+
+            GetArc(item)?.TakeNext(e => e.Id == item.Id);
+            Remember(item);
         }
 
-        // Day shows may start at any hour, so what they fill doesn't depend on where the filled part ends
-        _fit = new DayFit(span, Slots(_day));
-        while (!_fit.CanFill(span)) span--;
-        return span;
-
-        IEnumerable<SlotLengths> Slots(ShowSource source)
-            => LineupPlanner.SlotsOf(source.Pool, source.Breaks).Select(s => s.WithSlack(_slack));
+        _cursor = untilUtc;
+        return this;
     }
 
-    /// <summary>
-    /// The shows to fill the rest of the day from in one go, once it is only a few shows long. That is for channels
-    /// without clips only: their slots have no room to give, so picking show by show would often end in a corner where
-    /// just one episode fits, again and again. Null when it isn't time yet or clips do the job.
-    /// </summary>
-    private ShowSource? TailSource(DateTime cursor)
+    public ChannelDay Build()
     {
-        var source = _night is not null && IsNight(cursor) && _nightEndUtc == _fillUntilUtc ? _night : _day;
-        if (_slack > 0 || !source.Breaks.Supply.IsEmpty || (_night is not null && source == _day)) return null;
-
-        var averageSlot = source.Pool.Average(p => p.RuntimeTicks) / Second;
-        return SecondsBetween(cursor, _fillUntilUtc) <= Math.Clamp(6 * averageSlot, 4 * 3600, 10 * 3600) ? source : null;
-    }
-
-    /// <summary>
-    /// Lists the shows the channel would play next, each once, and airs the first ones that together last exactly until the
-    /// end of the day.
-    /// </summary>
-    private bool TryAddTail(ShowSource source, DateTime startUtc)
-    {
-        var target = SecondsBetween(startUtc, _fillUntilUtc);
-        // A card between shows can be this much shorter or longer than usual
-        var give = source.Breaks == BreakPlanner.WithoutBreaks ? 0 : BreakPlanner.UsualCardSeconds;
-        var longest = target + (give * MaxTailCandidates);
-
-        // For each number of seconds: the show that first reached it, the seconds without it, and how many shows it takes
-        var via = new int[longest + 1];
-        var before = new int[longest + 1];
-        var count = new int[longest + 1];
-        Array.Fill(via, -1);
-        via[0] = 0;
-
-        var shows = new List<(ProgramItem Item, int Slot)>();
-        foreach (var item in TailCandidates(source, startUtc))
+        while (_cursor < _nextDayUtc)
         {
-            var slot = (int)(source.Breaks.PlanUsual(item.RuntimeTicks).SlotTicks / Second);
-            shows.Add((item, slot));
-            for (var s = longest; s >= slot; s--)
-            {
-                if (via[s] < 0 && via[s - slot] >= 0)
-                {
-                    via[s] = shows.Count - 1;
-                    before[s] = s - slot;
-                    count[s] = count[s - slot] + 1;
-                }
-            }
-
-            for (var distance = 0; distance <= longest - target; distance++)
-            {
-                foreach (var total in new[] { target - distance, target + distance })
-                {
-                    if (total > 0 && via[total] >= 0 && distance <= give * count[total] && AddTail(total)) return true;
-                }
-            }
+            _cursor = AddShow(_cursor);
         }
 
-        return false;
-
-        bool AddTail(int total)
+        var arcs = new Dictionary<Guid, ArcState>(_start.Arcs);
+        foreach (var (series, arc) in _arcs)
         {
-            var chosen = new List<(ProgramItem Item, int Slot)>();
-            for (var s = total; s > 0; s = before[s])
-            {
-                chosen.Add(shows[via[s]]);
-            }
-
-            chosen.Reverse();
-            var missing = target - total;
-            for (var i = 0; i < chosen.Count; i++)
-            {
-                var share = missing / (chosen.Count - i);
-                missing -= share;
-                chosen[i] = (chosen[i].Item, chosen[i].Slot + share);
-            }
-
-            if (chosen.Any(c => !source.Breaks.Lengths(c.Item.RuntimeTicks).Contains(c.Slot))) return false;
-
-            var cursor = startUtc;
-            foreach (var (item, slot) in chosen)
-            {
-                cursor = AddProgram(item, source, cursor, source.Breaks.Plan(item.RuntimeTicks, slot - BreakPlanner.AirSeconds(item.RuntimeTicks))!, 0);
-            }
-
-            return true;
-        }
-    }
-
-    private IEnumerable<ProgramItem> TailCandidates(ShowSource source, DateTime startUtc)
-    {
-        var listed = new HashSet<Guid>();
-        var shows = new HashSet<Guid>();
-        while (listed.Count < MaxTailCandidates)
-        {
-            var free = source.Pool.Where(IsFree).ToList();
-            if (free.Count == 0) yield break;
-
-            // Different shows first; on a channel with one show, its episodes in order
-            var fresh = free.Where(p => !shows.Contains(p.RecencyKey) && !_recent.Contains(p.RecencyKey)).ToList();
-            var item = PickWeighted(fresh.Count > 0 ? fresh : free, startUtc);
-            if (GetArc(item) is { } arc)
-            {
-                item = arc.TakeNext(IsFree) ?? item;
-            }
-
-            listed.Add(item.Id);
-            shows.Add(item.RecencyKey);
-            yield return item;
+            arcs[series] = arc.State;
         }
 
-        bool IsFree(ProgramItem p) => !listed.Contains(p.Id) && !_aired.Contains(p.Id) && !_onAir.IsOnAir(p.Id, startUtc, _fillUntilUtc);
+        _catalog.ForgetGoneShows(arcs);
+        return new ChannelDay(_start, new ChannelState(_cursor, _lastId, [.. _recent], arcs), _programs, _segments);
     }
 
     /// <summary>Adds one show: a movie, or one or more episodes of a series in order.</summary>
@@ -261,13 +120,14 @@ internal sealed class ChannelDayBuilder
         }
 
         var roll = _rng.NextDouble();
-        var run = IsSeriesChannel ? 3 : _channel.PreferDoubleRuns && roll < 0.42 ? 2 : roll < 0.18 ? 3 : 1;
+        var run = _channel.IsForOneShow ? 3 : _channel.PreferDoubleRuns && roll < 0.42 ? 2 : roll < 0.18 ? 3 : 1;
         run = Math.Min(run, arc.EpisodeCount);
         var startedAtNight = IsNight(cursor);
-        for (var i = 0; i < run && cursor < _fillUntilUtc && IsNight(cursor) == startedAtNight; i++)
+        for (var i = 0; i < run && cursor < _nextDayUtc && IsNight(cursor) == startedAtNight; i++)
         {
             // Only the first episode has a stand-in (the picked one); a run just ends early
-            var episode = arc.TakeNext(e => e.Id != _lastId && FitsAt(e, source, cursor) && !IsOnAirElsewhere(e, source, cursor));
+            var episode = arc.TakeNext(e => e.Id != _lastId && IsOverInTime(e, source, cursor)
+                && (_channel.IsForOneShow || !IsOnAirElsewhere(e, source, cursor)));
             if (episode is null && i > 0) break;
 
             cursor = AddProgram(episode ?? picked, source, cursor);
@@ -276,10 +136,7 @@ internal sealed class ChannelDayBuilder
         return cursor;
     }
 
-    private bool IsSeriesChannel => _channel.Number >= BroadcastScheduleService.SeriesChannelsFrom;
-
-    // Each show on a channel tracks its own in-order episode cursor across the day and week, playing a run of
-    // episodes from one season in order before pivoting to another season.
+    // Each show on a channel has its own place in its episodes, which it keeps from day to day
     private SeriesArcCursor? GetArc(ProgramItem item)
     {
         if (!item.IsEpisode || !_catalog.SeriesSeasons.TryGetValue(item.SeriesId, out var seasons)) return null;
@@ -287,7 +144,8 @@ internal sealed class ChannelDayBuilder
         if (!_arcs.TryGetValue(item.SeriesId, out var arc))
         {
             var daysSinceEpoch = Math.Max(0, (int)(_date - new DateTime(2026, 1, 1)).TotalDays);
-            _arcs[item.SeriesId] = arc = SeriesArcCursor.Create(item, seasons, _channel.Number, IsSeriesChannel, daysSinceEpoch);
+            _arcs[item.SeriesId] = arc = SeriesArcCursor.Create(
+                item, seasons, _channel.Number, _channel.IsForOneShow, daysSinceEpoch, _start.Arcs.GetValueOrDefault(item.SeriesId));
         }
 
         return arc;
@@ -295,25 +153,12 @@ internal sealed class ChannelDayBuilder
 
     private DateTime AddProgram(ProgramItem item, ShowSource source, DateTime startUtc)
     {
-        var (plan, slack) = PlanSlot(item, source, startUtc);
-        return AddProgram(item, source, startUtc, plan, slack);
-    }
-
-    private DateTime AddProgram(ProgramItem item, ShowSource source, DateTime startUtc, SlotPlan plan, int slack)
-    {
-        if (!_recent.Contains(item.RecencyKey))
-        {
-            _recent.Enqueue(item.RecencyKey);
-            while (_recent.Count > _maxRecent) _recent.Dequeue();
-        }
-
-        var endUtc = startUtc.AddTicks(plan.SlotTicks).AddSeconds(slack);
+        var plan = source.Deck.PlanSlot(source.Breaks, item.RuntimeTicks, startUtc, _options.Clock);
+        var endUtc = startUtc.AddTicks(plan.SlotTicks);
         _onAir.Add(item, startUtc, endUtc);
         var program = new ScheduledProgram(item.Title, item.EpisodeCode, startUtc, endUtc);
         _programs.Add(program);
-
-        _aired.Add(item.Id);
-        _lastId = item.Id;
+        Remember(item);
 
         var breaks = source.Deck.Draw(plan, source.Breaks);
         var acts = BreakPlanner.SplitIntoActs(item.RuntimeTicks, plan.MidBreaks.Count + 1, _rng);
@@ -352,29 +197,16 @@ internal sealed class ChannelDayBuilder
         return endUtc;
     }
 
-    /// <summary>
-    /// The planner's preferred slot, or the closest one that lets the day end on time, and the seconds a card has to
-    /// add to it (see <see cref="FindFit"/>).
-    /// </summary>
-    private (SlotPlan Plan, int Slack) PlanSlot(ProgramItem item, ShowSource source, DateTime startUtc)
+    private void Remember(ProgramItem item)
     {
-        var remaining = SecondsBetween(startUtc, _fillUntilUtc);
-        var preferred = source.Deck.PlanSlot(source.Breaks, item.RuntimeTicks, startUtc, _options.Clock);
-        var preferredSeconds = (int)(preferred.SlotTicks / Second);
-        var slot = _fit.NearestSlot(
-            source.Breaks.Lengths(item.RuntimeTicks).WithSlack(_slack), remaining, preferredSeconds, KeepSeconds(source));
-        if (slot == preferredSeconds) return (preferred, 0);
-
-        // Without slack the first try succeeds. An item without any breaks is always possible, so the last one does.
-        var extra = slot - BreakPlanner.AirSeconds(item.RuntimeTicks);
-        for (var slack = 0; ; slack++)
+        if (!_recent.Contains(item.RecencyKey))
         {
-            if (source.Breaks.Plan(item.RuntimeTicks, extra - slack) is { } plan
-                && (plan.EndBreak.Ticks + (slack * Second) <= _options.MaxBreakSeconds * Second || slack == extra))
-            {
-                return (plan, slack);
-            }
+            _recent.Enqueue(item.RecencyKey);
+            while (_recent.Count > _maxRecent) _recent.Dequeue();
         }
+
+        _aired.Add(item.Id);
+        _lastId = item.Id;
     }
 
     private DateTime AddClips(List<BreakClip> clips, ScheduledProgram host, DateTime startUtc, bool isMidShow)
@@ -427,60 +259,45 @@ internal sealed class ChannelDayBuilder
         });
 
     /// <summary>
-    /// Last resort for a day that starts at an odd time (see <see cref="FindFit"/>) on a channel with hardly any different
-    /// lengths: no combination of shows ends on time, so a card covers the rest.
-    /// </summary>
-    private void AddRestCard(DateTime startUtc, DateTime endUtc)
-    {
-        var card = new ScheduledProgram("Station Break", string.Empty, startUtc, endUtc);
-        _programs.Add(card);
-        AddCard(startUtc, endUtc, card, _channel.Pool[_rng.Next(_channel.Pool.Count)]);
-    }
-
-    /// <summary>
     /// Weighted random pick. Nothing recently aired here and nothing that another channel airs at the same time (neither
-    /// the item nor another episode of its series), then relaxed step by step. The rest of the day must stay fillable, always.
+    /// the item nor another episode of its series), then relaxed step by step.
     /// </summary>
     private (ProgramItem Item, ShowSource Source) Pick(DateTime cursor)
     {
-        // At night the day's shows only stand in when no night show can end the day on time
-        var sources = _night is not null && IsNight(cursor) ? new[] { _night, _day } : [_day];
-        foreach (var source in sources)
+        // The kids shows of a daypart-flip channel begin a little before 6 AM rather than after a filler
+        var source = _night is not null && IsNight(cursor) && cursor.AddTicks(_usualNightSlot) <= _nextDayUtc ? _night : _day;
+        var sample = source.Pool;
+        if (sample.Count > PickSampleSize)
         {
-            var sample = source.Pool;
-            if (sample.Count > PickSampleSize)
+            sample = new List<ProgramItem>(PickSampleSize);
+            for (var i = 0; i < PickSampleSize; i++)
             {
-                sample = new List<ProgramItem>(PickSampleSize);
-                for (var i = 0; i < PickSampleSize; i++)
-                {
-                    sample.Add(source.Pool[_rng.Next(source.Pool.Count)]);
-                }
+                sample.Add(source.Pool[_rng.Next(source.Pool.Count)]);
             }
+        }
 
-            Func<ProgramItem, bool>[] tiers =
-            [
-                p => !_recent.Contains(p.RecencyKey) && !IsOnAirElsewhere(p, source, cursor)
-                    && (p.SeriesId == Guid.Empty || !_onAir.IsOnAir(p.SeriesId, cursor, cursor.AddMinutes(30))),
-                p => !_aired.Contains(p.Id) && !IsOnAirElsewhere(p, source, cursor),
-                p => p.Id != _lastId && !IsOnAirElsewhere(p, source, cursor),
-                p => p.Id != _lastId,
-                _ => true
-            ];
-            foreach (var tier in tiers)
+        Func<ProgramItem, bool>[] tiers =
+        [
+            p => !_recent.Contains(p.RecencyKey) && !IsOnAirElsewhere(p, source, cursor)
+                && (p.SeriesId == Guid.Empty || !_onAir.IsOnAir(p.SeriesId, cursor, cursor.AddMinutes(30))),
+            p => !_aired.Contains(p.Id) && !IsOnAirElsewhere(p, source, cursor),
+            p => p.Id != _lastId && !IsOnAirElsewhere(p, source, cursor),
+            p => p.Id != _lastId,
+            _ => true
+        ];
+        foreach (var tier in tiers)
+        {
+            foreach (var pool in ReferenceEquals(sample, source.Pool) ? [sample] : new[] { sample, source.Pool })
             {
-                // Near the end of the day a sample often has nothing of the right length, but the whole pool does
-                foreach (var pool in ReferenceEquals(sample, source.Pool) ? [sample] : new[] { sample, source.Pool })
+                var candidates = pool.Where(p => IsOverInTime(p, source, cursor) && tier(p)).ToList();
+                if (candidates.Count > 0)
                 {
-                    var candidates = pool.Where(p => FitsAt(p, source, cursor) && tier(p)).ToList();
-                    if (candidates.Count > 0)
-                    {
-                        return (PickWeighted(candidates, cursor), source);
-                    }
+                    return (PickWeighted(candidates, cursor), source);
                 }
             }
         }
 
-        throw new InvalidOperationException($"No show fits on {_channel.Id} at {cursor:O}.");
+        throw new InvalidOperationException($"{_channel.Id} has nothing to show at {cursor:O}.");
     }
 
     private ProgramItem PickWeighted(List<ProgramItem> candidates, DateTime cursor)
@@ -553,22 +370,14 @@ internal sealed class ChannelDayBuilder
         return candidates[^1];
     }
 
-    private bool FitsAt(ProgramItem item, ShowSource source, DateTime cursor)
-        => _fit.Fits(
-            source.Breaks.Lengths(item.RuntimeTicks).WithSlack(_slack),
-            SecondsBetween(cursor, _fillUntilUtc),
-            KeepSeconds(source));
+    // Night shows must be over by 6 AM, when the channel is a kids channel again
+    private bool IsOverInTime(ProgramItem item, ShowSource source, DateTime cursor)
+        => source != _night || cursor.AddTicks(source.Breaks.LongestSlot(item.RuntimeTicks)) <= _nextDayUtc;
 
     private bool IsOnAirElsewhere(ProgramItem item, ShowSource source, DateTime cursor)
-        => _onAir.IsOnAir(item.Id, cursor, cursor.AddSeconds(source.Breaks.Lengths(item.RuntimeTicks).Longest));
+        => _onAir.IsOnAir(item.Id, cursor, cursor.AddTicks(source.Breaks.LongestSlot(item.RuntimeTicks)));
 
-    private bool IsNight(DateTime utc) => utc >= _nightStartUtc && utc < _nightEndUtc;
-
-    // Night shows must be over by 6 AM, when the channel is a kids channel again
-    private int KeepSeconds(ShowSource source)
-        => source == _night ? Math.Max(0, SecondsBetween(_nightEndUtc, _fillUntilUtc)) : 0;
-
-    private static int SecondsBetween(DateTime from, DateTime to) => (int)((to - from).Ticks / Second);
+    private bool IsNight(DateTime utc) => _night is not null && utc >= _nightStartUtc;
 
     /// <summary>A pool of shows with the breaks that go with it: kids shows get kids breaks at any hour.</summary>
     private sealed record ShowSource(List<ProgramItem> Pool, BreakPlanner Breaks, BreakDeck Deck);

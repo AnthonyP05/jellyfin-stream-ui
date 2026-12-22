@@ -159,6 +159,9 @@ internal sealed class VirtualChannel
     /// <summary>The channel's version for each season, if it follows them.</summary>
     public IReadOnlyDictionary<SeasonFlags, VirtualChannel>? Seasons { get; init; }
 
+    /// <summary>Whether this is one of the round-the-clock channels for a single show.</summary>
+    public bool IsForOneShow => Number >= BroadcastScheduleService.SeriesChannelsFrom;
+
     public VirtualChannel For(SeasonInfo season) => Seasons is null ? this : Seasons[season.Flag];
 
     /// <summary>The same channel with other shows.</summary>
@@ -205,6 +208,14 @@ internal sealed class ChannelCatalog
 
     public IReadOnlyList<LocalTrailer> Trailers { get; init; } = [];
 
+    /// <summary>Drops the places in series that are gone. A show may be missing only for a while, but not dozens of them.</summary>
+    public void ForgetGoneShows(Dictionary<Guid, ArcState> places)
+    {
+        if (places.Count <= SeriesSeasons.Count + 50) return;
+
+        foreach (var gone in places.Keys.Where(id => !SeriesSeasons.ContainsKey(id)).ToList()) places.Remove(gone);
+    }
+
     /// <summary>The same for two catalogs exactly when they have the same shows, clips and trailers.</summary>
     public string Fingerprint()
     {
@@ -246,7 +257,7 @@ internal sealed class ChannelCatalog
 internal sealed record ScheduledProgram(string Title, string EpisodeCode, DateTime StartUtc, DateTime EndUtc);
 
 /// <summary>What a channel sends between two moments: one act, one clip or one station card.</summary>
-internal sealed class ScheduleSegment
+internal sealed record ScheduleSegment
 {
     public bool IsCommercial { get; init; }
     public string CommercialKind { get; init; } = string.Empty;
@@ -269,12 +280,40 @@ internal sealed class ScheduleSegment
 }
 
 /// <summary>
+/// Where a channel is between two programmes: all that its next one depends on, apart from the library and the settings.
+/// Made of ids only, so it still holds after a library change or a server restart.
+/// </summary>
+/// <param name="AtUtc">When the next programme starts.</param>
+/// <param name="LastId">The item that has just aired.</param>
+/// <param name="Recent">The series and movies that aired last, oldest first.</param>
+/// <param name="Arcs">The channel's place in each series it has shown.</param>
+internal sealed record ChannelState(
+    DateTime AtUtc, Guid LastId, IReadOnlyList<Guid> Recent, IReadOnlyDictionary<Guid, ArcState> Arcs)
+{
+    /// <summary>The state of a channel that has never aired anything.</summary>
+    public static ChannelState New(DateTime atUtc) => new(atUtc, Guid.Empty, [], new Dictionary<Guid, ArcState>());
+}
+
+/// <summary>A place in a series, see <see cref="SeriesArcCursor"/>.</summary>
+/// <param name="NextId">The episode that is up next.</param>
+/// <param name="Season">The index of its season.</param>
+/// <param name="Episode">Its index in the season.</param>
+/// <param name="AiredInArc">How many episodes in a row have aired from this season.</param>
+/// <param name="Arc">Counts the changes of season.</param>
+internal sealed record ArcState(Guid NextId, int Season, int Episode, int AiredInArc, int Arc);
+
+/// <summary>
 /// One channel's broadcast day. Segments and programmes are in order and touch each other: each one starts where the
-/// previous one ends, from <see cref="StartUtc"/> to <see cref="EndUtc"/>, which is where the next day starts.
+/// previous one ends, from <see cref="StartUtc"/> to <see cref="EndUtc"/>, which is where the next day starts. That is
+/// when the first programme after 6 AM starts.
 /// </summary>
 internal sealed record ChannelDay(
-    DateTime StartUtc, DateTime EndUtc, IReadOnlyList<ScheduledProgram> Programs, IReadOnlyList<ScheduleSegment> Segments)
+    ChannelState Start, ChannelState Next, IReadOnlyList<ScheduledProgram> Programs, IReadOnlyList<ScheduleSegment> Segments)
 {
+    public DateTime StartUtc => Start.AtUtc;
+
+    public DateTime EndUtc => Next.AtUtc;
+
     /// <summary>The segment on air at a moment within the day.</summary>
     public ScheduleSegment? SegmentAt(DateTime utc)
     {

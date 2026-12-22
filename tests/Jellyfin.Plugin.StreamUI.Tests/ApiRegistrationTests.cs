@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.StreamUI.Middleware;
 using Jellyfin.Plugin.StreamUI.Services;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
@@ -25,6 +26,7 @@ public class ApiRegistrationTests
         services.AddSingleton(ApiStub<IServerConfigurationManager>.New()
             .On(nameof(IServerConfigurationManager.GetConfiguration), _ => new NetworkConfiguration())
             .Object);
+        services.AddSingleton(ApiStub<IApplicationPaths>.New().On("get_DataPath", _ => Path.GetTempPath()).Object);
         new PluginServiceRegistrator().RegisterServices(services, null!);
         await using var provider = services.BuildServiceProvider();
 

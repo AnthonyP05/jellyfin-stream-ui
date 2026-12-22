@@ -17,14 +17,15 @@ Requires Jellyfin 12.4. Your settings are kept.
 - **Featured trailers** play to the end, up to 60 seconds, before the next title is shown.
 - **The Live TV guide** has its controls below the "Watch Channel" button, so all categories fit in the top bar. On a computer there is
   now one Full Screen button instead of three; clicking the picture works too.
-- **Live TV line-ups** differ from version 2.0 after the update. Adding to your library no longer reshuffles the current day; new
-  titles join the schedule the next morning at 6 AM.
+- **Live TV line-ups** run on without starting over every day at 6 AM: one show follows the other, and a series goes on with its next
+  episode. Channels for a single show play it in order from start to end. The line-ups differ from version 2.0 after the update.
+- Adding to your library no longer reshuffles what is on in Live TV; new titles join the schedule the next morning.
 - A user's catalog can only be read by that user, administrators and API keys.
 
 ### Fixed
 
 - Signing out or switching users or servers clears everything the previous user had on screen.
-- Live TV programs no longer overlap when the broadcast day changes at 6 AM, and long programs play through to the end.
+- Live TV programs no longer overlap at 6 AM, and long programs play through to the end.
 - Ad clips play for as long as they really last, WebM files included. One unreadable subfolder no longer hides all clips.
 - Volume leveling in Live TV plays at normal TV loudness. It was much louder than the rest of Jellyfin, most of all right after tuning in.
 - Live TV no longer pauses for a few seconds at the start of programs whose video is sent as it is.

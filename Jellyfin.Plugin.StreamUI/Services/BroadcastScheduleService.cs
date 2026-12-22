@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.StreamUI.Configuration;
 using Jellyfin.Plugin.StreamUI.Services.Scheduling;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -21,13 +22,13 @@ namespace Jellyfin.Plugin.StreamUI.Services;
 /// - Themed satellite lineup (Broadcast, Entertainment, Comedy, Sci-Fi, Crime &amp; Docs,
 ///   Kids &amp; Cartoons with daytime-to-nighttime flips, Premium cinema without mid-movie breaks, Seasonal Ch 239, and 24/7 Shows)
 /// - Optional JSON channel overrides in Dashboard settings so admins can customize callsigns, names, and studio affinities
-/// - Broadcast days run from 6:00 AM to 6:00 AM in the Live TV time zone. Each channel's day ends exactly where its next
-///   one starts, so no show overlaps another or is cut (see LineupPlanner)
+/// - One line-up without end: shows follow each other day and night and series go on with their next episode, also after a
+///   server restart. New titles join in after 6 AM in the Live TV time zone (see LineupPlanner)
 /// - Ad breaks sized by what the clips and trailers can fill, with program slots ending on :00/:30 where that works
 /// - Cross-channel de-duplication within a broadcast day: channels avoid airing the same movie or episode at the
 ///   same time (the last-resort pick tier allows it when every pool item is busy)
 /// - Kids vs General commercial pools; ads on and ads off are separate plans with different line-ups
-/// - Daily seeded randomization &amp; seasonal/holiday programming boosts.
+/// - Seeded randomization &amp; seasonal/holiday programming boosts.
 /// </summary>
 public class BroadcastScheduleService
 {
@@ -47,7 +48,7 @@ public class BroadcastScheduleService
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(30);
 
-    // Longer items can't be scheduled: a broadcast day has to fit at least one whole show
+    // Longer items can't be scheduled: a show that starts before 6 AM has to be over by the next 6 AM
     private static readonly long MaxRuntimeTicks = TimeSpan.FromHours(12).Ticks;
 
     // Only bounds the response when a channel airs nothing but very short items
@@ -87,6 +88,7 @@ public class BroadcastScheduleService
     private readonly ILogger<BroadcastScheduleService> _logger;
     private readonly Func<PluginConfiguration> _config;
     private readonly ClipFolder _clipFolder;
+    private readonly LineupStore? _store;
     private volatile ZoneClock? _zoneClock;
     private readonly TimeProvider _time;
     private readonly object _buildLock = new();
@@ -95,14 +97,24 @@ public class BroadcastScheduleService
     private DateTimeOffset _refreshAt;
     private string? _reportedOverrides;
 
-    public BroadcastScheduleService(ILibraryManager libraryManager, ILogger<BroadcastScheduleService> logger)
-        : this(libraryManager, logger, () => Plugin.Config)
+    public BroadcastScheduleService(
+        ILibraryManager libraryManager, IApplicationPaths applicationPaths, ILogger<BroadcastScheduleService> logger)
+        : this(
+            libraryManager,
+            logger,
+            () => Plugin.Config,
+            store: new LineupStore(Path.Combine(applicationPaths.DataPath, "stream-ui", "live-tv"), logger))
     {
     }
 
     internal BroadcastScheduleService(
-        ILibraryManager libraryManager, ILogger<BroadcastScheduleService> logger, Func<PluginConfiguration> config, TimeProvider? time = null)
+        ILibraryManager libraryManager,
+        ILogger<BroadcastScheduleService> logger,
+        Func<PluginConfiguration> config,
+        TimeProvider? time = null,
+        LineupStore? store = null)
     {
+        _store = store;
         _time = time ?? TimeProvider.System;
         _libraryManager = libraryManager;
         _logger = logger;
@@ -111,6 +123,14 @@ public class BroadcastScheduleService
     }
 
     public CommercialClip? GetCommercialByIndex(int index) => _clipFolder.Get(index);
+
+    /// <summary>Gets the line-ups with and without ads ready, so that no viewer has to wait for them.</summary>
+    internal void Prepare()
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        GetGuideResponse(now, 4, commercialsOverride: null);
+        GetGuideResponse(now, 4, commercialsOverride: false);
+    }
 
     /// <summary>What is in the ad clips folder at this moment, for the settings page.</summary>
     internal ClipFolderStatus GetClipFolderStatus()
@@ -241,7 +261,7 @@ public class BroadcastScheduleService
     }
 
     /// <summary>A catalog with the plans made from it. Requests take one and work with it to the end.</summary>
-    private sealed class Snapshot(ChannelCatalog catalog, CatalogSettings settings)
+    private sealed class Snapshot(ChannelCatalog catalog, CatalogSettings settings, LineupStore? store)
     {
         private readonly ConcurrentDictionary<LineupOptions, LineupPlanner> _planners = new();
 
@@ -255,19 +275,20 @@ public class BroadcastScheduleService
         {
             if (_planners.TryGetValue(options, out var planner)) return planner;
 
-            // Ads on and off are in use at the same time; anything beyond that is left over from earlier settings
-            if (_planners.Count >= 4) _planners.Clear();
-            return _planners.GetOrAdd(options, o => new LineupPlanner(catalog, o));
+            // Ads on and off are in use at the same time; anything beyond that is left over from earlier settings, and must
+            // not save its line-up any more
+            foreach (var earlier in _planners.Keys.Where(o => o.Breaks == options.Breaks)) _planners.TryRemove(earlier, out _);
+            return _planners.GetOrAdd(options, o => new LineupPlanner(catalog, o, store));
         }
 
         /// <summary>The next snapshot after a library change, with today's line-ups ready for use.</summary>
         public Snapshot Next(ChannelCatalog changed, DateTime nowUtc)
         {
-            var next = new Snapshot(changed, settings);
+            var next = new Snapshot(changed, settings, store);
             var startOver = changed.IsVeryDifferentFrom(catalog);
             foreach (var (options, planner) in _planners)
             {
-                var nextPlanner = startOver ? new LineupPlanner(changed, options) : planner.ContinueWith(changed, nowUtc);
+                var nextPlanner = startOver ? new LineupPlanner(changed, options, store) : planner.ContinueWith(changed, nowUtc);
                 nextPlanner.GetDay(options.Clock.BroadcastDate(nowUtc));
                 next._planners[options] = nextPlanner;
             }
@@ -295,8 +316,8 @@ public class BroadcastScheduleService
     public SharedStreamTarget? ResolveSharedStreamTarget(string channelId, DateTime utcNow, bool? commercialsOverride)
     {
         // The flag comes from a stream link and was resolved when the viewer tuned in
-        var (_, clock, _, planner) = OpenLineup(commercialsOverride, isFinal: true);
-        if (FindChannel(planner, clock, channelId, utcNow) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
+        var (_, _, _, planner) = OpenLineup(commercialsOverride, isFinal: true);
+        if (planner.FindChannel(channelId, utcNow) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
         {
             return null;
         }
@@ -426,11 +447,6 @@ public class BroadcastScheduleService
         return null;
     }
 
-    private static VirtualChannel? FindChannel(LineupPlanner planner, ScheduleClock clock, string channelId, DateTime utcNow)
-        => planner.GetDay(clock.BroadcastDate(utcNow)).Channels.FirstOrDefault(c =>
-            string.Equals(c.Id, channelId, StringComparison.OrdinalIgnoreCase)
-            || c.Number.ToString(CultureInfo.InvariantCulture) == channelId);
-
     public object? TuneChannel(
         string channelId,
         DateTime utcNow,
@@ -439,7 +455,7 @@ public class BroadcastScheduleService
         Func<string, bool, string, string> buildSharedStreamUrl)
     {
         var (_, clock, breaks, planner) = OpenLineup(commercialsOverride);
-        if (FindChannel(planner, clock, channelId, utcNow) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
+        if (planner.FindChannel(channelId, utcNow) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
         {
             return null;
         }
@@ -822,13 +838,13 @@ public class BroadcastScheduleService
 
             try
             {
-                snapshot = new Snapshot(BuildCatalog(settings), settings);
+                snapshot = new Snapshot(BuildCatalog(settings), settings, _store);
                 ScheduleRefresh(snapshot.Catalog.Channels.Count > 0 ? RefreshInterval : RetryInterval);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Couldn't read the library for the Live TV line-up. Trying again in {Seconds} seconds.", RetryInterval.TotalSeconds);
-                snapshot = new Snapshot(_snapshot?.Catalog ?? new ChannelCatalog(), settings);
+                snapshot = new Snapshot(_snapshot?.Catalog ?? new ChannelCatalog(), settings, _store);
                 ScheduleRefresh(RetryInterval);
             }
 

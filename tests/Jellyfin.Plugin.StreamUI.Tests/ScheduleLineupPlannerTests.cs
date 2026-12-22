@@ -1,12 +1,19 @@
 using Jellyfin.Plugin.StreamUI.Services.Scheduling;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.StreamUI.Tests;
 
-public class ScheduleLineupPlannerTests
+public sealed class ScheduleLineupPlannerTests : IDisposable
 {
     private static readonly DateTime Day = new(2026, 5, 4);
 
-    /// <summary>Pools that can't fill a day of exactly 24 hours are the hard case for the 6 AM hand-over.</summary>
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "stream-ui-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
+    }
+
     [Theory]
     // runtimes in seconds, clip lengths in seconds
     [InlineData("1320", "")]
@@ -20,7 +27,7 @@ public class ScheduleLineupPlannerTests
     [InlineData("41000", "")]
     [InlineData("41000", "20 30")]
     [InlineData("60", "10")]
-    public void DaysAreFilledExactly(string runtimes, string clips)
+    public void OneDayGoesOnWhereTheLastOneEnded(string runtimes, string clips)
     {
         foreach (var kind in new[] { "regular", "premium", "flip" })
         {
@@ -30,54 +37,108 @@ public class ScheduleLineupPlannerTests
                 foreach (var ads in new[] { true, false })
                 {
                     var planner = new LineupPlanner(catalog, Options(ads, cards));
-                    CheckDays(planner, catalog, days: 4, allowRestCard: false);
+                    CheckDays(planner, catalog, days: 4);
                 }
             }
         }
     }
 
-    [Fact]
-    public void ADayNeverDependsOnEarlierDays()
+    [Theory]
+    [InlineData("regular")]
+    [InlineData("flip")]
+    public void TheLineupIsTheSameAfterARestart(string kind)
     {
-        var catalog = Catalog([1320, 1321, 5411], [30, 45, 60], "regular");
-        var chained = new LineupPlanner(catalog, Options(true));
-        var direct = new LineupPlanner(catalog, Options(true));
-        for (var i = 0; i < 4; i++)
+        var catalog = WithSeries(Catalog([1320, 1321, 5411], [30, 45, 60], kind));
+        var before = new LineupPlanner(catalog, Options(true), Store());
+        for (var i = 0; i < 5; i++) before.GetDay(Day.AddDays(i));
+
+        var after = new LineupPlanner(catalog, Options(true), Store());
+        after.GetDay(Day.AddDays(4));
+
+        // From the programme that was on at 6 AM, which belongs to the day before
+        var six = Day.AddDays(4).AddHours(6);
+        var expected = before.ProgramsBetween("ch-1", six, six.AddDays(2)).ToList();
+        Assert.True(kind == "flip" || expected[0].StartUtc < six);
+        Assert.Equal(expected, after.ProgramsBetween("ch-1", six, six.AddDays(2)));
+        for (var at = six; at < six.AddDays(1); at = at.AddMinutes(7))
         {
-            chained.GetDay(Day.AddDays(i));
+            Assert.Equal(Describe(before.SegmentAt("ch-1", at)!), Describe(after.SegmentAt("ch-1", at)!));
         }
 
-        var expected = chained.GetDay(Day.AddDays(4)).Schedules["ch-1"];
-        var actual = direct.GetDay(Day.AddDays(4)).Schedules["ch-1"];
+        static object Describe(ScheduleSegment s) => (s.StartUtc, s.EndUtc, s.ItemId, s.CommercialFileIndex, s.MediaStartOffsetSec);
+    }
 
-        Assert.Equal(expected.StartUtc, actual.StartUtc);
-        Assert.Equal(expected.Programs, actual.Programs);
-        Assert.Equal(expected.Segments.Select(s => (s.StartUtc, s.ItemId, s.CommercialFileIndex)), actual.Segments.Select(s => (s.StartUtc, s.ItemId, s.CommercialFileIndex)));
+    [Theory]
+    [InlineData(1)]
+    [InlineData(40)]
+    public void SeriesGoOnAfterTheServerWasOff(int daysOff)
+    {
+        var catalog = WithSeries(new ChannelCatalog { Channels = [new VirtualChannel { Id = "ch-1", Number = 601 }] });
+        var before = new LineupPlanner(catalog, Options(false), Store());
+        before.GetDay(Day);
+        var last = before.GetDay(Day.AddDays(1)).Schedules["ch-1"].Programs[0];
+
+        var first = new LineupPlanner(catalog, Options(false), Store()).GetDay(Day.AddDays(1 + daysOff)).Schedules["ch-1"].Programs[0];
+
+        // Only the start of a day is saved, so a longer pause goes on from the start of the last one
+        var skipped = daysOff == 1 ? before.GetDay(Day.AddDays(1)).Schedules["ch-1"].Programs.Count : 0;
+        Assert.Equal((Episode(last) + skipped) % 60, Episode(first));
     }
 
     [Fact]
-    public void ChannelsStartAtSixSharpWhenTheirShowsAllowIt()
+    public void ALineupGoesOnWhenTheServerRestartsEveryDay()
     {
-        // 60 different lengths add up to any day length
-        var catalog = Catalog(Enumerable.Range(0, 60).Select(i => 1300 + (i * 17)).ToArray(), [], "regular");
-        var planner = new LineupPlanner(catalog, Options(true));
+        var catalog = WithSeries(new ChannelCatalog { Channels = [new VirtualChannel { Id = "ch-1", Number = 601 }] });
 
-        for (var i = 0; i < 5; i++)
+        var days = Enumerable.Range(0, 5)
+            .Select(i => new LineupPlanner(catalog, Options(false), Store()).GetDay(Day.AddDays(i)).Schedules["ch-1"]).ToList();
+
+        Assert.All(days.Zip(days.Skip(1)), pair =>
         {
-            Assert.Equal(Day.AddDays(i).AddHours(6), planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].StartUtc);
-        }
+            Assert.Equal(pair.First.EndUtc, pair.Second.StartUtc);
+            Assert.Equal((Episode(pair.First.Programs[^1]) + 1) % 60, Episode(pair.Second.Programs[0]));
+        });
+    }
+
+    [Theory]
+    [InlineData("{ \"ch-1\": ")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("""{ "Channels": null, "ShowPlaces": {} }""")]
+    [InlineData("""{ "Channels": { "ch-1": null }, "ShowPlaces": {} }""")]
+    [InlineData("""{ "Channels": { "ch-1": {} }, "ShowPlaces": {} }""")]
+    [InlineData("""{ "Channels": { "ch-1": { "Start": {}, "Programs": [], "Segments": [] } }, "ShowPlaces": {} }""")]
+    [InlineData("""
+        { "Channels": { "ch-1": { "Start": { "AtUtc": "2026-05-06T06:00:00Z", "LastId": "00000000-0000-0000-0000-000000000000",
+        "Recent": [], "Arcs": {} }, "Programs": [], "Segments": [null] } }, "ShowPlaces": {} }
+        """)]
+    public void ADamagedFileIsLeftOut(string content)
+    {
+        var catalog = Catalog([1320, 1500], [], "regular");
+        var before = new LineupPlanner(catalog, Options(false), Store());
+        for (var i = 0; i < 3; i++) before.GetDay(Day.AddDays(i));
+        var newest = Directory.GetFiles(_folder).Max()!;
+        File.WriteAllText(newest, content);
+
+        var after = new LineupPlanner(catalog, Options(false), Store()).GetDay(Day.AddDays(2));
+
+        Assert.Equal(before.GetDay(Day.AddDays(2)).Schedules["ch-1"].Programs, after.Schedules["ch-1"].Programs);
     }
 
     [Fact]
-    public void ChannelsThatCannotStartAtSixStartSoonAfter()
+    public void ShortShowsDoNotFillUpTheEndOfADay()
     {
-        var planner = new LineupPlanner(Catalog([1320], [], "regular"), Options(true));
+        // A quarter of the shows are short, and so should be about a quarter of those that are on at 6 AM
+        var catalog = Catalog([.. Enumerable.Range(0, 60).Select(i => i % 4 == 0 ? 240 + i : 1290 + (i * 7))], [], "regular");
+        var planner = new LineupPlanner(catalog, Options(false));
 
-        for (var i = 0; i < 10; i++)
-        {
-            var late = planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].StartUtc - Day.AddDays(i).AddHours(6);
-            Assert.InRange(late, TimeSpan.Zero, TimeSpan.FromSeconds(1319));
-        }
+        var lastShows = Enumerable.Range(0, 100).Select(i => planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].Programs[^1]).ToList();
+
+        Assert.InRange(lastShows.Count(p => p.EndUtc - p.StartUtc < TimeSpan.FromMinutes(10)), 0, 30);
+        Assert.DoesNotContain(lastShows, p => p.StartUtc.TimeOfDay == TimeSpan.FromHours(6));
+        Assert.InRange(lastShows.Count(p => p.EndUtc.TimeOfDay == TimeSpan.FromHours(6)), 0, 3);
     }
 
     [Fact]
@@ -102,7 +163,6 @@ public class ScheduleLineupPlannerTests
     [Fact]
     public void SeasonChangesWithTheBroadcastDay()
     {
-        // The seasonal channel's pools can't add up to a common grid, so the day of the change may need a card
         ProgramItem[] spring = [Item(1, 1320)];
         ProgramItem[] summer = [Item(2, 1500)];
         var catalog = new ChannelCatalog
@@ -121,7 +181,7 @@ public class ScheduleLineupPlannerTests
         };
         var planner = new LineupPlanner(catalog, Options(false));
 
-        CheckDays(planner, catalog, days: 40, allowRestCard: true, spring.Concat(summer));
+        CheckDays(planner, catalog, days: 40, spring.Concat(summer));
 
         DayItems(new DateTime(2026, 5, 31), spring[0].Id);
         DayItems(new DateTime(2026, 6, 1), summer[0].Id);
@@ -235,40 +295,294 @@ public class ScheduleLineupPlannerTests
         Assert.All(breaks, s => Assert.Equal((trailer.TrailerId, 94.0), (s.TrailerItemId, (s.EndUtc - s.StartUtc).TotalSeconds)));
     }
 
-    [Fact]
-    public void AShowOfEqualEpisodesRunsInOrderAcrossDays()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AChannelForOneShowRunsInOrderAcrossDays(bool ads)
     {
-        var series = Guid.NewGuid();
-        var pool = Enumerable.Range(0, 100).Select(i => new ProgramItem
+        var catalog = WithSeries(new ChannelCatalog
         {
-            Id = new Guid(i + 1, 0, 0, [0, 0, 0, 0, 0, 0, 0, 1]),
-            SeriesId = series,
-            IsEpisode = true,
-            Title = "Show",
-            EpisodeCode = $"E{i}",
-            RuntimeTicks = (1320 + (i % 3)) * TimeSpan.TicksPerSecond
-        }).ToList();
-        var catalog = new ChannelCatalog { Channels = [new VirtualChannel { Id = "ch-1", Number = 601, Pool = pool }] };
+            Channels = [new VirtualChannel { Id = "ch-1", Number = 601 }],
+            Clips = [.. Enumerable.Range(0, 12).Select(i => new AdClip(i, $"Clip {i}", (20 + i) * TimeSpan.TicksPerSecond, IsKids: false))]
+        });
+        var planner = new LineupPlanner(catalog, Options(ads));
+
+        var episodes = Enumerable.Range(0, 7).SelectMany(i => planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].Programs).Select(Episode).ToList();
+
+        Assert.True(episodes.Count > 250);
+        Assert.All(episodes.Zip(episodes.Skip(1)), pair => Assert.Equal((pair.First + 1) % 60, pair.Second));
+    }
+
+    [Fact]
+    public void ASeriesAmongOthersKeepsItsPlaceOvernight()
+    {
+        var films = Enumerable.Range(0, 30).Select(i => Item(i, 5000 + (i * 40))).ToList();
+        var catalog = WithSeries(new ChannelCatalog { Channels = [new VirtualChannel { Id = "ch-1", Number = 2, Pool = films }] });
         var planner = new LineupPlanner(catalog, Options(false));
 
-        var episodes = Enumerable.Range(0, 7)
+        var episodes = Enumerable.Range(0, 20)
             .SelectMany(i => planner.GetDay(Day.AddDays(i)).Schedules["ch-1"].Programs)
-            .Select(p => int.Parse(p.EpisodeCode[1..]))
-            .ToList();
+            .Where(p => p.Title == "Show").Select(Episode).ToList();
 
-        Assert.True(episodes.Count > 400);
-        Assert.All(episodes.Zip(episodes.Skip(1)), pair => Assert.Equal((pair.First + 1) % 100, pair.Second));
+        Assert.True(episodes.Count > 30);
+        Assert.All(episodes.Zip(episodes.Skip(1)), pair => Assert.Equal((pair.First + 1) % 60, pair.Second));
+    }
+
+    [Fact]
+    public void AShowKeepsItsPlaceWhenItMovesToAnotherChannelNumber()
+    {
+        var (first, second) = (Series("First", 1), Series("Second", 2));
+        var before = new LineupPlanner(ShowChannels(first, second), Options(false));
+        var last = before.GetDay(Day);
+
+        // The second show has become the longer one
+        var after = before.ContinueWith(ShowChannels(second, first), Day.AddHours(20)).GetDay(Day.AddDays(1));
+
+        Assert.Equal((Episode(last.Schedules["ch-601"].Programs[^1]) + 1) % 60, Episode(after.Schedules["ch-602"].Programs[0]));
+        Assert.Equal((Episode(last.Schedules["ch-602"].Programs[^1]) + 1) % 60, Episode(after.Schedules["ch-601"].Programs[0]));
+    }
+
+    [Fact]
+    public void AShowKeepsItsPlaceWhileItIsMissing()
+    {
+        var (first, second) = (Series("First", 1), Series("Second", 2));
+        var before = new LineupPlanner(ShowChannels(first, second), Options(false));
+        var last = before.GetDay(Day).Schedules["ch-602"].Programs[^1];
+
+        var without = before.ContinueWith(ShowChannels(first), Day.AddHours(20));
+        without.GetDay(Day.AddDays(1));
+        var again = without.ContinueWith(ShowChannels(first, second), Day.AddDays(1).AddHours(20)).GetDay(Day.AddDays(2));
+
+        Assert.Equal((Episode(last) + 1) % 60, Episode(again.Schedules["ch-602"].Programs[0]));
+    }
+
+    [Fact]
+    public void AChannelThatIsGoneFinishesItsLastShow()
+    {
+        var (first, second) = (Series("First", 1), Series("Second", 2));
+        var before = new LineupPlanner(ShowChannels(first, second), Options(false));
+        var six = Day.AddDays(1).AddHours(6);
+        var end = before.GetDay(Day).Schedules["ch-602"].EndUtc;
+        Assert.True(end > six.AddMinutes(1));
+
+        // The first show goes, so the second one gets its number from tomorrow on
+        var after = before.ContinueWith(ShowChannels([second], [first, second]), Day.AddHours(20));
+        after.GetDay(Day.AddDays(1));
+
+        Assert.Equal("ch-602", after.FindChannel("602", six.AddMinutes(1))?.Id);
+        Assert.Equal(end, after.SegmentAt("ch-602", six.AddMinutes(1))?.ProgramEndUtc);
+        Assert.Null(after.SegmentAt("ch-602", end));
+        Assert.Null(after.FindChannel("999", six.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void AChannelForOneShowSkipsNothingThatIsOnElsewhere()
+    {
+        // The other channel has nothing but the same show
+        var show = Series("First", 1);
+        var catalog = ShowChannels(show);
+        catalog = new ChannelCatalog
+        {
+            Channels = [.. catalog.Channels, new VirtualChannel { Id = "ch-2", Number = 2, Pool = [.. show.SelectMany(s => s)] }],
+            Items = catalog.Items,
+            SeriesSeasons = catalog.SeriesSeasons
+        };
+        var planner = new LineupPlanner(catalog, Options(false));
+
+        var episodes = Enumerable.Range(0, 60).SelectMany(i => planner.GetDay(Day.AddDays(i)).Schedules["ch-601"].Programs).Select(Episode).ToList();
+
+        Assert.All(episodes.Zip(episodes.Skip(1)), pair => Assert.Equal((pair.First + 1) % 60, pair.Second));
+    }
+
+    [Theory]
+    [InlineData("America/Los_Angeles", "America/New_York")]
+    [InlineData("America/New_York", "Europe/Berlin")]
+    [InlineData("UTC", "Asia/Tokyo")]
+    [InlineData("America/New_York", "America/Los_Angeles")]
+    public void NoChannelIsDarkAfterTheTimeZoneChanges(string from, string to)
+    {
+        var catalog = Catalog([1320, 5411, 7201], [], "regular");
+        var (old, changed) = (Options(false, zone: from), Options(false, zone: to));
+        var before = new LineupPlanner(catalog, old, Store());
+        for (var i = 0; i < 3; i++) before.GetDay(Day.AddDays(i));
+
+        for (var hour = 0; hour < 24; hour++)
+        {
+            var now = Day.AddDays(1).AddHours(hour);
+            var after = new LineupPlanner(catalog, changed, Store());
+            after.GetDay(changed.Clock.BroadcastDate(now));
+            for (var at = now; at < now.AddHours(5); at = at.AddMinutes(10)) Assert.NotNull(after.SegmentAt("ch-1", at));
+
+            // Nor when a show is removed after that, such as the one that ran past 6 AM in the old zone
+            foreach (var gone in catalog.Items.Keys)
+            {
+                var next = after.ContinueWith(Without(catalog, gone), now);
+                for (var at = now; at < now.AddHours(5); at = at.AddMinutes(10)) Assert.NotNull(next.SegmentAt("ch-1", at));
+            }
+        }
+    }
+
+    [Fact]
+    public void ARunningShowIsReplacedOnAChannelThatHasANewShowToday()
+    {
+        var (first, second) = (Series("First", 1), Series("Second", 2));
+        var planner = new LineupPlanner(ShowChannels(first, second), Options(false));
+        var running = planner.GetDay(Day).Schedules["ch-601"].Segments[^1];
+        var six = Day.AddDays(1).AddHours(6);
+        Assert.True(running.ProgramEndUtc > six.AddMinutes(1));
+        var swapped = ShowChannels(second, first);
+        planner = planner.ContinueWith(swapped, Day.AddHours(20));
+        var planned = planner.GetDay(Day.AddDays(1)).Schedules["ch-601"].Programs[0];
+
+        planner = planner.ContinueWith(Without(swapped, running.ItemId), six.AddMinutes(1));
+
+        Assert.NotEqual(running.ItemId, planner.SegmentAt("ch-601", six.AddMinutes(1))!.ItemId);
+        var today = planner.GetDay(Day.AddDays(1)).Schedules["ch-601"];
+        Assert.Equal((planned.Title, planned.EpisodeCode), (today.Programs[0].Title, today.Programs[0].EpisodeCode));
+        Assert.Equal(planner.GetDay(Day).Schedules["ch-601"].EndUtc, today.StartUtc);
+    }
+
+    [Fact]
+    public void ARunningShowIsReplacedAfterARestartWithANewChannel()
+    {
+        var (first, second) = (Series("First", 1), Series("Second", 2));
+        var before = new LineupPlanner(ShowChannels(first), Options(false), Store());
+        before.GetDay(Day);
+        before.GetDay(Day.AddDays(1));
+
+        // The second show was added while the server was off
+        var catalog = ShowChannels(first, second);
+        var after = new LineupPlanner(catalog, Options(false), Store());
+        after.GetDay(Day.AddDays(1));
+        var at = Day.AddDays(1).AddHours(6).AddMinutes(1);
+        var running = after.SegmentAt("ch-601", at)!;
+        Assert.True(running.ProgramStartUtc < Day.AddDays(1).AddHours(6));
+
+        after = after.ContinueWith(Without(catalog, running.ItemId), at);
+
+        Assert.NotEqual(running.ItemId, after.SegmentAt("ch-601", at)!.ItemId);
+        Assert.NotNull(after.SegmentAt("ch-602", at));
+    }
+
+    [Fact]
+    public void PlacesOfShowsThatAreGoneDoNotPileUp()
+    {
+        var planner = new LineupPlanner(ShowChannels(Series("Show", 0)), Options(false));
+        for (var i = 0; i < 120; i++)
+        {
+            planner = planner.ContinueWith(ShowChannels(Series("Show", 0), Series("Guest", (byte)(1 + i))), Day.AddDays(i).AddHours(5));
+            planner.GetDay(Day.AddDays(i));
+        }
+
+        var last = planner.GetDay(Day.AddDays(119));
+        Assert.InRange(last.ShowPlaces.Count, 2, 52);
+        Assert.All(last.Schedules.Values, s => Assert.Single(s.Next.Arcs));
+    }
+
+    [Fact]
+    public void ClipsAreFoundAgainAfterARestart()
+    {
+        var before = new LineupPlanner(Clips("A 41", "B 42", "C 43", "D 44", "E 45"), Options(true), Store());
+        var day = before.GetDay(Day);
+        before.GetDay(Day.AddDays(1));
+
+        // "A" is gone, and a new clip has moved the numbers of the others
+        var after = new LineupPlanner(Clips("AA 50", "B 42", "BB 51", "C 43", "D 44", "E 45"), Options(true), Store());
+        after.GetDay(Day.AddDays(1));
+
+        var played = after.GetChannelDay("ch-1", Day.AddDays(1).AddHours(6))!.Segments.Where(s => s.IsCommercial).ToList();
+        var planned = day.Schedules["ch-1"].Segments.Where(s => s.IsCommercial && s.ProgramStartUtc == day.Schedules["ch-1"].Programs[^1].StartUtc).ToList();
+        Assert.Contains(played, s => s.CommercialKind == "file");
+        Assert.Equal(planned.Select(s => s.EpisodeTitle), played.Select(s => s.EpisodeTitle));
+        Assert.All(played, s => Assert.Equal(
+            s.EpisodeTitle switch { "B" => 1, "C" => 3, "D" => 4, "E" => 5, _ => -1 }, s.CommercialKind == "file" ? s.CommercialFileIndex : -1));
+
+        static ChannelCatalog Clips(params string[] clips)
+        {
+            var catalog = Catalog([5411, 5722], [], "regular");
+            return new ChannelCatalog
+            {
+                Channels = catalog.Channels,
+                Items = catalog.Items,
+                Clips = [.. clips.Select((c, i) => new AdClip(i, c.Split(' ')[0], int.Parse(c.Split(' ')[1]) * TimeSpan.TicksPerSecond, IsKids: false))]
+            };
+        }
+    }
+
+    [Fact]
+    public void ALineupNobodyUsedForDaysGoesOnAfterALibraryChange()
+    {
+        var catalog = WithSeries(new ChannelCatalog { Channels = [new VirtualChannel { Id = "ch-1", Number = 601 }] });
+        var planner = new LineupPlanner(catalog, Options(false));
+        planner.GetDay(Day);
+        var last = planner.GetDay(Day.AddDays(1)).Schedules["ch-1"].Programs[^1];
+
+        var first = planner.ContinueWith(catalog, Day.AddDays(8)).GetDay(Day.AddDays(8)).Schedules["ch-1"].Programs[0];
+
+        Assert.Equal((Episode(last) + 1) % 60, Episode(first));
+    }
+
+    private LineupStore Store() => new(_folder, NullLogger.Instance);
+
+    private static ChannelCatalog Without(ChannelCatalog catalog, Guid gone) => new()
+    {
+        Channels = [.. catalog.Channels.Select(c => c.WithPools([.. c.Pool.Where(p => p.Id != gone)], [.. c.NightPool.Where(p => p.Id != gone)]))],
+        Items = catalog.Items.Where(i => i.Key != gone).ToDictionary(),
+        SeriesSeasons = catalog.SeriesSeasons.ToDictionary(s => s.Key, s => s.Value.Select(e => e.Where(p => p.Id != gone).ToList()).ToList())
+    };
+
+    /// <summary>A catalog with a round-the-clock channel for each show.</summary>
+    private static ChannelCatalog ShowChannels(params List<List<ProgramItem>>[] shows) => ShowChannels(shows, shows);
+
+    /// <param name="known">All shows that are in the library.</param>
+    private static ChannelCatalog ShowChannels(List<List<ProgramItem>>[] shows, List<List<ProgramItem>>[] known) => new()
+    {
+        Channels = [.. shows.Select((s, i) => new VirtualChannel { Id = $"ch-{601 + i}", Number = 601 + i, Pool = [.. s.SelectMany(e => e)] })],
+        Items = known.SelectMany(s => s).SelectMany(e => e).ToDictionary(e => e.Id),
+        SeriesSeasons = known.ToDictionary(s => s[0][0].SeriesId)
+    };
+
+    private static int Episode(ScheduledProgram program) => int.Parse(program.EpisodeCode[1..]);
+
+    /// <summary>A drama with three seasons of 20 episodes.</summary>
+    private static List<List<ProgramItem>> Series(string title, byte number)
+        => Enumerable.Range(0, 3).Select(s => Enumerable.Range(0, 20).Select(e => new ProgramItem
+        {
+            Id = new Guid(1000 + (s * 20) + e, 0, 0, [0, 0, 0, 0, 0, 0, 0, number]),
+            SeriesId = new Guid(9, 9, 9, [0, 0, 0, 0, 0, 0, 9, number]),
+            IsEpisode = true,
+            Title = title,
+            EpisodeCode = $"E{(s * 20) + e}",
+            Genres = ["Drama"],
+            RuntimeTicks = (1320 + (number * 7) + (e % 3)) * TimeSpan.TicksPerSecond
+        }).ToList()).ToList();
+
+    /// <summary>Adds a show to the channel.</summary>
+    private static ChannelCatalog WithSeries(ChannelCatalog catalog)
+    {
+        var seasons = Series("Show", 1);
+        var channel = catalog.Channels[0];
+        List<ProgramItem> pool = [.. channel.Pool, .. seasons.SelectMany(s => s)];
+        return new ChannelCatalog
+        {
+            Channels = [channel.WithPools(pool, channel.NightPool)],
+            Items = pool.Concat(channel.NightPool).ToDictionary(p => p.Id),
+            SeriesSeasons = new Dictionary<Guid, List<List<ProgramItem>>> { [seasons[0][0].SeriesId] = seasons },
+            Clips = catalog.Clips,
+            Trailers = catalog.Trailers
+        };
     }
 
     private static void CheckDays(
-        LineupPlanner planner, ChannelCatalog catalog, int days, bool allowRestCard, IEnumerable<ProgramItem>? items = null)
+        LineupPlanner planner, ChannelCatalog catalog, int days, IEnumerable<ProgramItem>? items = null)
     {
         var runtimes = (items ?? catalog.Channels[0].Pool.Concat(catalog.Channels[0].NightPool)).ToDictionary(p => p.Id, p => p.RuntimeTicks);
         ChannelDay? before = null;
         for (var i = 0; i < days; i++)
         {
             var day = planner.GetDay(Day.AddDays(i)).Schedules["ch-1"];
-            Assert.True(day.EndUtc > day.StartUtc);
+            Assert.InRange(day.StartUtc, Day.AddDays(i).AddHours(6), Day.AddDays(i + 1).AddHours(6));
+            Assert.All(day.Programs, p => Assert.True(p.StartUtc < Day.AddDays(i + 1).AddHours(6)));
             if (before is not null) Assert.Equal(before.EndUtc, day.StartUtc);
             before = day;
 
@@ -281,12 +595,6 @@ public class ScheduleLineupPlannerTests
             foreach (var programme in day.Segments.GroupBy(s => s.ProgramStartUtc))
             {
                 var acts = programme.Where(s => !s.IsCommercial).ToList();
-                if (acts.Count == 0)
-                {
-                    Assert.True(allowRestCard && programme.Key == day.Programs[^1].StartUtc, "a card without a show");
-                    continue;
-                }
-
                 var aired = acts.Sum(a => (a.EndUtc - a.StartUtc).Ticks) - ((acts.Count - 1) * 2 * TimeSpan.TicksPerSecond);
                 Assert.InRange(aired, runtimes[acts[0].ItemId], runtimes[acts[0].ItemId] + TimeSpan.TicksPerSecond - 1);
                 foreach (var seconds in BreakLengths(programme)) Assert.InRange(seconds, 0, 180);
@@ -310,8 +618,10 @@ public class ScheduleLineupPlannerTests
     private static ChannelCatalog Catalog(int[] runtimes, int[] clips, string kind)
     {
         var pool = runtimes.Select((r, i) => Item(i, r)).ToList();
+        var nightPool = kind == "flip" ? runtimes.Select((r, i) => Item(100 + i, r + 7)).ToList() : [];
         return new ChannelCatalog
         {
+            Items = pool.Concat(nightPool).ToDictionary(p => p.Id),
             Channels =
             [
                 new VirtualChannel
@@ -323,7 +633,7 @@ public class ScheduleLineupPlannerTests
                     IsKids = kind == "flip",
                     DaypartFlip = kind == "flip" ? DaypartFlipKind.ToonLateNight : DaypartFlipKind.None,
                     Pool = pool,
-                    NightPool = kind == "flip" ? runtimes.Select((r, i) => Item(100 + i, r + 7)).ToList() : []
+                    NightPool = nightPool
                 }
             ],
             Clips = clips.Select((c, i) => new AdClip(i, $"Clip {i}", c * TimeSpan.TicksPerSecond, IsKids: false)).ToList(),
@@ -339,8 +649,8 @@ public class ScheduleLineupPlannerTests
         RuntimeTicks = (seconds * TimeSpan.TicksPerSecond) - (index * 1_234_567 % TimeSpan.TicksPerSecond)
     };
 
-    private static LineupOptions Options(bool ads, bool cards = true)
-        => new(new ScheduleClock(TimeZoneInfo.Utc), ads, cards, 180, SeasonalProgramming: true);
+    private static LineupOptions Options(bool ads, bool cards = true, string zone = "UTC")
+        => new(new ScheduleClock(TimeZoneInfo.FindSystemTimeZoneById(zone)), ads, cards, 180, SeasonalProgramming: true);
 
     private static int[] Numbers(string list)
         => list.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();

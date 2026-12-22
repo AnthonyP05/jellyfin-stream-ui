@@ -3,74 +3,46 @@ using static Jellyfin.Plugin.StreamUI.Services.Scheduling.ProgramMatch;
 namespace Jellyfin.Plugin.StreamUI.Services.Scheduling;
 
 /// <summary>
-/// Tracks a show's sequential in-order episode progression on a specific channel.
-/// Plays episodes in order from one season across non-consecutive slots and days,
-/// then pivots cleanly to another season (episodic sitcoms/cartoons) or advances to the next season (serialized dramas/anime).
+/// A channel's place in a series. Shows with a story run in order through all seasons, and so does everything on a channel
+/// for a single show. Other shows, like sitcoms, play some episodes of a season in order and then go on with another season.
 /// </summary>
 internal sealed class SeriesArcCursor
 {
     private const int MaxLookAhead = 12;
 
     private readonly List<List<ProgramItem>> _seasons;
-    private readonly bool _isSerialized;
-    private readonly Random _pivotRng;
-    private (int Season, int Episode, int AiredInArc) _at;
-    private int _arcLimit;
+    private readonly bool _inOrder;
+    private readonly int _seed;
+    private (int Season, int Episode, int AiredInArc, int Arc) _at;
 
-    private SeriesArcCursor(List<List<ProgramItem>> seasons, bool isSerialized, int seed, int startSeason, int startEp)
+    private SeriesArcCursor(List<List<ProgramItem>> seasons, bool inOrder, int seed)
     {
         _seasons = seasons;
         EpisodeCount = seasons.Sum(s => s.Count);
-        _isSerialized = isSerialized;
-        _pivotRng = new Random(seed);
-        _at = (startSeason, startEp, 0);
-        _arcLimit = isSerialized ? int.MaxValue : _pivotRng.Next(6, 13);
+        _inOrder = inOrder;
+        _seed = seed;
     }
 
     public int EpisodeCount { get; }
 
-    public static SeriesArcCursor Create(ProgramItem sample, List<List<ProgramItem>> seasons, int channelNumber, bool isSeriesChannel, int daysSinceEpoch)
+    public ArcState State => new(_seasons[_at.Season][_at.Episode].Id, _at.Season, _at.Episode, _at.AiredInArc, _at.Arc);
+
+    /// <param name="from">Where the channel left off, or null if it hasn't shown the series yet.</param>
+    public static SeriesArcCursor Create(
+        ProgramItem sample,
+        List<List<ProgramItem>> seasons,
+        int channelNumber,
+        bool isSeriesChannel,
+        int daysSinceEpoch,
+        ArcState? from = null)
     {
         var isEpisodic = (sample.IsKidsFriendly || HasGenre(sample, "Comedy", "Animation", "Family", "Reality"))
             && !sample.IsAnime
             && !HasGenre(sample, "Drama", "Crime", "Mystery", "Thriller");
-        var isSerialized = !isEpisodic;
-
-        var baseSeed = StableHash.Seed(channelNumber, StableHash.Of(sample.SeriesId), 20140519);
-
-        // Each channel sharing a show gets its own deterministic start season
-        var startSeason = seasons.Count > 1 ? new Random(baseSeed).Next(seasons.Count) : 0;
-        // Advance across calendar days (4 episodes/day, 12 on 24/7 channels) so the next day continues in order
-        var totalAdvances = daysSinceEpoch * (isSeriesChannel ? 12 : 4);
-        var curSeason = startSeason;
-        var curEp = 0;
-
-        if (isSerialized)
-        {
-            // Seasons come from GroupBy and are never empty, so there is at least one episode
-            var offset = totalAdvances % seasons.Sum(s => s.Count);
-            for (var s = 0; s < seasons.Count; s++)
-            {
-                var idx = (startSeason + s) % seasons.Count;
-                if (offset < seasons[idx].Count)
-                {
-                    curSeason = idx;
-                    curEp = offset;
-                    break;
-                }
-                offset -= seasons[idx].Count;
-            }
-        }
-        else
-        {
-            // Episodic show: advance through season arcs (8 episodes per arc -> pivot season)
-            var arcSize = 8;
-            var completedArcs = totalAdvances / arcSize;
-            curSeason = seasons.Count > 1 ? (startSeason + completedArcs * 3 + completedArcs) % seasons.Count : 0;
-            curEp = (totalAdvances % arcSize) % seasons[curSeason].Count;
-        }
-
-        return new SeriesArcCursor(seasons, isSerialized, StableHash.Seed(baseSeed, daysSinceEpoch), curSeason, curEp);
+        var seed = StableHash.Seed(channelNumber, StableHash.Of(sample.SeriesId), 20140519);
+        var cursor = new SeriesArcCursor(seasons, inOrder: isSeriesChannel || !isEpisodic, seed);
+        cursor._at = from is null ? cursor.FirstPlace(daysSinceEpoch) : cursor.Find(from);
+        return cursor;
     }
 
     /// <summary>
@@ -94,29 +66,58 @@ internal sealed class SeriesArcCursor
         return null;
     }
 
+    // Channels that share a show start in different seasons, and not always with the first episode
+    private (int Season, int Episode, int AiredInArc, int Arc) FirstPlace(int daysSinceEpoch)
+    {
+        var season = new Random(_seed).Next(_seasons.Count);
+        var skip = daysSinceEpoch * 4 % EpisodeCount;
+        while (skip >= _seasons[season].Count)
+        {
+            skip -= _seasons[season].Count;
+            season = (season + 1) % _seasons.Count;
+        }
+
+        return (season, skip, 0, daysSinceEpoch);
+    }
+
+    private (int Season, int Episode, int AiredInArc, int Arc) Find(ArcState from)
+    {
+        for (var season = 0; season < _seasons.Count; season++)
+        {
+            var episode = _seasons[season].FindIndex(e => e.Id == from.NextId);
+            if (episode >= 0) return (season, episode, from.AiredInArc, from.Arc);
+        }
+
+        // That episode is gone: go on with the one that took its place, or with the next season
+        return from.Season < _seasons.Count && from.Episode < _seasons[from.Season].Count
+            ? (from.Season, from.Episode, from.AiredInArc, from.Arc)
+            : (from.Season + 1 < _seasons.Count ? from.Season + 1 : 0, 0, 0, from.Arc);
+    }
+
     private void Advance()
     {
         _at.Episode++;
         _at.AiredInArc++;
 
         var seasonFinished = _at.Episode >= _seasons[_at.Season].Count;
-        var arcFinished = !_isSerialized && _at.AiredInArc >= _arcLimit;
-        if (!seasonFinished && !arcFinished) return;
+        var inOrder = _inOrder || _seasons.Count == 1;
+        if (!seasonFinished && (inOrder || _at.AiredInArc < ArcRandom().Next(6, 13))) return;
 
         _at.AiredInArc = 0;
-        _at.Episode = 0;
-        if (_seasons.Count <= 1) return;
-
-        if (_isSerialized)
+        _at.Arc++;
+        if (inOrder)
         {
             _at.Season = (_at.Season + 1) % _seasons.Count;
+            _at.Episode = 0;
+            return;
         }
-        else
-        {
-            // Pivot to a different season for episodic shows
-            var nextSeason = _pivotRng.Next(_seasons.Count);
-            _at.Season = nextSeason == _at.Season ? (_at.Season + 1) % _seasons.Count : nextSeason;
-            _arcLimit = _pivotRng.Next(6, 13);
-        }
+
+        // Not always from the start of a season, or its later episodes would never have their turn
+        var random = ArcRandom();
+        var next = random.Next(_seasons.Count);
+        _at.Season = next == _at.Season ? (_at.Season + 1) % _seasons.Count : next;
+        _at.Episode = random.Next((_seasons[_at.Season].Count + 5) / 6) * 6;
     }
+
+    private Random ArcRandom() => new(StableHash.Seed(_seed, _at.Arc));
 }

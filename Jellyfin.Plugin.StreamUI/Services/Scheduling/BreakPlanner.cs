@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace Jellyfin.Plugin.StreamUI.Services.Scheduling;
 
 /// <summary>One break: whole clips first, then a silent "Station Break" card for the rest. Either can be zero.</summary>
@@ -60,7 +58,6 @@ internal sealed class BreakPlanner
 
     // _fewestMids[x] = the fewest mid-show breaks with which x seconds on top of the item work, or -1
     private readonly int[] _fewestMids;
-    private readonly ConcurrentDictionary<long, SlotLengths> _lengths = new();
 
     private BreakPlanner(BreakSupply supply, bool breaks, bool allowMidBreaks, int markMinutes)
     {
@@ -166,16 +163,9 @@ internal sealed class BreakPlanner
     /// <summary>How much of a break after the show is clips; a card covers the rest.</summary>
     public int EndClipSeconds(int seconds) => TrySplit(seconds, [], out var end) ? end.Clips : 0;
 
-    /// <summary>Every slot length this planner can give an item.</summary>
-    public SlotLengths Lengths(long runtimeTicks)
-    {
-        // The rules count whole seconds, so all runtimes between two seconds have the same slot lengths
-        var fraction = runtimeTicks % TimeSpan.TicksPerSecond;
-        return _lengths.GetOrAdd(
-            fraction == 0 ? runtimeTicks : runtimeTicks - fraction + 1,
-            static (ticks, planner) => planner.FindLengths(ticks),
-            this);
-    }
+    /// <summary>No slot this planner gives an item is longer than this many ticks.</summary>
+    public long LongestSlot(long runtimeTicks)
+        => (AirSeconds(runtimeTicks) + MaxExtraSeconds(runtimeTicks)) * TimeSpan.TicksPerSecond;
 
     /// <summary>
     /// Divides an item into acts of whole seconds (the last one keeps the fraction): never shorter than the minimum,
@@ -204,32 +194,6 @@ internal sealed class BreakPlanner
 
         acts[^1] = left;
         return acts;
-    }
-
-    private SlotLengths FindLengths(long runtimeTicks)
-    {
-        var airSeconds = AirSeconds(runtimeTicks);
-        var limit = MaxExtraSeconds(runtimeTicks);
-        var midLimit = MidBreakLimit(runtimeTicks);
-        var ranges = new List<(int From, int To)>();
-        for (var extra = 0; extra <= limit; extra++)
-        {
-            if (_fewestMids[extra] < 0 || _fewestMids[extra] > midLimit)
-            {
-                continue;
-            }
-
-            if (ranges.Count > 0 && ranges[^1].To == airSeconds + extra - 1)
-            {
-                ranges[^1] = (ranges[^1].From, airSeconds + extra);
-            }
-            else
-            {
-                ranges.Add((airSeconds + extra, airSeconds + extra));
-            }
-        }
-
-        return new SlotLengths(airSeconds, [.. ranges]);
     }
 
     private int MaxExtraSeconds(long runtimeTicks)
@@ -322,42 +286,5 @@ internal sealed class BreakPlanner
             (AirSeconds(runtimeTicks) + extraSeconds) * TimeSpan.TicksPerSecond,
             midBreaks,
             new PlannedBreak(end.Clips * TimeSpan.TicksPerSecond, end.Card * TimeSpan.TicksPerSecond));
-    }
-}
-
-/// <summary>All slot lengths an item can get, as inclusive ranges of whole seconds in ascending order.</summary>
-internal sealed record SlotLengths(int AirSeconds, (int From, int To)[] Ranges)
-{
-    public int Longest => Ranges[^1].To;
-
-    public bool Contains(int seconds)
-    {
-        foreach (var (from, to) in Ranges)
-        {
-            if (seconds >= from && seconds <= to) return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>The same lengths, each with up to this much more time after the show.</summary>
-    public SlotLengths WithSlack(int seconds)
-    {
-        if (seconds == 0) return this;
-
-        var merged = new List<(int From, int To)>();
-        foreach (var (from, to) in Ranges)
-        {
-            if (merged.Count > 0 && from <= merged[^1].To + 1)
-            {
-                merged[^1] = (merged[^1].From, to + seconds);
-            }
-            else
-            {
-                merged.Add((from, to + seconds));
-            }
-        }
-
-        return new SlotLengths(AirSeconds, [.. merged]);
     }
 }

@@ -120,7 +120,7 @@ public class BreakPlannerTests
         Assert.Equal(0, plan.EndBreak.Ticks);
         // A runtime is rounded up to a whole second and never cut
         Assert.Equal((44 * Minute) + Second, plan.SlotTicks);
-        Assert.Equal([(2641, 2641)], BreakPlanner.WithoutBreaks.Lengths(runtime).Ranges);
+        Assert.Equal(2641 * Second, BreakPlanner.WithoutBreaks.LongestSlot(runtime));
     }
 
     [Theory]
@@ -175,10 +175,8 @@ public class BreakPlannerTests
                 var plan = planner.Plan(runtime, start, Clock);
 
                 CheckRules(plan, runtime, maxBreak, clips, premium);
-                Assert.Contains(planner.Lengths(runtime).Ranges, r => r.From <= plan.SlotTicks / Second && r.To >= plan.SlotTicks / Second);
-                Assert.Contains(
-                    planner.Lengths(runtime).Ranges,
-                    r => r.From <= planner.PlanUsual(runtime).SlotTicks / Second && r.To >= planner.PlanUsual(runtime).SlotTicks / Second);
+                Assert.InRange(plan.SlotTicks, runtime, planner.LongestSlot(runtime));
+                Assert.InRange(planner.PlanUsual(runtime).SlotTicks, runtime, planner.LongestSlot(runtime));
                 var isAligned = start.AddTicks(plan.SlotTicks).Ticks % ((premium ? 15 : 30) * Minute) == 0;
                 aligned += isAligned ? 1 : 0;
                 if (!isAligned && clips.Length >= 60)
@@ -194,7 +192,7 @@ public class BreakPlannerTests
     }
 
     [Fact]
-    public void EveryLengthOnOfferCanBePlanned()
+    public void EveryBreakTimeThatCanBePlannedKeepsTheRules()
     {
         var rng = new Random(4);
         for (var round = 0; round < 40; round++)
@@ -202,19 +200,17 @@ public class BreakPlannerTests
             var maxBreak = new[] { 30, 75, 180, 300 }[rng.Next(4)];
             var clips = RandomClips(rng);
             var planner = BreakPlanner.ForChannel(Supply(maxBreak, clips));
-            // Runtimes between two whole seconds share their lengths; try the edges
             var runtime = (rng.Next(120, 9000) * Second) + new[] { 0, 1, Second - 1 }[rng.Next(3)];
 
-            foreach (var (from, to) in planner.Lengths(runtime).Ranges)
+            var most = (int)(planner.LongestSlot(runtime) / Second) - BreakPlanner.AirSeconds(runtime);
+            Assert.NotNull(planner.Plan(runtime, 0));
+            Assert.Null(planner.Plan(runtime, most + 1));
+            for (var extra = 0; extra <= most; extra += Math.Max(1, most / 100))
             {
-                for (var slot = from; slot <= to; slot += Math.Max(1, (to - from) / 25))
-                {
-                    var plan = planner.Plan(runtime, slot - BreakPlanner.AirSeconds(runtime));
+                if (planner.Plan(runtime, extra) is not { } plan) continue;
 
-                    Assert.NotNull(plan);
-                    Assert.Equal(slot * Second, plan.SlotTicks);
-                    CheckRules(plan, runtime, maxBreak, clips, premium: false);
-                }
+                Assert.Equal((BreakPlanner.AirSeconds(runtime) + extra) * Second, plan.SlotTicks);
+                CheckRules(plan, runtime, maxBreak, clips, premium: false);
             }
         }
     }

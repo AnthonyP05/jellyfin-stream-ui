@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.StreamUI.Configuration;
 using Jellyfin.Plugin.StreamUI.Services;
+using Jellyfin.Plugin.StreamUI.Services.Scheduling;
 
 namespace Jellyfin.Plugin.StreamUI.Tests;
 
@@ -39,20 +40,16 @@ public class ScheduleRefreshTests
         Assert.Equal(names, Names(service));
         Assert.Equal(today, ids.ToDictionary(id => id, id => Walk(service, id, Six.AddDays(1).AddMinutes(-1), ads)));
 
-        // Tomorrow joins up without a gap, and by the day after nothing is left of the change
+        // Tomorrow joins up without a gap and has the new channels
         var fresh = CreateService();
         foreach (var id in ScheduleWalk.ChannelIds(service, Six.AddDays(1).AddHours(1)))
         {
-            var aired = ScheduleWalk.Channel(service, id, Noon, Six.AddDays(3), ads);
+            var aired = ScheduleWalk.Channel(service, id, Noon, Six.AddDays(2), ads);
             Assert.All(aired.Zip(aired.Skip(1)), pair => Assert.True(
                 pair.First.ProgramStartUtc == pair.Second.ProgramStartUtc || pair.First.ProgramEndUtc == pair.Second.ProgramStartUtc));
         }
 
         Assert.Equal(Names(fresh, Six.AddDays(1).AddHours(1)), Names(service, Six.AddDays(1).AddHours(1)));
-        var dayAfter = Six.AddDays(2).AddHours(3);
-        Assert.Equal(
-            ScheduleWalk.ChannelIds(fresh, dayAfter).Select(id => Walk(fresh, id, dayAfter.AddHours(8), ads, dayAfter)),
-            ScheduleWalk.ChannelIds(service, dayAfter).Select(id => Walk(service, id, dayAfter.AddHours(8), ads, dayAfter)));
     }
 
     [Fact]
@@ -76,13 +73,91 @@ public class ScheduleRefreshTests
             Assert.All(after.Zip(after.Skip(1)), pair => Assert.True(
                 pair.First.ProgramStartUtc == pair.Second.ProgramStartUtc || pair.First.ProgramEndUtc == pair.Second.ProgramStartUtc));
 
-            var until = before[id].FirstOrDefault(s => s.Title == removed)?.ProgramStartUtc ?? Six.AddDays(1).AddMinutes(-1);
+            var until = before[id].FirstOrDefault(s => s.Title == removed && s.ProgramStartUtc < Six.AddDays(1))?.ProgramStartUtc ?? Six.AddDays(1);
             Assert.Equal(
                 before[id].TakeWhile(s => s.StartUtc < until).Select(s => (s.StartUtc, s.Title, s.EpisodeCode)),
                 after.TakeWhile(s => s.StartUtc < until).Select(s => (s.StartUtc, s.Title, s.EpisodeCode)));
         }
 
         Assert.Contains(before[channel], s => s.Title == removed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AShowRemovedWhileItRunsPastSixIsReplaced(bool isRestarted)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "stream-ui-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var service = CreateService(folder);
+            var ids = ScheduleWalk.ChannelIds(service, Noon);
+            var tomorrow = Six.AddDays(1);
+            foreach (var id in ids) ScheduleWalk.Channel(service, id, Noon, tomorrow.AddHours(1));
+            _time.Now = tomorrow.AddMinutes(2);
+            if (isRestarted) service = CreateService(folder);
+            ScheduleWalk.Guide(service, _time.Now);
+            await service.Refresh;
+
+            // The episode with the longest way to go
+            var running = ids.Select(id => ScheduleWalk.Channel(service, id, _time.Now, _time.Now.AddMinutes(1))[0])
+                .Where(s => s.EpisodeCode.Length > 0 && s.ProgramStartUtc < tomorrow)
+                .MaxBy(s => s.ProgramEndUtc)!;
+            Assert.True(running.ProgramEndUtc > tomorrow.AddMinutes(12));
+
+            _library.Remove(_library.Episodes.Single(e =>
+                e.SeriesName == running.Title && $"S{e.ParentIndexNumber}:E{e.IndexNumber}" == running.EpisodeCode));
+            _time.Now += TimeSpan.FromMinutes(6);
+            ScheduleWalk.Guide(service, _time.Now);
+            await service.Refresh;
+
+            foreach (var id in ids)
+            {
+                var after = ScheduleWalk.Channel(service, id, _time.Now, tomorrow.AddHours(6));
+                Assert.DoesNotContain(after, s => (s.Title, s.EpisodeCode) == (running.Title, running.EpisodeCode) || s.Kind == "none");
+                Assert.All(after.Zip(after.Skip(1)), pair => Assert.True(
+                    pair.First.ProgramStartUtc == pair.Second.ProgramStartUtc || pair.First.ProgramEndUtc == pair.Second.ProgramStartUtc));
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task OnlyTheLineupInUseIsSaved()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "stream-ui-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            _library.AddTrailer(_library.Movies[0], TimeSpan.FromSeconds(60));
+            var service = CreateService(folder);
+            ScheduleWalk.Guide(service, Noon);
+            _config.MaxCommercialBreakSeconds = 90;
+            ScheduleWalk.Guide(service, Noon);
+
+            // Every refresh takes the line-ups along
+            for (var i = 0; i < 2; i++)
+            {
+                _library.AddMovie($"New movie {i}", TimeSpan.FromMinutes(101), ["Comedy"], "PG-13", 2025, 8.1f);
+                _time.Now += TimeSpan.FromDays(1);
+                ScheduleWalk.Guide(service, _time.Now);
+                await service.Refresh;
+            }
+
+            var ids = ScheduleWalk.ChannelIds(service, _time.Now);
+            var until = _time.Now.AddMinutes(1);
+            var expected = ids.Select(id => Walk(service, id, until, ads: true, _time.Now)).ToList();
+            var restarted = CreateService(folder);
+            var same = ids.Select(id => Walk(restarted, id, until, ads: true, _time.Now)).Zip(expected).Count(p => p.First == p.Second);
+
+            Assert.InRange(same, ids.Count * 3 / 4, ids.Count);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]
@@ -235,7 +310,8 @@ public class ScheduleRefreshTests
         await service.Refresh;
     }
 
-    private BroadcastScheduleService CreateService() => new(_library.Manager, _log, () => _config, _time);
+    private BroadcastScheduleService CreateService(string? folder = null)
+        => new(_library.Manager, _log, () => _config, _time, folder is null ? null : new LineupStore(folder, _log));
 
     private static List<string> Names(BroadcastScheduleService service, DateTime? at = null)
         => ScheduleWalk.Guide(service, at ?? Noon)["channels"]!.AsArray().Select(c => $"{c!["id"]} {c["name"]}").ToList();
