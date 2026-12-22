@@ -1,44 +1,51 @@
-using System;
-using System.IO;
 using System.Text;
-using System.Threading.Tasks;
+using Jellyfin.Plugin.StreamUI.Configuration;
+using MediaBrowser.Common.Net;
+using MediaBrowser.Controller.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.StreamUI.Middleware;
 
 /// <summary>
-/// Middleware that dynamically injects the Stream UI stylesheet and scripts into Jellyfin's index.html.
+/// Middleware that dynamically injects the Stream UI stylesheet and scripts into Jellyfin Web's index.html.
 /// Works in-memory without touching read-only web files on disk.
 /// </summary>
 public class StreamUiInjectionMiddleware
 {
+    // Relative to {base URL}/web/, so it also holds behind a reverse proxy that adds or removes a path prefix.
+    private const string AssetPrefix = "../StreamUI/assets/";
+
     private readonly RequestDelegate _next;
     private readonly ILogger<StreamUiInjectionMiddleware> _logger;
+    private readonly string _webFolder;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamUiInjectionMiddleware"/> class.
     /// </summary>
-    public StreamUiInjectionMiddleware(RequestDelegate next, ILogger<StreamUiInjectionMiddleware> logger)
+    public StreamUiInjectionMiddleware(
+        RequestDelegate next,
+        ILogger<StreamUiInjectionMiddleware> logger,
+        IServerConfigurationManager serverConfiguration)
     {
         _next = next;
         _logger = logger;
+
+        // Jellyfin also reads its base URL once, when the server starts. It is empty, or like "/jellyfin".
+        _webFolder = serverConfiguration.GetNetworkConfiguration().BaseUrl + "/web/";
     }
 
+    // Replaced in tests, which have no plugin instance.
+    internal Func<PluginConfiguration?> Config { get; init; } = () => Plugin.Instance?.Configuration;
+
     /// <summary>
-    /// Processes HTTP requests and injects plugin assets when index.html is served.
+    /// Processes HTTP requests and injects plugin assets when Jellyfin Web's index.html is served.
     /// </summary>
     public async Task InvokeAsync(HttpContext context)
     {
-        var config = Plugin.Instance?.Configuration;
-        if (config is null || !config.Enabled || !HttpMethods.IsGet(context.Request.Method))
-        {
-            await _next(context).ConfigureAwait(false);
-            return;
-        }
-
-        var path = context.Request.Path.Value ?? string.Empty;
-        if (!IsWebIndexPath(path))
+        if (!HttpMethods.IsGet(context.Request.Method)
+            || !IsWebIndexPath(context.Request.Path.Value)
+            || Config() is not { Enabled: true })
         {
             await _next(context).ConfigureAwait(false);
             return;
@@ -52,89 +59,74 @@ public class StreamUiInjectionMiddleware
         var originalBody = context.Response.Body;
         await using var buffer = new MemoryStream();
         context.Response.Body = buffer;
-
         try
         {
             await _next(context).ConfigureAwait(false);
+        }
+        finally
+        {
+            context.Response.Body = originalBody;
+        }
 
+        if (TryInject(context.Response, buffer) is { } html)
+        {
+            await originalBody.WriteAsync(html).ConfigureAwait(false);
+            return;
+        }
+
+        buffer.Seek(0, SeekOrigin.Begin);
+        await buffer.CopyToAsync(originalBody).ConfigureAwait(false);
+    }
+
+    private bool IsWebIndexPath(string? path) =>
+        path is not null
+        && path.StartsWith(_webFolder, StringComparison.OrdinalIgnoreCase)
+        && (path.Length == _webFolder.Length
+            || path.AsSpan(_webFolder.Length).Equals("index.html", StringComparison.OrdinalIgnoreCase));
+
+    // Returns the page with the plugin's tags added, or null when the buffered response has to go out as it is.
+    private byte[]? TryInject(HttpResponse response, MemoryStream buffer)
+    {
+        if (response.StatusCode != StatusCodes.Status200OK
+            || response.ContentType?.Contains("text/html", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            return null;
+        }
+
+        try
+        {
             buffer.Seek(0, SeekOrigin.Begin);
-            var contentType = context.Response.ContentType ?? string.Empty;
-
-            if (context.Response.StatusCode == StatusCodes.Status200OK
-                && contentType.Contains("text/html", StringComparison.OrdinalIgnoreCase))
+            using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+            var html = reader.ReadToEnd();
+            if (!html.Contains("</body>", StringComparison.OrdinalIgnoreCase)
+                || html.Contains("stream-ui.js", StringComparison.OrdinalIgnoreCase))
             {
-                using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
-                var html = await reader.ReadToEndAsync().ConfigureAwait(false);
-
-                if (html.Contains("</body>", StringComparison.OrdinalIgnoreCase)
-                    && !html.Contains("stream-ui.js", StringComparison.OrdinalIgnoreCase))
-                {
-                    var version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "1.0.0";
-                    var assetPrefix = ComputeAssetPrefix(path);
-                    var cssTag = $"<link rel=\"stylesheet\" id=\"nf-plugin-css\" href=\"{assetPrefix}stream-ui.css?v={version}\">";
-                    var satJsTag = $"<script defer id=\"nf-plugin-sat-js\" src=\"{assetPrefix}sat-tv.js?v={version}\"></script>";
-                    var jsTag = $"<script defer id=\"nf-plugin-js\" src=\"{assetPrefix}stream-ui.js?v={version}\"></script>";
-
-                    if (html.Contains("</head>", StringComparison.OrdinalIgnoreCase))
-                    {
-                        html = ReplaceFirstIgnoreCase(html, "</head>", $"{cssTag}</head>");
-                    }
-
-                    html = ReplaceFirstIgnoreCase(html, "</body>", $"{satJsTag}{jsTag}</body>");
-
-                    var bytes = Encoding.UTF8.GetBytes(html);
-                    context.Response.Headers.Remove("ETag");
-                    context.Response.Headers.Remove("Content-Encoding");
-                    context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
-                    context.Response.ContentLength = bytes.Length;
-                    context.Response.Body = originalBody;
-                    await originalBody.WriteAsync(bytes).ConfigureAwait(false);
-                    return;
-                }
+                return null;
             }
 
-            buffer.Seek(0, SeekOrigin.Begin);
-            context.Response.Body = originalBody;
-            await buffer.CopyToAsync(originalBody).ConfigureAwait(false);
+            var version = Plugin.VersionString;
+            var cssTag = $"<link rel=\"stylesheet\" id=\"sui-plugin-css\" href=\"{AssetPrefix}stream-ui.css?v={version}\">";
+            var satJsTag = $"<script defer id=\"sui-plugin-sat-js\" src=\"{AssetPrefix}sat-tv.js?v={version}\"></script>";
+            var jsTag = $"<script defer id=\"sui-plugin-js\" src=\"{AssetPrefix}stream-ui.js?v={version}\"></script>";
+
+            html = ReplaceFirstIgnoreCase(html, "</head>", $"{cssTag}</head>");
+            html = ReplaceFirstIgnoreCase(html, "</body>", $"{satJsTag}{jsTag}</body>");
+            var bytes = Encoding.UTF8.GetBytes(html);
+
+            // Validators and range support of the original static file do not apply to the rewritten body
+            response.Headers.Remove("ETag");
+            response.Headers.Remove("Last-Modified");
+            response.Headers.Remove("Accept-Ranges");
+            response.Headers.Remove("Content-Encoding");
+            response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            response.ContentLength = bytes.Length;
+            return bytes;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Stream UI injection middleware encountered an error for path {Path}", path);
-            context.Response.Body = originalBody;
-            if (!context.Response.HasStarted && buffer.Length > 0)
-            {
-                buffer.Seek(0, SeekOrigin.Begin);
-                await buffer.CopyToAsync(originalBody).ConfigureAwait(false);
-            }
+            _logger.LogError(ex, "Stream UI could not be added to Jellyfin Web's index page");
+            return null;
         }
-    }
-
-    private static bool IsWebIndexPath(string path)
-    {
-        return path.EndsWith("/web/index.html", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith("/web/", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith("/web", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith("/index.html", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string ComputeAssetPrefix(string path)
-    {
-        // Works at root (/web/index.html), behind reverse-proxy subpaths (/jellyfin/web/index.html),
-        // and on deeper nested paths (/web/sub/index.html).
-        var webIdx = path.IndexOf("/web/", StringComparison.OrdinalIgnoreCase);
-        if (webIdx >= 0)
-        {
-            var tail = path[(webIdx + 5)..];
-            var extraSlashes = 0;
-            foreach (var ch in tail)
-            {
-                if (ch == '/') extraSlashes++;
-            }
-
-            return string.Concat(System.Linq.Enumerable.Repeat("../", extraSlashes + 1)) + "StreamUI/assets/";
-        }
-
-        return "StreamUI/assets/";
     }
 
     private static string ReplaceFirstIgnoreCase(string source, string target, string replacement)

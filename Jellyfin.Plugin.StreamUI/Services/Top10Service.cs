@@ -1,30 +1,33 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net.Http;
+using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 using Jellyfin.Plugin.StreamUI.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
-using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Plugins;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.StreamUI.Services;
 
 /// <summary>
-/// Fetches real U.S. Top Movies &amp; TV Shows charts (Apple US Top 200 RSS + optional TMDb US Trending)
-/// and resolves them in strict rank order against the user's entire Jellyfin library:
+/// Fetches real U.S. Top Movies &amp; TV Shows charts (Apple US Top 200 RSS + optional TMDb US Trending) in the
+/// background and resolves them in strict rank order against the user's entire Jellyfin library:
 /// whenever a ranked U.S. title is not available in the library, the next ranked title in line is selected.
+/// Requests only ever read the last charts; nothing is fetched while the Top 10 rows are turned off.
 /// </summary>
-public sealed class Top10Service
+public sealed class Top10Service : BackgroundService
 {
+    internal static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(6);
+    internal static readonly TimeSpan FirstRetryDelay = TimeSpan.FromMinutes(10);
+
     private const string AppleTopMoviesUrl = "https://itunes.apple.com/us/rss/topmovies/limit=200/json";
     private const string AppleTopTvUrl = "https://itunes.apple.com/us/rss/toptvseasons/limit=200/json";
+    private const int TmdbPages = 3;
+    private const int Top10Size = 10;
 
-    private static readonly HttpClient Http = CreateHttpClient();
     private static readonly Regex YearSuffixRegex = new(@"\s*\((?:19|20)\d{2}\)\s*$", RegexOptions.Compiled);
     private static readonly Regex SeasonSuffixRegex = new(
         @"(?:,\s*|\s+[-–:]\s*)(?:the\s+)?(?:complete\s+series|season\s+\d+|series\s+\d+|vol(?:ume)?\.?\s*\d+|part\s+\d+|miniseries|limited\s+series|uncut|extended(?:\s+edition)?|unrated|director'?s\s+cut|4k|uhd).*$",
@@ -32,58 +35,106 @@ public sealed class Top10Service
     private static readonly Regex NonAlphaNumRegex = new(@"[^a-z0-9]+", RegexOptions.Compiled);
     private static readonly Regex LeadingArticleRegex = new(@"^(?:the|a|an)\s+", RegexOptions.Compiled);
 
-    private sealed record ChartSnapshot(
-        List<ChartEntry> MovieChart,
-        List<ChartEntry> TvChart,
-        string Source,
-        DateTime FetchedAt,
-        string TmdbKey);
+    private readonly ILogger<Top10Service> _logger;
+    private readonly HttpClient _http;
+    private readonly Func<PluginConfiguration> _config;
+    private readonly TimeProvider _time;
+    private readonly Lock _settingsLock = new();
 
-    private readonly SemaphoreSlim _fetchLock = new(1, 1);
-    private volatile ChartSnapshot _snapshot = new([], [], "fallback", DateTime.MinValue, string.Empty);
+    // Cancelled and replaced whenever a setting this service uses changes: that stops a fetch or a wait in progress.
+    private CancellationTokenSource _settingsChanged = new();
+    private FetchSettings _settings;
 
-    private static HttpClient CreateHttpClient()
+    // Touched only by the fetch loop.
+    private ChartSources _sources = new([], [], [], []);
+    private string? _fetchedTmdbKey;
+    private DateTimeOffset _nextFetch = DateTimeOffset.MinValue;
+    private int _failedFetches;
+
+    // Null until a first chart has been fetched.
+    private volatile Charts? _charts;
+
+    // The catalog hands out the same list for as long as it stays the same, so the matches found in it can be reused.
+    private readonly ConditionalWeakTable<IReadOnlyList<BaseItem>, ResolvedCharts> _resolved = new();
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Top10Service"/> class.
+    /// </summary>
+    public Top10Service(ILogger<Top10Service> logger)
+        : this(
+            logger,
+            // The client lives as long as the server, so connections are renewed now and then to notice DNS changes.
+            new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) },
+            () => Plugin.Config,
+            TimeProvider.System)
     {
-        var client = new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(8)
-        };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Jellyfin-StreamUI/2.0");
-        return client;
     }
 
-    public sealed record ChartEntry(
+    internal Top10Service(
+        ILogger<Top10Service> logger,
+        HttpMessageHandler httpHandler,
+        Func<PluginConfiguration> config,
+        TimeProvider time)
+    {
+        _logger = logger;
+        _config = config;
+        _time = time;
+        _settings = FetchSettings.From(config());
+        _http = new HttpClient(httpHandler) { Timeout = TimeSpan.FromSeconds(15) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Jellyfin-StreamUI/" + Plugin.VersionString);
+    }
+
+    private readonly record struct FetchSettings(bool Active, string TmdbKey)
+    {
+        public static FetchSettings From(PluginConfiguration cfg) =>
+            new(cfg.Enabled && cfg.ShowTop10Row, (cfg.TmdbApiKey ?? string.Empty).Trim());
+    }
+
+    // The last good answer of each source, so one failing source never discards what the others returned.
+    private sealed record ChartSources(
+        List<ChartEntry> TmdbMovies,
+        List<ChartEntry> TmdbTv,
+        List<ChartEntry> AppleMovies,
+        List<ChartEntry> AppleTv);
+
+    private sealed record Charts(List<ChartEntry> Movies, List<ChartEntry> Tv);
+
+    private sealed record ResolvedCharts(Charts Charts, Top10Bundle Bundle);
+
+    private sealed record ChartEntry(
         int Rank,
-        string Title,
         string NormalizedTitle,
         string LooseTitle,
         int? Year,
         string? TmdbId,
-        string MediaKind,
-        string Source);
+        string MediaKind);
 
     public sealed record ResolvedTop10Item(
         BaseItem Item,
-        int DisplayRank,
         int? UsChartRank,
-        string Source,
         bool IsFallback);
 
     public sealed record Top10Bundle(
-        string Source,
-        DateTime? UpdatedUtc,
-        int UsMoviesChartSize,
-        int UsTvChartSize,
         List<ResolvedTop10Item> All,
         List<ResolvedTop10Item> Movies,
         List<ResolvedTop10Item> Shows);
 
-    public async Task<Top10Bundle> ResolveForLibraryAsync(
-        IReadOnlyList<BaseItem> userLibraryItems,
-        CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Matches the current charts against the given library items. Never waits for a download.
+    /// </summary>
+    /// <param name="userLibraryItems">The items the user can see. The list must not change afterwards.</param>
+    /// <returns>The charts, or null while the Top 10 rows are off or nothing has been fetched yet.</returns>
+    public Top10Bundle? ResolveForLibrary(IReadOnlyList<BaseItem> userLibraryItems)
     {
-        var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        await EnsureChartsFreshAsync(cfg, cancellationToken).ConfigureAwait(false);
+        if (!FetchSettings.From(_config()).Active || _charts is not { } charts)
+        {
+            return null;
+        }
+
+        if (_resolved.TryGetValue(userLibraryItems, out var known) && ReferenceEquals(known.Charts, charts))
+        {
+            return known.Bundle;
+        }
 
         var movies = userLibraryItems.Where(i => i is Movie).ToList();
         var shows = userLibraryItems.Where(i => i is Series).ToList();
@@ -91,12 +142,11 @@ public sealed class Top10Service
         var movieIndex = BuildLibraryIndex(movies);
         var showIndex = BuildLibraryIndex(shows);
 
-        var snap = _snapshot;
-        var movieChart = snap.MovieChart;
-        var tvChart = snap.TvChart;
+        var movieChart = charts.Movies;
+        var tvChart = charts.Tv;
 
-        var topMovies = ResolveChartAgainstIndex(movieChart, movieIndex, movies, 10);
-        var topShows = ResolveChartAgainstIndex(tvChart, showIndex, shows, 10);
+        var topMovies = ResolveChartAgainstIndex(movieChart, movieIndex, movies);
+        var topShows = ResolveChartAgainstIndex(tvChart, showIndex, shows);
 
         // Interleave matched U.S. Movies & U.S. TV Shows by their real U.S. chart rank
         var combinedChart = new List<ChartEntry>(movieChart.Count + tvChart.Count);
@@ -108,94 +158,175 @@ public sealed class Top10Service
         }
 
         var allIndex = BuildLibraryIndex(userLibraryItems);
-        var topAll = ResolveChartAgainstIndex(combinedChart, allIndex, userLibraryItems, 10, requireKindMatch: true);
+        var topAll = ResolveChartAgainstIndex(combinedChart, allIndex, userLibraryItems, requireKindMatch: true);
 
-        return new Top10Bundle(
-            snap.Source,
-            snap.FetchedAt == DateTime.MinValue ? null : snap.FetchedAt,
-            movieChart.Count,
-            tvChart.Count,
-            topAll,
-            topMovies,
-            topShows);
+        var bundle = new Top10Bundle(topAll, topMovies, topShows);
+        _resolved.AddOrUpdate(userLibraryItems, new ResolvedCharts(charts, bundle));
+        return bundle;
     }
 
-    private async Task EnsureChartsFreshAsync(PluginConfiguration cfg, CancellationToken ct)
+    /// <inheritdoc />
+    public override Task StartAsync(CancellationToken cancellationToken)
     {
-        var tmdbKey = (cfg.TmdbApiKey ?? string.Empty).Trim();
-        var cur = _snapshot;
-        var ttl = cur.MovieChart.Count > 0 || cur.TvChart.Count > 0
-            ? TimeSpan.FromHours(6)
-            : TimeSpan.FromMinutes(10);
-
-        if ((DateTime.UtcNow - cur.FetchedAt) < ttl && cur.TmdbKey == tmdbKey)
+        // Jellyfin creates the plugin instance before it starts hosted services. Without one the saved settings are
+        // unknown, and with them whether fetching is allowed.
+        if (Plugin.Instance is not { } plugin)
         {
-            return;
+            _logger.LogWarning("The Stream UI plugin is not loaded; the Top 10 charts will not be fetched");
+            return Task.CompletedTask;
         }
 
-        await _fetchLock.WaitAsync(ct).ConfigureAwait(false);
-        try
+        plugin.ConfigurationChanged += OnConfigurationChanged;
+        ApplySettings();
+        return base.StartAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (Plugin.Instance is { } plugin)
         {
-            cur = _snapshot;
-            ttl = cur.MovieChart.Count > 0 || cur.TvChart.Count > 0
-                ? TimeSpan.FromHours(6)
-                : TimeSpan.FromMinutes(10);
-            if ((DateTime.UtcNow - cur.FetchedAt) < ttl && cur.TmdbKey == tmdbKey)
+            plugin.ConfigurationChanged -= OnConfigurationChanged;
+        }
+
+        return base.StopAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        _http.Dispose();
+        base.Dispose();
+    }
+
+    private void OnConfigurationChanged(object? sender, BasePluginConfiguration e) => ApplySettings();
+
+    /// <summary>
+    /// Wakes the fetch loop when the saved settings turned the rows on or off or changed the TMDb key.
+    /// </summary>
+    internal void ApplySettings()
+    {
+        CancellationTokenSource outdated;
+        lock (_settingsLock)
+        {
+            var settings = FetchSettings.From(_config());
+            if (settings == _settings)
             {
                 return;
             }
 
-            var movieChart = new List<ChartEntry>();
-            var tvChart = new List<ChartEntry>();
-            var sources = new List<string>();
-
-            // 1. Optional TMDb US Trending + Popular (if user supplied an API key)
-            if (!string.IsNullOrWhiteSpace(tmdbKey))
-            {
-                var (tmdbMovies, tmdbTv) = await TryFetchTmdbUsChartsAsync(tmdbKey, ct).ConfigureAwait(false);
-                if (tmdbMovies.Count > 0)
-                {
-                    movieChart.AddRange(tmdbMovies);
-                    if (!sources.Contains("TMDb US")) sources.Add("TMDb US");
-                }
-                if (tmdbTv.Count > 0)
-                {
-                    tvChart.AddRange(tmdbTv);
-                    if (!sources.Contains("TMDb US")) sources.Add("TMDb US");
-                }
-            }
-
-            // 2. Zero-config Apple US Top 200 Movies & Top 200 TV Shows RSS feeds
-            var appleMoviesTask = TryFetchAppleRssAsync(AppleTopMoviesUrl, "Movie", ct);
-            var appleTvTask = TryFetchAppleRssAsync(AppleTopTvUrl, "Series", ct);
-            await Task.WhenAll(appleMoviesTask, appleTvTask).ConfigureAwait(false);
-
-            var appleMovies = appleMoviesTask.Result;
-            var appleTv = appleTvTask.Result;
-
-            if (appleMovies.Count > 0)
-            {
-                AppendDeduplicated(movieChart, appleMovies);
-                if (!sources.Contains("US Charts")) sources.Add("US Charts");
-            }
-            if (appleTv.Count > 0)
-            {
-                AppendDeduplicated(tvChart, appleTv);
-                if (!sources.Contains("US Charts")) sources.Add("US Charts");
-            }
-
-            var nextMovies = (movieChart.Count > 0 || tvChart.Count > 0) ? movieChart : cur.MovieChart;
-            var nextTv = (movieChart.Count > 0 || tvChart.Count > 0) ? tvChart : cur.TvChart;
-            var nextSource = (movieChart.Count > 0 || tvChart.Count > 0)
-                ? string.Join(" + ", sources)
-                : (cur.MovieChart.Count == 0 && cur.TvChart.Count == 0 ? "Library" : cur.Source);
-
-            _snapshot = new ChartSnapshot(nextMovies, nextTv, nextSource, DateTime.UtcNow, tmdbKey);
+            _settings = settings;
+            outdated = _settingsChanged;
+            _settingsChanged = new CancellationTokenSource();
         }
-        finally
+
+        // Asynchronous, so the fetch loop doesn't continue on the thread that is saving the settings.
+        _ = outdated.CancelAsync();
+    }
+
+    /// <inheritdoc />
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => RunAsync(stoppingToken);
+
+    internal async Task RunAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
         {
-            _fetchLock.Release();
+            FetchSettings settings;
+            CancellationToken settingsChanged;
+            lock (_settingsLock)
+            {
+                settings = _settings;
+                settingsChanged = _settingsChanged.Token;
+            }
+
+            // An exception that escaped from this loop would stop the whole Jellyfin server.
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, settingsChanged);
+            try
+            {
+                TimeSpan wait;
+                try
+                {
+                    wait = await FetchIfDueAsync(settings.Active, settings.TmdbKey, linked.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!linked.IsCancellationRequested)
+                {
+                    _logger.LogError(ex, "Updating the Top 10 charts failed unexpectedly");
+                    wait = FirstRetryDelay;
+                }
+
+                await Task.Delay(wait, _time, linked.Token).ConfigureAwait(false);
+            }
+            catch (Exception) when (linked.IsCancellationRequested)
+            {
+                // Stopping, or the settings changed: the loop condition and the next round sort out which.
+            }
         }
+    }
+
+    /// <summary>
+    /// Downloads the charts when they are due.
+    /// </summary>
+    /// <returns>How long to wait before the next call, unless the settings change first.</returns>
+    internal async Task<TimeSpan> FetchIfDueAsync(bool active, string tmdbKey, CancellationToken ct)
+    {
+        if (!active)
+        {
+            if (_failedFetches > 0)
+            {
+                // Don't make someone who turns the rows on again sit out an old retry delay.
+                _failedFetches = 0;
+                _nextFetch = DateTimeOffset.MinValue;
+            }
+
+            return Timeout.InfiniteTimeSpan;
+        }
+
+        var now = _time.GetUtcNow();
+        if (tmdbKey == _fetchedTmdbKey && now < _nextFetch)
+        {
+            return _nextFetch - now;
+        }
+
+        var appleMoviesTask = FetchAppleRssAsync(AppleTopMoviesUrl, "Movie", ct);
+        var appleTvTask = FetchAppleRssAsync(AppleTopTvUrl, "Series", ct);
+        var tmdbTask = FetchTmdbUsChartsAsync(tmdbKey, ct);
+        await Task.WhenAll(appleMoviesTask, appleTvTask, tmdbTask).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        var appleMovies = await appleMoviesTask.ConfigureAwait(false);
+        var appleTv = await appleTvTask.ConfigureAwait(false);
+        var tmdb = await tmdbTask.ConfigureAwait(false);
+
+        _sources = new ChartSources(
+            tmdb?.Movies ?? _sources.TmdbMovies,
+            tmdb?.Tv ?? _sources.TmdbTv,
+            appleMovies ?? _sources.AppleMovies,
+            appleTv ?? _sources.AppleTv);
+        _fetchedTmdbKey = tmdbKey;
+
+        var movieChart = new List<ChartEntry>(_sources.TmdbMovies);
+        AppendDeduplicated(movieChart, _sources.AppleMovies);
+        var tvChart = new List<ChartEntry>(_sources.TmdbTv);
+        AppendDeduplicated(tvChart, _sources.AppleTv);
+        if (movieChart.Count > 0 || tvChart.Count > 0)
+        {
+            _charts = new Charts(movieChart, tvChart);
+        }
+
+        if (appleMovies is not null && appleTv is not null && tmdb is not null)
+        {
+            _failedFetches = 0;
+            _nextFetch = now + RefreshInterval;
+            return RefreshInterval;
+        }
+
+        // Retry after 10 minutes, then after twice as long each time, up to the normal interval.
+        var retry = FirstRetryDelay * Math.Pow(2, Math.Min(_failedFetches, 10));
+        retry = retry < RefreshInterval ? retry : RefreshInterval;
+        _failedFetches++;
+        _nextFetch = now + retry;
+        _logger.LogInformation("Some Top 10 charts could not be updated; trying again in {Minutes:0} minutes", retry.TotalMinutes);
+        return retry;
     }
 
     private static void AppendDeduplicated(List<ChartEntry> target, List<ChartEntry> additions)
@@ -212,29 +343,23 @@ public sealed class Top10Service
         }
     }
 
-    private static async Task<List<ChartEntry>> TryFetchAppleRssAsync(string url, string mediaKind, CancellationToken ct)
+    // Null when the feed could not be read; the caller then keeps the previous answer.
+    private async Task<List<ChartEntry>?> FetchAppleRssAsync(string url, string mediaKind, CancellationToken ct)
     {
         var list = new List<ChartEntry>();
         try
         {
-            using var resp = await Http.GetAsync(url, ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode) return list;
+            using var resp = await _http.GetAsync(url, ct).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
 
             await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
 
-            if (!doc.RootElement.TryGetProperty("feed", out var feed)
-                || !feed.TryGetProperty("entry", out var entries)
-                || entries.ValueKind != JsonValueKind.Array)
-            {
-                return list;
-            }
-
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var rank = 1;
-            foreach (var entry in entries.EnumerateArray())
+            foreach (var entry in doc.RootElement.GetProperty("feed").GetProperty("entry").EnumerateArray())
             {
-                string? rawTitle = null;
+                string? rawTitle;
                 if (mediaKind == "Series")
                 {
                     // For Apple TV seasons RSS, im:artist is the clean show title (e.g. "Silicon Valley")
@@ -255,93 +380,73 @@ public sealed class Top10Service
                 var norm = NormalizeTitle(clean);
                 if (string.IsNullOrEmpty(norm) || !seen.Add(norm)) continue;
 
-                int? year = null;
-                var rel = ReadLabel(entry, "im:releaseDate");
-                if (!string.IsNullOrEmpty(rel) && rel.Length >= 4 && int.TryParse(rel[..4], out var parsedYear))
-                {
-                    year = parsedYear;
-                }
-
                 list.Add(new ChartEntry(
                     rank++,
-                    clean,
                     norm,
                     StripLeadingArticle(norm),
-                    year,
+                    ParseYearPrefix(ReadLabel(entry, "im:releaseDate")),
                     null,
-                    mediaKind,
-                    "Apple US"));
+                    mediaKind));
             }
         }
-        catch
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            // Offline or transient network error -> caller falls back gracefully
+            LogFetchFailure($"Apple {mediaKind}", ex);
+            return null;
         }
 
-        return list;
+        return list.Count > 0 ? list : null;
     }
 
-    private static async Task<(List<ChartEntry> Movies, List<ChartEntry> Tv)> TryFetchTmdbUsChartsAsync(string apiKey, CancellationToken ct)
+    // Null when TMDb could not be read; empty lists without a key or when TMDb refuses the key.
+    private async Task<(List<ChartEntry> Movies, List<ChartEntry> Tv)?> FetchTmdbUsChartsAsync(string apiKey, CancellationToken ct)
     {
+        if (apiKey.Length == 0)
+        {
+            return ([], []);
+        }
+
         async Task<List<ChartEntry>> FetchEndpoint(string path, string kind)
         {
             var dest = new List<ChartEntry>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (var page = 1; page <= 3; page++)
+            for (var page = 1; page <= TmdbPages; page++)
             {
-                try
-                {
-                    var sep = path.Contains('?') ? "&" : "?";
-                    var url = $"https://api.themoviedb.org/3/{path}{sep}api_key={Uri.EscapeDataString(apiKey)}&language=en-US&page={page}";
-                    using var resp = await Http.GetAsync(url, ct).ConfigureAwait(false);
-                    if (!resp.IsSuccessStatusCode) break;
+                var sep = path.Contains('?') ? "&" : "?";
+                var url = $"https://api.themoviedb.org/3/{path}{sep}api_key={Uri.EscapeDataString(apiKey)}&language=en-US&page={page}";
+                using var resp = await _http.GetAsync(url, ct).ConfigureAwait(false);
+                resp.EnsureSuccessStatusCode();
 
-                    await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                    using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-                    if (!doc.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+                await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+                foreach (var row in doc.RootElement.GetProperty("results").EnumerateArray())
+                {
+                    var tmdbId = row.TryGetProperty("id", out var idEl) ? idEl.ToString() : null;
+                    var title = kind == "Series"
+                        ? (row.TryGetProperty("name", out var nEl) ? nEl.GetString() : null)
+                        : (row.TryGetProperty("title", out var tEl) ? tEl.GetString() : null);
+
+                    if (string.IsNullOrWhiteSpace(title)) continue;
+
+                    var clean = CleanChartTitle(title);
+                    var norm = NormalizeTitle(clean);
+                    var dedupKey = !string.IsNullOrEmpty(tmdbId) ? tmdbId : norm;
+                    if (string.IsNullOrEmpty(norm) || !seen.Add(dedupKey)) continue;
+
+                    int? year = null;
+                    var dateProp = kind == "Series" ? "first_air_date" : "release_date";
+                    if (row.TryGetProperty(dateProp, out var dEl))
                     {
-                        break;
+                        year = ParseYearPrefix(dEl.GetString());
                     }
 
-                    foreach (var row in results.EnumerateArray())
-                    {
-                        var tmdbId = row.TryGetProperty("id", out var idEl) ? idEl.ToString() : null;
-                        var title = kind == "Series"
-                            ? (row.TryGetProperty("name", out var nEl) ? nEl.GetString() : null)
-                            : (row.TryGetProperty("title", out var tEl) ? tEl.GetString() : null);
-
-                        if (string.IsNullOrWhiteSpace(title)) continue;
-
-                        var clean = CleanChartTitle(title);
-                        var norm = NormalizeTitle(clean);
-                        var dedupKey = !string.IsNullOrEmpty(tmdbId) ? tmdbId : norm;
-                        if (string.IsNullOrEmpty(norm) || !seen.Add(dedupKey)) continue;
-
-                        int? year = null;
-                        var dateProp = kind == "Series" ? "first_air_date" : "release_date";
-                        if (row.TryGetProperty(dateProp, out var dEl))
-                        {
-                            var ds = dEl.GetString();
-                            if (!string.IsNullOrEmpty(ds) && ds.Length >= 4 && int.TryParse(ds[..4], out var py))
-                            {
-                                year = py;
-                            }
-                        }
-
-                        dest.Add(new ChartEntry(
-                            dest.Count + 1,
-                            clean,
-                            norm,
-                            StripLeadingArticle(norm),
-                            year,
-                            tmdbId,
-                            kind,
-                            "TMDb US"));
-                    }
-                }
-                catch
-                {
-                    break;
+                    dest.Add(new ChartEntry(
+                        dest.Count + 1,
+                        norm,
+                        StripLeadingArticle(norm),
+                        year,
+                        tmdbId,
+                        kind));
                 }
             }
 
@@ -362,16 +467,34 @@ public sealed class Top10Service
             return merged;
         }
 
-        var trendMoviesTask = FetchEndpoint("trending/movie/week", "Movie");
-        var popMoviesTask = FetchEndpoint("movie/popular?region=US", "Movie");
-        var trendTvTask = FetchEndpoint("trending/tv/week", "Series");
-        var popTvTask = FetchEndpoint("tv/popular", "Series");
-        await Task.WhenAll(trendMoviesTask, popMoviesTask, trendTvTask, popTvTask).ConfigureAwait(false);
+        try
+        {
+            var trendMoviesTask = FetchEndpoint("trending/movie/week", "Movie");
+            var popMoviesTask = FetchEndpoint("movie/popular?region=US", "Movie");
+            var trendTvTask = FetchEndpoint("trending/tv/week", "Series");
+            var popTvTask = FetchEndpoint("tv/popular", "Series");
+            await Task.WhenAll(trendMoviesTask, popMoviesTask, trendTvTask, popTvTask).ConfigureAwait(false);
 
-        return (
-            MergeCharts(trendMoviesTask.Result, popMoviesTask.Result),
-            MergeCharts(trendTvTask.Result, popTvTask.Result));
+            return (
+                MergeCharts(await trendMoviesTask.ConfigureAwait(false), await popMoviesTask.ConfigureAwait(false)),
+                MergeCharts(await trendTvTask.ConfigureAwait(false), await popTvTask.ConfigureAwait(false)));
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            // Asking again won't help until the key changes.
+            _logger.LogWarning("TMDb refused the API key in the Stream UI settings; the Top 10 rows use Apple's charts only");
+            return ([], []);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogFetchFailure("TMDb", ex);
+            return null;
+        }
     }
+
+    // Only the message: it names the host or status, never the request URL, which can hold the TMDb key.
+    private void LogFetchFailure(string source, Exception ex) =>
+        _logger.LogWarning("Could not fetch the {Source} chart: {Reason}", source, ex.Message);
 
     private sealed class LibraryLookup
     {
@@ -420,29 +543,23 @@ public sealed class Top10Service
         List<ChartEntry> chart,
         LibraryLookup index,
         IReadOnlyList<BaseItem> fallbackPool,
-        int limit,
         bool requireKindMatch = false)
     {
-        var resolved = new List<ResolvedTop10Item>(limit);
+        var resolved = new List<ResolvedTop10Item>(Top10Size);
         var seenIds = new HashSet<Guid>();
 
         foreach (var entry in chart)
         {
-            if (resolved.Count >= limit) break;
+            if (resolved.Count >= Top10Size) break;
 
             var match = FindBestMatch(entry, index, requireKindMatch);
             if (match is null || !seenIds.Add(match.Id)) continue;
 
-            resolved.Add(new ResolvedTop10Item(
-                match,
-                resolved.Count + 1,
-                entry.Rank,
-                entry.Source,
-                IsFallback: false));
+            resolved.Add(new ResolvedTop10Item(match, entry.Rank, IsFallback: false));
         }
 
         // Backfill remaining slots ONLY if fewer than 10 U.S. chart items exist in the library
-        if (resolved.Count < limit && fallbackPool.Count > 0)
+        if (resolved.Count < Top10Size && fallbackPool.Count > 0)
         {
             var fallbackSorted = fallbackPool
                 .Where(i => !seenIds.Contains(i.Id))
@@ -451,14 +568,9 @@ public sealed class Top10Service
 
             foreach (var item in fallbackSorted)
             {
-                if (resolved.Count >= limit) break;
+                if (resolved.Count >= Top10Size) break;
                 seenIds.Add(item.Id);
-                resolved.Add(new ResolvedTop10Item(
-                    item,
-                    resolved.Count + 1,
-                    UsChartRank: null,
-                    Source: "Library",
-                    IsFallback: true));
+                resolved.Add(new ResolvedTop10Item(item, UsChartRank: null, IsFallback: true));
             }
         }
 
@@ -485,18 +597,18 @@ public sealed class Top10Service
         // 2. Exact normalized title match
         if (index.ByExactTitle.TryGetValue(entry.NormalizedTitle, out var exactHits))
         {
-            var filtered = exactHits.Where(KindMatches).ToList();
+            var filtered = requireKindMatch ? exactHits.Where(KindMatches).ToList() : exactHits;
             if (filtered.Count > 0) return PickClosestYear(filtered, entry.Year);
         }
 
         // 3. Loose title match (ignoring leading The/A/An)
         if (!string.IsNullOrEmpty(entry.LooseTitle) && index.ByLooseTitle.TryGetValue(entry.LooseTitle, out var looseHits))
         {
-            var filtered = looseHits.Where(KindMatches).ToList();
+            var filtered = requireKindMatch ? looseHits.Where(KindMatches).ToList() : looseHits;
             if (filtered.Count > 0)
             {
                 var best = PickClosestYear(filtered, entry.Year);
-                if (best is not null && (!entry.Year.HasValue || !best.ProductionYear.HasValue || Math.Abs(best.ProductionYear.Value - entry.Year.Value) <= 3))
+                if (!entry.Year.HasValue || !best.ProductionYear.HasValue || Math.Abs(best.ProductionYear.Value - entry.Year.Value) <= 3)
                 {
                     return best;
                 }
@@ -506,13 +618,14 @@ public sealed class Top10Service
         return null;
     }
 
-    private static BaseItem? PickClosestYear(List<BaseItem> candidates, int? targetYear)
+    // Callers only pass non-empty lists.
+    private static BaseItem PickClosestYear(List<BaseItem> candidates, int? targetYear)
     {
-        if (candidates.Count == 1 || !targetYear.HasValue) return candidates.FirstOrDefault();
+        if (candidates.Count == 1 || !targetYear.HasValue) return candidates[0];
         return candidates
             .OrderBy(c => c.ProductionYear.HasValue ? Math.Abs(c.ProductionYear.Value - targetYear.Value) : 50)
             .ThenByDescending(c => c.CommunityRating ?? 0f)
-            .FirstOrDefault();
+            .First();
     }
 
     private static string? ReadLabel(JsonElement parent, string propName)
@@ -525,6 +638,10 @@ public sealed class Top10Service
         }
         return null;
     }
+
+    // Year from the first four characters of a date such as "2024-05-01".
+    private static int? ParseYearPrefix(string? date) =>
+        date is { Length: >= 4 } && int.TryParse(date[..4], out var year) ? year : null;
 
     private static string CleanChartTitle(string raw)
     {

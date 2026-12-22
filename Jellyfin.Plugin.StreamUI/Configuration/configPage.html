@@ -5,6 +5,7 @@
     <title>Stream UI Settings</title>
 </head>
 <body>
+    <!-- Every element with data-setting shows and saves the plugin setting of the same name (see the script below). -->
     <div id="StreamUiConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
         <div data-role="content">
             <div class="content-primary">
@@ -15,7 +16,7 @@
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="Enabled" name="Enabled" type="checkbox" is="emby-checkbox" />
+                            <input id="Enabled" name="Enabled" data-setting="bool" type="checkbox" is="emby-checkbox" />
                             <span>Enable Stream UI</span>
                         </label>
                         <div class="fieldDescription">Transforms Web, iOS Mobile, and Android Mobile into a modern cinema streaming interface. Reload the page after changing.</div>
@@ -23,35 +24,69 @@
 
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="BrandName">Brand Name</label>
-                        <input id="BrandName" name="BrandName" type="text" is="emby-input" placeholder="STREAMUI" />
-                        <div class="fieldDescription">Custom wordmark displayed in the top-left corner (e.g. STREAMUI or your server name).</div>
+                        <input id="BrandName" name="BrandName" data-setting="text" type="text" is="emby-input" placeholder="STREAMUI" />
+                        <div class="fieldDescription">Custom wordmark displayed in the top-left corner (e.g. STREAMUI or your server name). Leave blank for STREAMUI.</div>
                     </div>
 
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="LogoUrl">Custom Logo Image URL (optional)</label>
-                        <input id="LogoUrl" name="LogoUrl" type="text" is="emby-input" placeholder="https://..." />
+                        <input id="LogoUrl" name="LogoUrl" data-setting="text" type="text" is="emby-input" placeholder="https://..." />
                         <div class="fieldDescription">Leave blank to render the stylized wordmark above.</div>
                     </div>
 
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="AccentColor">Accent Color (Hex)</label>
-                        <input id="AccentColor" name="AccentColor" type="text" is="emby-input" placeholder="#E50914" />
-                        <div class="fieldDescription">Primary accent color for buttons, progress bars, and highlights. Default is Cinema Red (#E50914).</div>
+                        <input id="AccentColor" name="AccentColor" data-setting="text" type="text" is="emby-input" placeholder="#E50914" />
+                        <div class="fieldDescription">Primary accent color for buttons, progress bars, and highlights. Leave blank for Cinema Red (#E50914).</div>
                     </div>
 
                     <div class="selectContainer">
-                        <label class="selectLabel" for="TrailerSourceMode">Trailer Source</label>
-                        <select id="TrailerSourceMode" name="TrailerSourceMode" is="emby-select" class="emby-select-withcolor emby-select">
-                            <option value="Auto">Auto (Local trailers first, then YouTube/TMDB)</option>
-                            <option value="LocalOnly">Local trailer files only</option>
-                            <option value="RemoteOnly">Remote YouTube/TMDB trailers only</option>
+                        <label class="selectLabel" for="DefaultMaxStreamingBitrate">Default streaming quality</label>
+                        <select id="DefaultMaxStreamingBitrate" name="DefaultMaxStreamingBitrate" data-setting="number" is="emby-select" class="emby-select-withcolor emby-select">
+                            <option value="0">Use Jellyfin's own setting</option>
+                            <option value="120000000">120 Mbps</option>
+                            <option value="80000000">80 Mbps</option>
+                            <option value="60000000">60 Mbps</option>
+                            <option value="40000000">40 Mbps</option>
+                            <option value="20000000">20 Mbps</option>
+                            <option value="15000000">15 Mbps</option>
+                            <option value="10000000">10 Mbps</option>
+                            <option value="8000000">8 Mbps</option>
+                            <option value="6000000">6 Mbps</option>
+                            <option value="4000000">4 Mbps</option>
+                            <option value="3000000">3 Mbps</option>
+                            <option value="1500000">1.5 Mbps</option>
+                            <option value="720000">720 kbps</option>
+                            <option value="420000">420 kbps</option>
                         </select>
-                        <div class="fieldDescription">Controls how hero and hover preview trailers are resolved.</div>
+                        <div class="fieldDescription">A limit makes Jellyfin convert every video above it, which costs picture quality. It is applied once in each browser when you change it. Viewers can still pick another quality in Jellyfin's playback settings. Live TV uses the limit too, for everyone; without one it stays at or below 5 Mbps.</div>
                     </div>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="EnableHeroTrailers" name="EnableHeroTrailers" type="checkbox" is="emby-checkbox" />
+                            <input id="AllowClassicToggle" name="AllowClassicToggle" data-setting="bool" type="checkbox" is="emby-checkbox" />
+                            <span>Allow Switching to Classic Jellyfin UI</span>
+                        </label>
+                        <div class="fieldDescription">Adds a toggle in the profile menu so any user can switch back to Classic Jellyfin at any time.</div>
+                    </div>
+
+                    <div class="sectionTitleContainer flex align-items-center" style="margin-top:24px;">
+                        <h2 class="sectionTitle">Home Screen &amp; Trailers</h2>
+                    </div>
+
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="TrailerSourceMode">Trailer Source</label>
+                        <select id="TrailerSourceMode" name="TrailerSourceMode" data-setting="text" is="emby-select" class="emby-select-withcolor emby-select">
+                            <option value="Auto">Auto (Local trailers first, then YouTube/TMDB)</option>
+                            <option value="LocalOnly">Local trailer files only</option>
+                            <option value="RemoteOnly">Remote YouTube/TMDB trailers only</option>
+                        </select>
+                        <div class="fieldDescription">Controls how hero and hover preview trailers are resolved. YouTube trailers play from YouTube in the viewer's browser.</div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="EnableHeroTrailers" name="EnableHeroTrailers" data-setting="bool" type="checkbox" is="emby-checkbox" />
                             <span>Auto-play Hero Billboard Trailers</span>
                         </label>
                         <div class="fieldDescription">Automatically plays a trailer in the featured billboard at the top of the home screen.</div>
@@ -59,7 +94,7 @@
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="EnableHoverTrailers" name="EnableHoverTrailers" type="checkbox" is="emby-checkbox" />
+                            <input id="EnableHoverTrailers" name="EnableHoverTrailers" data-setting="bool" type="checkbox" is="emby-checkbox" />
                             <span>Auto-play Trailers on Hover (Desktop)</span>
                         </label>
                         <div class="fieldDescription">Plays muted preview trailers when hovering over title cards on desktop browsers.</div>
@@ -67,13 +102,13 @@
 
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="HeroTrailerDelayMs">Hero Trailer Start Delay (ms)</label>
-                        <input id="HeroTrailerDelayMs" name="HeroTrailerDelayMs" type="number" is="emby-input" min="400" max="15000" step="100" />
-                        <div class="fieldDescription">Delay before starting the featured hero trailer (default 2200 ms).</div>
+                        <input id="HeroTrailerDelayMs" name="HeroTrailerDelayMs" data-setting="number" type="number" is="emby-input" min="400" max="15000" step="100" />
+                        <div class="fieldDescription">Delay before starting the featured hero trailer, 400 to 15000 ms.</div>
                     </div>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="AutoMuteTrailers" name="AutoMuteTrailers" type="checkbox" is="emby-checkbox" />
+                            <input id="AutoMuteTrailers" name="AutoMuteTrailers" data-setting="bool" type="checkbox" is="emby-checkbox" />
                             <span>Start Trailers Muted</span>
                         </label>
                         <div class="fieldDescription">Recommended so browsers allow automatic playback without blocking. Users can unmute with one click.</div>
@@ -81,21 +116,21 @@
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="ShowTop10Row" name="ShowTop10Row" type="checkbox" is="emby-checkbox" />
-                            <span>Show Top 10 Row</span>
+                            <input id="ShowTop10Row" name="ShowTop10Row" data-setting="bool" type="checkbox" is="emby-checkbox" />
+                            <span>Show Top 10 rows</span>
                         </label>
-                        <div class="fieldDescription">Displays the numbered Top 10 in the U.S. carousel matched in rank order against your library (unavailable U.S. titles automatically pull the next ranked title in line).</div>
+                        <div class="fieldDescription">Shows the most popular U.S. titles that are in your library, in chart order. The charts are Apple's U.S. Top Movies and Top TV Shows, plus TMDb's trending and popular titles when a TMDb key is set. While this is on, the server fetches them from the internet about every 6 hours. Turning it off stops all requests the server makes for Stream UI.</div>
                     </div>
 
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="TmdbApiKey">TMDb API Key for U.S. Top 10 (optional)</label>
-                        <input id="TmdbApiKey" name="TmdbApiKey" type="text" is="emby-input" placeholder="Leave blank for automatic Apple U.S. Top 200 charts" />
-                        <div class="fieldDescription">Optional TMDb v3 API key to enrich the U.S. Top 10 with TMDb Trending + Popular. Works automatically without a key using Apple U.S. Top 200 charts.</div>
+                        <input id="TmdbApiKey" name="TmdbApiKey" data-setting="text" type="text" is="emby-input" autocomplete="off" spellcheck="false" placeholder="Leave blank to use Apple's U.S. charts only" />
+                        <div class="fieldDescription">A TMDb v3 API key adds TMDb's trending and popular titles to the Top 10 charts. The key is only sent to TMDb. Leave blank to use Apple's charts alone.</div>
                     </div>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="ShowMatchScore" name="ShowMatchScore" type="checkbox" is="emby-checkbox" />
+                            <input id="ShowMatchScore" name="ShowMatchScore" data-setting="bool" type="checkbox" is="emby-checkbox" />
                             <span>Show Match % Score</span>
                         </label>
                         <div class="fieldDescription">Displays a green Match percentage badge derived from community/critic ratings.</div>
@@ -103,18 +138,10 @@
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="ShowRatings" name="ShowRatings" type="checkbox" is="emby-checkbox" />
+                            <input id="ShowRatings" name="ShowRatings" data-setting="bool" type="checkbox" is="emby-checkbox" />
                             <span>Show Star &amp; Critic Ratings</span>
                         </label>
                         <div class="fieldDescription">Displays IMDb/TMDB star scores and Rotten Tomatoes critic scores alongside maturity badges.</div>
-                    </div>
-
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="AllowClassicToggle" name="AllowClassicToggle" type="checkbox" is="emby-checkbox" />
-                            <span>Allow Switching to Classic Jellyfin UI</span>
-                        </label>
-                        <div class="fieldDescription">Adds a toggle in the profile menu so any user can switch back to Classic Jellyfin at any time.</div>
                     </div>
 
                     <div class="sectionTitleContainer flex align-items-center" style="margin-top:24px;">
@@ -123,41 +150,60 @@
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="EnableLiveTvMode" name="EnableLiveTvMode" type="checkbox" is="emby-checkbox" />
-                            <span>Enable Live TV Channel Surfing Mode</span>
+                            <input id="EnableLiveTvMode" name="EnableLiveTvMode" data-setting="bool" type="checkbox" is="emby-checkbox" />
+                            <span>Enable Live TV</span>
                         </label>
-                        <div class="fieldDescription">Adds a retro 2012-2016 Satellite-style Guide with spontaneous daily channels, Picture-in-Picture, and live mid-episode surfing.</div>
+                        <div class="fieldDescription">Adds a retro 2012-2016 satellite-style guide that turns your library into scheduled channels, with Picture-in-Picture and channel surfing. Off removes the button, stops running channels and disables every Live TV endpoint on the server.</div>
+                    </div>
+
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="CommercialBreakMode">Ad breaks</label>
+                        <select id="CommercialBreakMode" name="CommercialBreakMode" is="emby-select" class="emby-select-withcolor emby-select">
+                            <option value="Auto">Only when you have ad clips or local trailer files</option>
+                            <option value="On">Always - empty time shows a Station Break card</option>
+                            <option value="Off">Off</option>
+                        </select>
+                        <div class="fieldDescription">Breaks play your ad clips, or trailer files from your library.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MaxCommercialBreakSeconds">Longest ad break (seconds)</label>
+                        <input id="MaxCommercialBreakSeconds" name="MaxCommercialBreakSeconds" data-setting="number" type="number" is="emby-input" min="30" max="600" step="1" />
+                        <div class="fieldDescription">No single break lasts longer than this, 30 to 600 seconds.</div>
                     </div>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="EnableCommercialBreaks" name="EnableCommercialBreaks" type="checkbox" is="emby-checkbox" />
-                            <span>Enable Retro Commercial &amp; Promo Breaks</span>
+                            <input id="AllowViewerAdsToggle" name="AllowViewerAdsToggle" data-setting="bool" type="checkbox" is="emby-checkbox" />
+                            <span>Let viewers turn ads off</span>
                         </label>
-                        <div class="fieldDescription">Weaves local commercials (or library movie trailers &amp; 2012 cable bumpers) between and inside broadcasts.</div>
+                        <div class="fieldDescription">Adds an Ads on/off button to Live TV. Turning ads off gives that viewer a different lineup.</div>
                     </div>
 
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="CommercialsFolderPath">Commercials Folder Path on Server (optional)</label>
-                        <input id="CommercialsFolderPath" name="CommercialsFolderPath" type="text" is="emby-input" placeholder="/media/commercials or C:\commercials" />
-                        <div class="fieldDescription">Optional folder containing .mp4/.webm 2012-2016 commercial videos. Leave blank to automatically use library trailers and station promos.</div>
+                        <label class="inputLabel inputLabelUnfocused" for="CommercialsFolderPath">Ad clips folder (optional)</label>
+                        <input id="CommercialsFolderPath" name="CommercialsFolderPath" data-setting="text" type="text" is="emby-input" placeholder="/media/commercials or C:\commercials" />
+                        <div class="fieldDescription">A folder on the server with your ad clips: .mp4, .m4v, .webm or .mov files, in subfolders too. Clips in a subfolder named <code>kids</code> play on the kids channels. Folders with <code>_quarantine</code> in their name are skipped.</div>
+                        <div id="CommercialsFolderStatus" class="fieldDescription" role="status" hidden></div>
                     </div>
 
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="CommercialBreakSeconds">Commercial Break Length (seconds)</label>
-                        <input id="CommercialBreakSeconds" name="CommercialBreakSeconds" type="number" is="emby-input" min="15" max="240" step="5" />
-                        <div class="fieldDescription">Target duration of each commercial break (default 75 seconds).</div>
+                        <label class="inputLabel inputLabelUnfocused" for="LiveTvTimeZone">Live TV time zone</label>
+                        <input id="LiveTvTimeZone" name="LiveTvTimeZone" data-setting="text" type="text" is="emby-input" list="StreamUiTimeZones" autocomplete="off" spellcheck="false" placeholder="Server time zone" />
+                        <datalist id="StreamUiTimeZones"></datalist>
+                        <div class="fieldDescription">Used for prime time, the kids channels' evening shows and channel names that change with the time of day, for example America/New_York. Leave blank for the server's time zone, which is UTC in most Docker containers.</div>
+                        <div id="LiveTvTimeZoneError" class="fieldDescription" role="alert" style="color:#ff6b6b;" hidden></div>
                     </div>
 
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="MaxVirtualChannels">Max Auto-Generated Channels</label>
-                        <input id="MaxVirtualChannels" name="MaxVirtualChannels" type="number" is="emby-input" min="6" max="120" step="1" />
-                        <div class="fieldDescription">Maximum number of themed genre and 24/7 show channels in the Satellite Guide (default 75).</div>
+                        <input id="MaxVirtualChannels" name="MaxVirtualChannels" data-setting="number" type="number" is="emby-input" min="8" max="120" step="1" />
+                        <div class="fieldDescription">Maximum number of themed genre and 24/7 show channels in the Satellite Guide, 8 to 120.</div>
                     </div>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
-                            <input id="EnableSeasonalProgramming" name="EnableSeasonalProgramming" type="checkbox" is="emby-checkbox" />
+                            <input id="EnableSeasonalProgramming" name="EnableSeasonalProgramming" data-setting="bool" type="checkbox" is="emby-checkbox" />
                             <span>Enable Seasonal &amp; Holiday Programming</span>
                         </label>
                         <div class="fieldDescription">Automatically boosts Christmas/Holiday titles in Dec, Halloween in Oct, Autumn/Spring/Summer themes in-season, and adds a seasonal pop-up channel (Ch 239).</div>
@@ -165,9 +211,9 @@
 
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="ChannelOverridesJson">Custom Live TV Channel Overrides (JSON, optional)</label>
-                        <textarea id="ChannelOverridesJson" name="ChannelOverridesJson" rows="6" class="emby-textarea" style="width:100%;font-family:monospace;font-size:12px;" placeholder='{"296":{"callSign":"TOON","name":"Toon Box HD","nightCallSign":"LATE","nightName":"Late Night HD"},"501":{"callSign":"CINE","name":"Cinema Prime HD"}}'></textarea>
-                        <div class="fieldDescription">Optional JSON object keyed by channel number to customize any channel's callSign, name, nightCallSign, nightName, lateNightCallSign, lateNightName, badgeColor, or preferredStudios. Takes effect immediately after saving.</div>
-                        <div id="ChannelOverridesError" style="color:#ff6b6b;font-size:12px;margin-top:4px;display:none;"></div>
+                        <textarea id="ChannelOverridesJson" name="ChannelOverridesJson" data-setting="text" rows="6" class="emby-textarea" spellcheck="false" style="width:100%;font-family:monospace;font-size:12px;" placeholder='{"296":{"callSign":"TOON","name":"Toon Box HD","nightCallSign":"LATE","nightName":"Late Night HD"},"501":{"callSign":"CINE","name":"Cinema Prime HD"}}'></textarea>
+                        <div class="fieldDescription">Optional JSON object keyed by channel number to customize any channel's callSign, name, nightCallSign, nightName, lateNightCallSign, lateNightName, badgeColor, or preferredStudios, and to choose its shows with only, nightOnly, lateNightOnly and not. The README has an example under "Your own channels". Takes effect immediately after saving.</div>
+                        <div id="ChannelOverridesJsonError" class="fieldDescription" role="alert" style="color:#ff6b6b;" hidden></div>
                     </div>
 
                     <div>
@@ -180,92 +226,196 @@
         </div>
 
         <script type="text/javascript">
+            // Jellyfin Web replaces dollar-brace placeholders in this file with translations, so no template literals here.
             (function () {
                 const pluginId = "8c4d2e91-7a5f-4b3e-9c12-6f8a0d3b5e14";
-                const page = document.querySelector("#StreamUiConfigPage");
+
+                // Jellyfin Web can keep earlier copies of this page in the document. This script belongs to the new one.
+                const page = Array.from(document.querySelectorAll("#StreamUiConfigPage")).find(function (candidate) {
+                    return !candidate.hasAttribute("data-sui-ready");
+                });
+                if (!page) return;
+                page.setAttribute("data-sui-ready", "");
+
+                const form = page.querySelector("form");
+                const settings = Array.from(form.querySelectorAll("[data-setting]"));
+                const timeZones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+                const clipStatus = page.querySelector("#CommercialsFolderStatus");
+                let clipCheck = 0;
+                let loaded = false;
+
+                function field(name) {
+                    return form.querySelector('[name="' + name + '"]');
+                }
+
+                // Selects the option with this value, or the first one: that is how the plugin treats values it doesn't know.
+                function choose(select, value) {
+                    const wanted = String(value).toLowerCase();
+                    const index = Array.from(select.options).findIndex(function (option) {
+                        return option.value.toLowerCase() === wanted;
+                    });
+                    select.selectedIndex = Math.max(index, 0);
+                }
+
+                function show(config) {
+                    settings.forEach(function (el) {
+                        const value = config[el.name];
+                        if (el.dataset.setting === "bool") {
+                            el.checked = value === true;
+                        } else if (el.tagName === "SELECT") {
+                            choose(el, value);
+                        } else {
+                            el.value = value === undefined || value === null ? "" : String(value);
+                        }
+                    });
+
+                    // Version 2.0 only had an on/off switch, and off still wins.
+                    choose(field("CommercialBreakMode"), config.EnableCommercialBreaks === false ? "Off" : config.CommercialBreakMode);
+                }
+
+                function read(config) {
+                    settings.forEach(function (el) {
+                        if (el.dataset.setting === "bool") {
+                            config[el.name] = el.checked;
+                        } else if (el.dataset.setting === "number") {
+                            // An emptied number field keeps the saved value.
+                            const number = parseInt(el.value, 10);
+                            if (!isNaN(number)) config[el.name] = number;
+                        } else {
+                            config[el.name] = el.value.trim();
+                        }
+                    });
+
+                    const breakMode = field("CommercialBreakMode").value;
+                    config.CommercialBreakMode = breakMode;
+                    config.EnableCommercialBreaks = breakMode !== "Off";
+                    return config;
+                }
+
+                function setError(name, message) {
+                    const box = form.querySelector("#" + name + "Error");
+                    box.textContent = message;
+                    box.hidden = !message;
+                    if (message) field(name).focus();
+                    return !message;
+                }
+
+                function checkTimeZone() {
+                    const input = field("LiveTvTimeZone");
+                    const id = input.value.trim();
+                    if (!id) return setError("LiveTvTimeZone", "");
+
+                    // The server may tell upper and lower case apart, so save the usual spelling.
+                    const listed = timeZones.find(function (zone) { return zone.toLowerCase() === id.toLowerCase(); });
+                    if (listed) {
+                        input.value = listed;
+                        return setError("LiveTvTimeZone", "");
+                    }
+
+                    try {
+                        // Browsers also accept offsets such as +05:00, which are not time zone names.
+                        if (!/^[a-z]/i.test(id)) throw new RangeError();
+                        new Intl.DateTimeFormat("en", { timeZone: id });
+                    } catch (ex) {
+                        return setError("LiveTvTimeZone", "Unknown time zone. Use a name such as America/New_York or Europe/Berlin, or leave this blank.");
+                    }
+
+                    return setError("LiveTvTimeZone", "");
+                }
+
+                function checkChannelOverrides() {
+                    const json = field("ChannelOverridesJson").value.trim();
+                    if (!json) return setError("ChannelOverridesJson", "");
+                    try {
+                        const parsed = JSON.parse(json);
+                        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                            throw new Error("Overrides must be a JSON object keyed by channel number.");
+                        }
+                    } catch (ex) {
+                        return setError("ChannelOverridesJson", "Invalid JSON: " + ex.message);
+                    }
+
+                    return setError("ChannelOverridesJson", "");
+                }
+
+                function hideClipStatus() {
+                    clipCheck++;
+                    clipStatus.hidden = true;
+                }
+
+                // Says what the server finds in the saved folder. Without this, a wrong folder only shows as missing ad breaks.
+                function showClipStatus() {
+                    hideClipStatus();
+                    const check = clipCheck;
+                    ApiClient.getJSON(ApiClient.getUrl("StreamUI/tv/clips")).then(function (status) {
+                        if (check !== clipCheck || !status.isSet) return;
+
+                        let text;
+                        if (!status.isFound) {
+                            text = "Jellyfin can't find or read this folder, so no clips play. If Jellyfin runs in Docker, enter the path inside the container. It often differs from the path on the host.";
+                        } else if (!status.playable) {
+                            text = "This folder has no clips that can play. They must be .mp4, .m4v, .webm or .mov files and fit into the longest ad break.";
+                        } else {
+                            text = "Found " + status.playable + (status.playable === 1 ? " clip" : " clips") + " that can play, " + status.forKids + " of them for the kids channels.";
+                            if (status.wrongLength) text += " Another " + status.wrongLength + " don't fit into the longest ad break.";
+                        }
+
+                        clipStatus.textContent = text;
+                        clipStatus.style.color = status.playable ? "" : "#ff6b6b";
+                        clipStatus.hidden = false;
+                    }).catch(function () {
+                        // Live TV is off, so there is nothing to say about its clips.
+                    });
+                }
+
+                function fail(message) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert({ title: "Stream UI", message: message });
+                }
+
+                timeZones.forEach(function (zone) {
+                    const option = document.createElement("option");
+                    option.value = zone;
+                    page.querySelector("datalist").appendChild(option);
+                });
 
                 page.addEventListener("pageshow", function () {
+                    loaded = false;
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        document.querySelector("#Enabled").checked = config.Enabled !== false;
-                        document.querySelector("#BrandName").value = config.BrandName || "STREAMUI";
-                        document.querySelector("#LogoUrl").value = config.LogoUrl || "";
-                        document.querySelector("#AccentColor").value = config.AccentColor || "#E50914";
-                        document.querySelector("#TrailerSourceMode").value = config.TrailerSourceMode || "Auto";
-                        document.querySelector("#EnableHeroTrailers").checked = config.EnableHeroTrailers !== false;
-                        document.querySelector("#EnableHoverTrailers").checked = config.EnableHoverTrailers !== false;
-                        document.querySelector("#HeroTrailerDelayMs").value = config.HeroTrailerDelayMs || 2200;
-                        document.querySelector("#AutoMuteTrailers").checked = config.AutoMuteTrailers !== false;
-                        document.querySelector("#ShowTop10Row").checked = config.ShowTop10Row !== false;
-                        document.querySelector("#TmdbApiKey").value = config.TmdbApiKey || "";
-                        document.querySelector("#ShowMatchScore").checked = config.ShowMatchScore !== false;
-                        document.querySelector("#ShowRatings").checked = config.ShowRatings !== false;
-                        document.querySelector("#AllowClassicToggle").checked = config.AllowClassicToggle !== false;
-                        document.querySelector("#EnableLiveTvMode").checked = config.EnableLiveTvMode !== false;
-                        document.querySelector("#EnableCommercialBreaks").checked = config.EnableCommercialBreaks !== false;
-                        document.querySelector("#CommercialsFolderPath").value = config.CommercialsFolderPath || "";
-                        document.querySelector("#CommercialBreakSeconds").value = config.CommercialBreakSeconds || 75;
-                        document.querySelector("#MaxVirtualChannels").value = config.MaxVirtualChannels || 75;
-                        document.querySelector("#EnableSeasonalProgramming").checked = config.EnableSeasonalProgramming !== false;
-                        document.querySelector("#ChannelOverridesJson").value = config.ChannelOverridesJson || "";
-                        document.querySelector("#ChannelOverridesError").style.display = "none";
+                        show(config);
+                        setError("LiveTvTimeZone", "");
+                        setError("ChannelOverridesJson", "");
+                        loaded = true;
                         Dashboard.hideLoadingMsg();
+                        showClipStatus();
                     }).catch(function () {
-                        Dashboard.hideLoadingMsg();
+                        fail("The settings could not be loaded. Reload the page to try again.");
                     });
                 });
 
-                document.querySelector("#StreamUiConfigForm").addEventListener("submit", function (e) {
+                field("CommercialsFolderPath").addEventListener("input", hideClipStatus);
+
+                form.addEventListener("submit", function (e) {
                     e.preventDefault();
-                    const rawOverrides = document.querySelector("#ChannelOverridesJson").value.trim();
-                    const errEl = document.querySelector("#ChannelOverridesError");
-                    if (rawOverrides) {
-                        try {
-                            const parsed = JSON.parse(rawOverrides);
-                            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                                throw new Error("Overrides must be a JSON object keyed by channel number.");
-                            }
-                            errEl.style.display = "none";
-                        } catch (ex) {
-                            errEl.textContent = "Invalid JSON: " + (ex && ex.message ? ex.message : ex);
-                            errEl.style.display = "block";
-                            return false;
-                        }
-                    } else {
-                        errEl.style.display = "none";
+
+                    // Saving a form that was never filled in would overwrite every setting with blanks.
+                    if (!loaded) {
+                        fail("The settings have not been loaded yet. Reload the page and try again.");
+                        return;
                     }
+
+                    if (!checkTimeZone() || !checkChannelOverrides()) return;
 
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        config.Enabled = document.querySelector("#Enabled").checked;
-                        config.BrandName = document.querySelector("#BrandName").value.trim() || "STREAMUI";
-                        config.LogoUrl = document.querySelector("#LogoUrl").value.trim();
-                        config.AccentColor = document.querySelector("#AccentColor").value.trim() || "#E50914";
-                        config.TrailerSourceMode = document.querySelector("#TrailerSourceMode").value || "Auto";
-                        config.EnableHeroTrailers = document.querySelector("#EnableHeroTrailers").checked;
-                        config.EnableHoverTrailers = document.querySelector("#EnableHoverTrailers").checked;
-                        config.HeroTrailerDelayMs = parseInt(document.querySelector("#HeroTrailerDelayMs").value, 10) || 2200;
-                        config.AutoMuteTrailers = document.querySelector("#AutoMuteTrailers").checked;
-                        config.ShowTop10Row = document.querySelector("#ShowTop10Row").checked;
-                        config.TmdbApiKey = document.querySelector("#TmdbApiKey").value.trim();
-                        config.ShowMatchScore = document.querySelector("#ShowMatchScore").checked;
-                        config.ShowRatings = document.querySelector("#ShowRatings").checked;
-                        config.AllowClassicToggle = document.querySelector("#AllowClassicToggle").checked;
-                        config.EnableLiveTvMode = document.querySelector("#EnableLiveTvMode").checked;
-                        config.EnableCommercialBreaks = document.querySelector("#EnableCommercialBreaks").checked;
-                        config.CommercialsFolderPath = document.querySelector("#CommercialsFolderPath").value.trim();
-                        config.CommercialBreakSeconds = parseInt(document.querySelector("#CommercialBreakSeconds").value, 10) || 75;
-                        config.MaxVirtualChannels = parseInt(document.querySelector("#MaxVirtualChannels").value, 10) || 75;
-                        config.EnableSeasonalProgramming = document.querySelector("#EnableSeasonalProgramming").checked;
-                        config.ChannelOverridesJson = rawOverrides;
-
-                        return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
-                            Dashboard.processPluginConfigurationUpdateResult(result);
-                        });
+                        return ApiClient.updatePluginConfiguration(pluginId, read(config));
+                    }).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        showClipStatus();
                     }).catch(function () {
-                        Dashboard.hideLoadingMsg();
+                        fail("The settings could not be saved. Check that the server is running and try again.");
                     });
-                    return false;
                 });
             })();
         </script>

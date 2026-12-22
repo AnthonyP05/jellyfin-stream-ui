@@ -2,15 +2,16 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <RootNamespace>Jellyfin.Plugin.StreamUI</RootNamespace>
-    <AssemblyName>Jellyfin.Plugin.StreamUI</AssemblyName>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
-    <Version>2.0.0.0</Version>
+    <Version>2.1.0.0</Version>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!-- The DLL records where its .pdb was built. Release builds record a neutral folder instead of the builder's own;
+       Debug builds keep the real paths so a debugger finds the sources. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <PathMap>$(MSBuildProjectDirectory)=/_/Jellyfin.Plugin.StreamUI</PathMap>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,11 +28,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Configuration\configPage.html" />
-    <EmbeddedResource Include="Web\stream-ui.css" />
-    <EmbeddedResource Include="Web\stream-ui.js" />
-    <EmbeddedResource Include="Web\sat-tv.js" />
-    <EmbeddedResource Include="Web\hls.light.min.js" />
+    <InternalsVisibleTo Include="Jellyfin.Plugin.StreamUI.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Explicit names: without them MSBuild may take the ".min." in a file name for a language code and move the file
+         to a satellite assembly. -->
+    <EmbeddedResource Include="Configuration\configPage.html" LogicalName="Jellyfin.Plugin.StreamUI.Configuration.configPage.html" WithCulture="false" />
+    <EmbeddedResource Include="Web\stream-ui.css" LogicalName="Jellyfin.Plugin.StreamUI.Web.stream-ui.css" WithCulture="false" />
+    <EmbeddedResource Include="Web\stream-ui.js" LogicalName="Jellyfin.Plugin.StreamUI.Web.stream-ui.js" WithCulture="false" />
+    <EmbeddedResource Include="Web\sat-tv.js" LogicalName="Jellyfin.Plugin.StreamUI.Web.sat-tv.js" WithCulture="false" />
+    <EmbeddedResource Include="Web\hls.light.min.js" LogicalName="Jellyfin.Plugin.StreamUI.Web.hls.light.min.js" WithCulture="false" />
   </ItemGroup>
 
 </Project>

@@ -53,7 +53,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool AutoMuteTrailers { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the Top 10 row is shown on the home screen.
+    /// Gets or sets a value indicating whether the Top 10 rows are shown. While false, no charts are fetched and the
+    /// server makes no outbound requests for this plugin.
     /// </summary>
     public bool ShowTop10Row { get; set; } = true;
 
@@ -84,19 +85,50 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool EnableLiveTvMode { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets an optional server directory containing retro 2012-2016 commercial video files (.mp4/.mkv/.webm).
+    /// Gets or sets an optional server directory containing retro 2012-2016 commercial video files (.mp4, .m4v, .webm or .mov).
     /// </summary>
     public string CommercialsFolderPath { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets a value indicating whether commercial / promo breaks are woven between and inside broadcasts.
+    /// Gets or sets the Live TV ad break mode: "Auto" (breaks only when ad clips or local trailer files exist),
+    /// "On" (always; time with nothing to play shows a Station Break card) or "Off".
+    /// </summary>
+    public string CommercialBreakMode { get; set; } = "Auto";
+
+    /// <summary>
+    /// Gets or sets the legacy on/off switch for ad breaks saved by version 2.0. When false, breaks are off
+    /// whatever <see cref="CommercialBreakMode"/> says; the settings page keeps it equal to (mode != "Off").
     /// </summary>
     public bool EnableCommercialBreaks { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the target commercial break duration in seconds (default 75s).
+    /// Gets or sets the break length used by version 2.0. Nothing reads it any more; it is kept so that going back to
+    /// 2.0 finds the saved value.
     /// </summary>
     public int CommercialBreakSeconds { get; set; } = 75;
+
+    /// <summary>
+    /// Gets or sets the longest single Live TV ad break in seconds (30-600, default 180).
+    /// </summary>
+    public int MaxCommercialBreakSeconds { get; set; } = 180;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether viewers get an Ads on/off button in Live TV.
+    /// </summary>
+    public bool AllowViewerAdsToggle { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the time zone the Live TV schedule runs in (an IANA id such as "America/New_York").
+    /// Empty uses the server's time zone.
+    /// </summary>
+    public string LiveTvTimeZone { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the default streaming quality cap in bits per second that each browser applies once whenever
+    /// this value changes. 0 (default) uses Jellyfin's own quality setting and takes back a cap applied earlier.
+    /// Live TV follows it on the server; for 0 see <see cref="Services.LiveVideoQuality"/>.
+    /// </summary>
+    public int DefaultMaxStreamingBitrate { get; set; }
 
     /// <summary>
     /// Gets or sets the maximum number of auto-generated themed and 24/7 channels (default 75).
@@ -114,4 +146,25 @@ public class PluginConfiguration : BasePluginConfiguration
     /// and preferredStudios so admins can customize channel branding locally in Jellyfin Dashboard settings.
     /// </summary>
     public string ChannelOverridesJson { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the effective ad break mode: "Auto", "On" or "Off". Unknown values count as "Auto",
+    /// and the legacy <see cref="EnableCommercialBreaks"/> switch set to false forces "Off".
+    /// </summary>
+    /// <returns>The effective mode.</returns>
+    public string GetEffectiveCommercialBreakMode()
+    {
+        if (!EnableCommercialBreaks || string.Equals(CommercialBreakMode, "Off", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Off";
+        }
+
+        return string.Equals(CommercialBreakMode, "On", StringComparison.OrdinalIgnoreCase) ? "On" : "Auto";
+    }
+
+    /// <summary>
+    /// Gets <see cref="MaxCommercialBreakSeconds"/> clamped to 30-600 seconds.
+    /// </summary>
+    /// <returns>The longest allowed break in seconds.</returns>
+    public int GetMaxCommercialBreakSeconds() => Math.Clamp(MaxCommercialBreakSeconds, 30, 600);
 }

@@ -5,68 +5,64 @@
    ========================================================================== */
 
 :root {
-    --nf-bg: #141414;
-    --nf-bg-elevated: #181818;
-    --nf-bg-card: #1f1f1f;
-    --nf-bg-hover: #2a2a2a;
-    --nf-accent: #e50914;
-    --nf-accent-hover: #f6121d;
-    --nf-explore: #54b9c5;
-    --nf-green: #46d369;
-    --nf-gold: #f5c518;
-    --nf-text: #ffffff;
-    --nf-text-secondary: #d2d2d2;
-    --nf-text-muted: #999999;
-    --nf-border: rgba(255, 255, 255, 0.14);
-    --nf-nav-height: 68px;
-    --nf-side-pad: 4%;
-    --nf-card-radius: 4px;
-    --nf-modal-radius: 6px;
-    --nf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-    --nf-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
-    --nf-font: 'Helvetica Neue', 'Segoe UI', Roboto, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
-    --nf-z-shell: 9000;
-    --nf-z-nav: 9100;
-    --nf-z-hover: 9220;
-    --nf-z-modal: 9400;
-    --nf-z-curtain: 9600;
-    --nf-z-nextep: 9700;
+    --sui-bg: #141414;
+    --sui-bg-elevated: #181818;
+    --sui-bg-card: #1f1f1f;
+    --sui-accent: #e50914;
+    --sui-explore: #54b9c5;
+    --sui-green: #46d369;
+    --sui-gold: #f5c518;
+    --sui-text: #ffffff;
+    --sui-text-secondary: #d2d2d2;
+    --sui-text-muted: #999999;
+    --sui-nav-height: 68px;
+    --sui-side-pad: 4%;
+    --sui-card-radius: 4px;
+    --sui-modal-radius: 6px;
+    --sui-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --sui-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
+    --sui-font: 'Helvetica Neue', 'Segoe UI', Roboto, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+    --sui-z-shell: 9000;
+    --sui-z-nav: 9100;
+    --sui-z-hover: 9220;
+    --sui-z-modal: 9400;
+    --sui-z-curtain: 9600;
+    --sui-z-nextep: 9700;
 }
 
 /* Lock Jellyfin chrome cleanly ONLY while Stream UI shell is active */
-html.nf-active,
-body.nf-active {
-    background-color: var(--nf-bg) !important;
+html.sui-active,
+body.sui-active {
+    background-color: var(--sui-bg) !important;
     overflow: hidden !important;
     scrollbar-width: none;
-    -ms-overflow-style: none;
 }
 
-body.nf-active #reactRoot {
+body.sui-active #reactRoot {
     visibility: hidden !important;
     pointer-events: none !important;
     height: 0 !important;
     overflow: hidden !important;
 }
 
-body.nf-modal-open {
+body.sui-modal-open {
     overflow: hidden !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
-    body.nf-modal-open #nf-root {
+    body.sui-modal-open #sui-root {
         overflow-y: hidden !important;
     }
 }
 
-body.nf-modal-open #nf-main,
-body.nf-modal-open #nf-navbar,
-body.nf-modal-open #nf-bottom-nav {
+body.sui-modal-open #sui-main,
+body.sui-modal-open #sui-navbar,
+body.sui-modal-open #sui-bottom-nav {
     pointer-events: none !important;
 }
 
 /* Floating return pill when user temporarily switches to Classic Jellyfin */
-#nf-classic-return-btn {
+#sui-classic-return-btn {
     position: fixed;
     right: 18px;
     bottom: calc(18px + env(safe-area-inset-bottom, 0px));
@@ -79,67 +75,65 @@ body.nf-modal-open #nf-bottom-nav {
     border-radius: 999px;
     background: rgba(20, 20, 20, 0.92);
     color: #fff;
-    font-family: var(--nf-font);
+    font-family: var(--sui-font);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-    transition: transform 0.2s var(--nf-ease-out), background-color 0.2s ease, border-color 0.2s ease;
+    transition: transform 0.2s var(--sui-ease-out), background-color 0.2s ease, border-color 0.2s ease;
 }
 
-#nf-classic-return-btn:hover {
-    background: var(--nf-accent);
-    border-color: var(--nf-accent);
+#sui-classic-return-btn:hover {
+    background: var(--sui-accent);
+    border-color: var(--sui-accent);
     transform: translateY(-2px);
 }
 
 /* Main Shell Container */
-#nf-root {
+#sui-root {
     position: fixed;
     inset: 0;
-    z-index: var(--nf-z-shell);
-    background-color: var(--nf-bg);
-    color: var(--nf-text);
-    font-family: var(--nf-font);
+    z-index: var(--sui-z-shell);
+    background-color: var(--sui-bg);
+    color: var(--sui-text);
+    font-family: var(--sui-font);
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    -ms-overflow-style: none;
     box-sizing: border-box;
     line-height: 1.4;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
 }
 
-#nf-root::-webkit-scrollbar,
-#nf-modal-backdrop::-webkit-scrollbar,
-#nf-explore-backdrop::-webkit-scrollbar,
-html.nf-active::-webkit-scrollbar,
-body.nf-active::-webkit-scrollbar {
+#sui-root::-webkit-scrollbar,
+#sui-modal-backdrop::-webkit-scrollbar,
+#sui-explore-backdrop::-webkit-scrollbar,
+html.sui-active::-webkit-scrollbar,
+body.sui-active::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
 }
 
-#nf-modal-backdrop,
-#nf-explore-backdrop {
+#sui-modal-backdrop,
+#sui-explore-backdrop {
     scrollbar-width: none;
-    -ms-overflow-style: none;
 }
 
-#nf-root *,
-#nf-root *::before,
-#nf-root *::after {
+#sui-root *,
+#sui-root *::before,
+#sui-root *::after {
     box-sizing: border-box;
 }
 
-#nf-root button {
+#sui-root button {
     font-family: inherit;
     color: inherit;
 }
 
-#nf-root img {
+#sui-root img {
     user-select: none;
     -webkit-user-drag: none;
 }
@@ -147,35 +141,34 @@ body.nf-active::-webkit-scrollbar {
 /* ==========================================================================
    Top Navigation Bar (Fade-to-Solid Behavior)
    ========================================================================== */
-.nf-navbar {
+.sui-navbar {
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
-    z-index: var(--nf-z-nav);
+    z-index: var(--sui-z-nav);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: calc(var(--nf-nav-height) + env(safe-area-inset-top, 0px));
-    padding: env(safe-area-inset-top, 0px) var(--nf-side-pad) 0;
+    height: calc(var(--sui-nav-height) + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) var(--sui-side-pad) 0;
     background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 10%, rgba(0, 0, 0, 0));
-    background-color: transparent;
     transition: background-color 0.4s ease, box-shadow 0.4s ease;
 }
 
-.nf-navbar.scrolled {
+.sui-navbar.scrolled {
     background-color: rgb(20, 20, 20);
     box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
 }
 
-.nf-nav-left {
+.sui-nav-left {
     display: flex;
     align-items: center;
     gap: 26px;
     min-width: 0;
 }
 
-.nf-brand {
+.sui-brand {
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -187,28 +180,28 @@ body.nf-active::-webkit-scrollbar {
     transition: opacity 0.2s ease;
 }
 
-.nf-brand:hover {
+.sui-brand:hover {
     opacity: 0.9;
 }
 
-.nf-brand-wordmark {
+.sui-brand-wordmark {
     font-size: 25px;
     font-weight: 900;
     letter-spacing: 1.4px;
-    color: var(--nf-accent);
+    color: var(--sui-accent);
     text-transform: uppercase;
     text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
     line-height: 1;
 }
 
-.nf-brand-logo-img {
+.sui-brand-logo-img {
     height: 28px;
     max-width: 155px;
     object-fit: contain;
     display: block;
 }
 
-.nf-nav-links {
+.sui-nav-links {
     display: flex;
     align-items: center;
     gap: 18px;
@@ -217,7 +210,7 @@ body.nf-active::-webkit-scrollbar {
     padding: 0;
 }
 
-.nf-nav-link {
+.sui-nav-link {
     background: none;
     border: none;
     padding: 6px 2px;
@@ -232,27 +225,32 @@ body.nf-active::-webkit-scrollbar {
     gap: 4px;
 }
 
-.nf-nav-link:hover {
+.sui-nav-link:hover {
     color: #b3b3b3;
 }
 
-.nf-nav-link.active {
+.sui-nav-link.active {
     color: #ffffff;
     font-weight: 700;
     cursor: default;
 }
 
-.nf-nav-right {
+.sui-nav-right {
     display: flex;
     align-items: center;
     gap: 14px;
     flex-shrink: 0;
 }
 
+.sui-cat-label {
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /* 3-Column Categories Popover */
-.nf-categories-menu {
+.sui-categories-menu {
     left: 0;
-    right: auto;
     width: 620px;
     max-width: 92vw;
     padding: 16px 20px;
@@ -261,13 +259,13 @@ body.nf-active::-webkit-scrollbar {
     border-radius: 3px;
 }
 
-.nf-categories-grid {
+.sui-categories-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px 18px;
 }
 
-.nf-cat-pop-btn {
+.sui-cat-pop-btn {
     background: none;
     border: none;
     padding: 5px 4px;
@@ -282,37 +280,37 @@ body.nf-active::-webkit-scrollbar {
     transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.nf-cat-pop-btn:hover {
+.sui-cat-pop-btn:hover {
     color: #fff;
     text-decoration: underline;
     background: rgba(255, 255, 255, 0.06);
 }
 
-.nf-cat-pop-btn.active {
+.sui-cat-pop-btn.active {
     color: #fff;
     font-weight: 700;
 }
 
 /* Expandable Search Box */
-.nf-search-wrap {
+.sui-search-wrap {
     display: flex;
     align-items: center;
     border: 1px solid transparent;
     border-radius: 2px;
     background: transparent;
-    transition: width 0.28s var(--nf-ease-out), background-color 0.22s ease, border-color 0.22s ease;
+    transition: width 0.28s var(--sui-ease-out), background-color 0.22s ease, border-color 0.22s ease;
     height: 34px;
     overflow: hidden;
 }
 
-.nf-search-wrap.open {
+.sui-search-wrap.open {
     width: 265px;
     background: rgba(0, 0, 0, 0.85);
     border-color: rgba(255, 255, 255, 0.85);
     padding-right: 6px;
 }
 
-.nf-icon-btn {
+.sui-icon-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -327,11 +325,11 @@ body.nf-active::-webkit-scrollbar {
     transition: background-color 0.18s ease, transform 0.15s ease;
 }
 
-.nf-icon-btn:hover {
+.sui-icon-btn:hover {
     background: rgba(255, 255, 255, 0.12);
 }
 
-.nf-search-input {
+.sui-search-input {
     width: 0;
     opacity: 0;
     border: none;
@@ -342,13 +340,13 @@ body.nf-active::-webkit-scrollbar {
     transition: width 0.25s ease, opacity 0.2s ease;
 }
 
-.nf-search-wrap.open .nf-search-input {
+.sui-search-wrap.open .sui-search-input {
     width: 100%;
     opacity: 1;
     padding: 0 6px;
 }
 
-.nf-search-clear {
+.sui-search-clear {
     display: none;
     background: none;
     border: none;
@@ -359,16 +357,16 @@ body.nf-active::-webkit-scrollbar {
     line-height: 1;
 }
 
-.nf-search-wrap.open.has-query .nf-search-clear {
+.sui-search-wrap.open.has-query .sui-search-clear {
     display: inline-flex;
 }
 
 /* Notifications & Profile Dropdowns */
-.nf-dropdown-wrap {
+.sui-dropdown-wrap {
     position: relative;
 }
 
-.nf-notif-badge {
+.sui-notif-badge {
     position: absolute;
     top: 3px;
     right: 3px;
@@ -376,7 +374,7 @@ body.nf-active::-webkit-scrollbar {
     height: 16px;
     padding: 0 4px;
     border-radius: 999px;
-    background: var(--nf-accent);
+    background: var(--sui-accent);
     color: #fff;
     font-size: 10px;
     font-weight: 700;
@@ -386,7 +384,7 @@ body.nf-active::-webkit-scrollbar {
     pointer-events: none;
 }
 
-.nf-avatar-btn {
+.sui-avatar-btn {
     display: inline-flex;
     align-items: center;
     gap: 7px;
@@ -396,11 +394,11 @@ body.nf-active::-webkit-scrollbar {
     cursor: pointer;
 }
 
-.nf-avatar {
+.sui-avatar {
     width: 32px;
     height: 32px;
     border-radius: 4px;
-    background: linear-gradient(135deg, #e50914 0%, #b0060f 100%);
+    background: linear-gradient(135deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.23) 100%), var(--sui-accent);
     color: #fff;
     font-weight: 800;
     font-size: 14px;
@@ -412,26 +410,26 @@ body.nf-active::-webkit-scrollbar {
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
-.nf-avatar img {
+.sui-avatar img {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-.nf-caret {
+.sui-caret {
     width: 0;
     height: 0;
     border-left: 5px solid transparent;
     border-right: 5px solid transparent;
     border-top: 5px solid #fff;
-    transition: transform 0.25s var(--nf-ease-out);
+    transition: transform 0.25s var(--sui-ease-out);
 }
 
-.nf-dropdown-wrap.open .nf-caret {
+.sui-dropdown-wrap.open .sui-caret {
     transform: rotate(180deg);
 }
 
-.nf-dropdown-menu {
+.sui-dropdown-menu {
     position: absolute;
     top: calc(100% + 12px);
     right: 0;
@@ -445,35 +443,35 @@ body.nf-active::-webkit-scrollbar {
     visibility: hidden;
     transform: translateY(-6px);
     pointer-events: none;
-    transition: opacity 0.18s ease, transform 0.18s var(--nf-ease-out), visibility 0s linear 0.18s;
+    transition: opacity 0.18s ease, transform 0.18s var(--sui-ease-out), visibility 0s linear 0.18s;
     z-index: 9300;
 }
 
-.nf-dropdown-wrap.open .nf-dropdown-menu {
+.sui-dropdown-wrap.open .sui-dropdown-menu {
     opacity: 1;
     visibility: visible;
     transform: translateY(0);
     pointer-events: auto;
-    transition: opacity 0.18s ease, transform 0.18s var(--nf-ease-out), visibility 0s linear 0s;
+    transition: opacity 0.18s ease, transform 0.18s var(--sui-ease-out), visibility 0s linear 0s;
 }
 
-.nf-dropdown-header {
+.sui-dropdown-header {
     padding: 10px 15px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.12);
     font-size: 12px;
-    color: var(--nf-text-muted);
+    color: var(--sui-text-muted);
     display: flex;
     align-items: center;
     gap: 10px;
 }
 
-.nf-dropdown-header strong {
+.sui-dropdown-header strong {
     color: #fff;
     display: block;
     font-size: 13.5px;
 }
 
-.nf-dropdown-item {
+.sui-dropdown-item {
     width: 100%;
     display: flex;
     align-items: center;
@@ -488,20 +486,20 @@ body.nf-active::-webkit-scrollbar {
     transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.nf-dropdown-item:hover {
+.sui-dropdown-item:hover {
     background: rgba(255, 255, 255, 0.08);
     color: #fff;
     text-decoration: underline;
 }
 
-.nf-dropdown-divider {
+.sui-dropdown-divider {
     height: 1px;
     background: rgba(255, 255, 255, 0.12);
     margin: 5px 0;
 }
 
 /* Notifications Panel */
-.nf-notif-menu {
+.sui-notif-menu {
     width: 356px;
     max-width: 92vw;
     max-height: 430px;
@@ -510,7 +508,7 @@ body.nf-active::-webkit-scrollbar {
     border-top: 2px solid #e5e5e5;
 }
 
-.nf-notif-item {
+.sui-notif-item {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -524,11 +522,11 @@ body.nf-active::-webkit-scrollbar {
     transition: background-color 0.16s ease;
 }
 
-.nf-notif-item:hover {
+.sui-notif-item:hover {
     background: rgba(255, 255, 255, 0.08);
 }
 
-.nf-notif-thumb {
+.sui-notif-thumb {
     width: 100px;
     height: 56px;
     border-radius: 4px;
@@ -537,18 +535,18 @@ body.nf-active::-webkit-scrollbar {
     flex-shrink: 0;
 }
 
-.nf-notif-info {
+.sui-notif-info {
     min-width: 0;
     flex: 1;
 }
 
-.nf-notif-label {
+.sui-notif-label {
     font-size: 11px;
     color: #b3b3b3;
     font-weight: 500;
 }
 
-.nf-notif-title {
+.sui-notif-title {
     font-size: 14px;
     font-weight: 600;
     color: #fff;
@@ -557,20 +555,20 @@ body.nf-active::-webkit-scrollbar {
     text-overflow: ellipsis;
 }
 
-.nf-notif-meta {
+.sui-notif-meta {
     font-size: 12px;
-    color: var(--nf-text-muted);
+    color: var(--sui-text-muted);
     margin-top: 2px;
 }
 
-.nf-bottom-nav {
+.sui-bottom-nav {
     display: none;
 }
 
 /* ==========================================================================
    Hero Billboard (Trailer Collapse & Logo Scale Animation)
    ========================================================================== */
-.nf-hero {
+.sui-hero {
     position: relative;
     width: 100%;
     height: 82vh;
@@ -580,16 +578,16 @@ body.nf-active::-webkit-scrollbar {
     overflow: hidden;
     display: flex;
     align-items: flex-end;
-    animation: nfHeroFade 0.45s ease;
+    animation: suiHeroFade 0.45s ease;
 }
 
-.nf-hero-media {
+.sui-hero-media {
     position: absolute;
     inset: 0;
     overflow: hidden;
 }
 
-.nf-hero-backdrop {
+.sui-hero-backdrop {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -597,10 +595,9 @@ body.nf-active::-webkit-scrollbar {
     object-fit: cover;
     object-position: center 20%;
     transition: opacity 0.85s ease;
-    transform-origin: center center;
 }
 
-.nf-hero-trailer-layer {
+.sui-hero-trailer-layer {
     position: absolute;
     inset: 0;
     opacity: 0;
@@ -610,17 +607,17 @@ body.nf-active::-webkit-scrollbar {
     background: #000;
 }
 
-.nf-hero-trailer-layer.playing {
+.sui-hero-trailer-layer.playing {
     opacity: 1;
 }
 
-.nf-hero-trailer-video {
+.sui-hero-trailer-video {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-.nf-hero-trailer-iframe {
+.sui-hero-trailer-iframe {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -632,14 +629,14 @@ body.nf-active::-webkit-scrollbar {
 }
 
 /* Multi-Layer Hero Vignette */
-.nf-hero-vignette-left {
+.sui-hero-vignette-left {
     position: absolute;
     inset: 0;
     background: linear-gradient(77deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.35) 36%, rgba(0, 0, 0, 0) 68%);
     pointer-events: none;
 }
 
-.nf-hero-vignette-bottom {
+.sui-hero-vignette-bottom {
     position: absolute;
     left: 0;
     right: 0;
@@ -649,22 +646,22 @@ body.nf-active::-webkit-scrollbar {
     pointer-events: none;
 }
 
-.nf-hero-content {
+.sui-hero-content {
     position: relative;
     z-index: 5;
     width: 100%;
-    padding: 0 var(--nf-side-pad) 128px;
+    padding: 0 var(--sui-side-pad) 128px;
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
     gap: 24px;
 }
 
-.nf-hero-info {
+.sui-hero-info {
     max-width: 560px;
 }
 
-.nf-hero-kicker {
+.sui-hero-kicker {
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -677,28 +674,26 @@ body.nf-active::-webkit-scrollbar {
     text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
 }
 
-.nf-hero-logo-wrap {
+.sui-hero-logo-wrap {
     transform-origin: left bottom;
-    transition: transform 0.85s var(--nf-ease-smooth);
+    transition: transform 0.85s var(--sui-ease-smooth);
 }
 
 /* Trailer Mode: Logo smoothly scales down & synopsis collapses! */
-.nf-hero.trailer-playing .nf-hero-logo-wrap {
+.sui-hero.trailer-playing .sui-hero-logo-wrap {
     transform: scale(0.76);
 }
 
-.nf-hero-logo {
+.sui-hero-logo {
     max-width: 440px;
     max-height: 145px;
-    width: auto;
-    height: auto;
     object-fit: contain;
     display: block;
     margin-bottom: 14px;
     filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.82));
 }
 
-.nf-hero-title {
+.sui-hero-title {
     margin: 0 0 14px;
     font-size: clamp(32px, 4.4vw, 56px);
     font-weight: 900;
@@ -708,21 +703,20 @@ body.nf-active::-webkit-scrollbar {
     text-shadow: 0 4px 20px rgba(0, 0, 0, 0.85);
 }
 
-.nf-hero-collapsible {
+.sui-hero-collapsible {
     max-height: 170px;
-    opacity: 1;
     overflow: hidden;
-    transition: max-height 0.72s var(--nf-ease-smooth), opacity 0.55s ease, margin-bottom 0.72s ease;
+    transition: max-height 0.72s var(--sui-ease-smooth), opacity 0.55s ease, margin-bottom 0.72s ease;
     margin-bottom: 20px;
 }
 
-.nf-hero.trailer-playing .nf-hero-collapsible {
+.sui-hero.trailer-playing .sui-hero-collapsible {
     max-height: 0;
     opacity: 0;
     margin-bottom: 6px;
 }
 
-.nf-meta-row {
+.sui-meta-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -734,12 +728,12 @@ body.nf-active::-webkit-scrollbar {
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
-.nf-match {
-    color: var(--nf-green);
+.sui-match {
+    color: var(--sui-green);
     font-weight: 700;
 }
 
-.nf-badge {
+.sui-badge {
     display: inline-flex;
     align-items: center;
     padding: 0 6px;
@@ -752,22 +746,22 @@ body.nf-active::-webkit-scrollbar {
     background: rgba(0, 0, 0, 0.25);
 }
 
-.nf-badge-hd {
+.sui-badge-hd {
     font-size: 10.5px;
     padding: 0 5px;
     border-color: rgba(255, 255, 255, 0.48);
     letter-spacing: 0.4px;
 }
 
-.nf-rating-star {
+.sui-rating-star {
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    color: var(--nf-gold);
+    color: var(--sui-gold);
     font-weight: 700;
 }
 
-.nf-rating-critic {
+.sui-rating-critic {
     display: inline-flex;
     align-items: center;
     gap: 3px;
@@ -775,7 +769,7 @@ body.nf-active::-webkit-scrollbar {
     font-weight: 700;
 }
 
-.nf-hero-overview {
+.sui-hero-overview {
     margin: 0;
     font-size: 15.5px;
     line-height: 1.44;
@@ -787,14 +781,14 @@ body.nf-active::-webkit-scrollbar {
     overflow: hidden;
 }
 
-.nf-hero-actions {
+.sui-hero-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 11px;
 }
 
-.nf-btn {
+.sui-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -810,29 +804,29 @@ body.nf-active::-webkit-scrollbar {
     white-space: nowrap;
 }
 
-.nf-btn:active {
+.sui-btn:active {
     transform: scale(0.96);
 }
 
-.nf-btn-play {
+.sui-btn-play {
     background: #ffffff;
     color: #000000 !important;
 }
 
-.nf-btn-play:hover {
+.sui-btn-play:hover {
     background: rgba(255, 255, 255, 0.78);
 }
 
-.nf-btn-info {
+.sui-btn-info {
     background: rgba(109, 109, 110, 0.78);
     color: #ffffff;
 }
 
-.nf-btn-info:hover {
+.sui-btn-info:hover {
     background: rgba(109, 109, 110, 0.52);
 }
 
-.nf-btn-circle {
+.sui-btn-circle {
     position: relative;
     width: 42px;
     height: 42px;
@@ -845,39 +839,41 @@ body.nf-active::-webkit-scrollbar {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.15s var(--nf-ease-out);
+    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.15s var(--sui-ease-out);
 }
 
-.nf-btn-circle:hover {
+.sui-btn-circle:hover {
     border-color: #ffffff;
     background: rgba(255, 255, 255, 0.14);
 }
 
-.nf-btn-circle:active {
+.sui-btn-circle:active {
     transform: scale(0.92);
 }
 
-.nf-btn-circle.active {
+.sui-btn-circle.active {
     border-color: #ffffff;
     background: rgba(255, 255, 255, 0.2);
 }
 
-.nf-btn-circle.watched-active {
+.sui-btn-circle.watched-active {
     border-color: #46d369;
     background: rgba(70, 211, 105, 0.18);
     color: #46d369 !important;
 }
 
-.nf-btn-circle.pop {
-    animation: nfSpringPop 0.34s var(--nf-ease-out);
+.sui-btn-circle.pop,
+.sui-ep-watched-btn.pop,
+#sui-hero-list.pop {
+    animation: suiSpringPop 0.34s var(--sui-ease-out);
 }
 
 /* Floating Tooltip above Action Circles */
-.nf-tooltip-btn:hover {
+.sui-tooltip-btn:hover {
     z-index: 30;
 }
 
-.nf-tooltip-btn::after {
+.sui-tooltip-btn::after {
     content: attr(data-tooltip);
     position: absolute;
     bottom: calc(100% + 11px);
@@ -893,11 +889,11 @@ body.nf-active::-webkit-scrollbar {
     pointer-events: none;
     opacity: 0;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
-    transition: opacity 0.15s ease, transform 0.15s var(--nf-ease-out);
+    transition: opacity 0.15s ease, transform 0.15s var(--sui-ease-out);
     z-index: 60;
 }
 
-.nf-tooltip-btn::before {
+.sui-tooltip-btn::before {
     content: '';
     position: absolute;
     bottom: calc(100% + 5px);
@@ -908,24 +904,24 @@ body.nf-active::-webkit-scrollbar {
     border-top: 6px solid #ffffff;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.15s ease, transform 0.15s var(--nf-ease-out);
+    transition: opacity 0.15s ease, transform 0.15s var(--sui-ease-out);
     z-index: 60;
 }
 
-.nf-tooltip-btn:hover::after,
-.nf-tooltip-btn:hover::before {
+.sui-tooltip-btn:hover::after,
+.sui-tooltip-btn:hover::before {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
 }
 
-.nf-hero-right {
+.sui-hero-right {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-right: calc(-1 * var(--nf-side-pad));
+    margin-right: calc(-1 * var(--sui-side-pad));
 }
 
-.nf-hero-trailer-status {
+.sui-hero-trailer-status {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -940,15 +936,15 @@ body.nf-active::-webkit-scrollbar {
     color: #fff;
 }
 
-.nf-live-dot {
+.sui-live-dot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--nf-accent);
-    box-shadow: 0 0 6px rgba(229, 9, 20, 0.85);
+    background: var(--sui-accent);
+    box-shadow: 0 0 6px var(--sui-accent);
 }
 
-.nf-maturity-flag {
+.sui-maturity-flag {
     display: inline-flex;
     align-items: center;
     height: 36px;
@@ -963,7 +959,7 @@ body.nf-active::-webkit-scrollbar {
 }
 
 /* Hero Carousel Switcher */
-.nf-hero-nav-btn {
+.sui-hero-nav-btn {
     position: absolute;
     top: 46%;
     transform: translateY(-50%);
@@ -982,28 +978,28 @@ body.nf-active::-webkit-scrollbar {
     transition: opacity 0.25s ease, background-color 0.2s ease;
 }
 
-.nf-hero:hover .nf-hero-nav-btn {
+.sui-hero:hover .sui-hero-nav-btn {
     opacity: 1;
 }
 
-.nf-hero-nav-btn:hover {
+.sui-hero-nav-btn:hover {
     background: rgba(0, 0, 0, 0.65);
     color: #fff;
 }
 
-.nf-hero-nav-btn.prev { left: 10px; }
-.nf-hero-nav-btn.next { right: 10px; }
+.sui-hero-nav-btn.prev { left: 10px; }
+.sui-hero-nav-btn.next { right: 10px; }
 
-.nf-hero-dots {
+.sui-hero-dots {
     position: absolute;
-    right: var(--nf-side-pad);
+    right: var(--sui-side-pad);
     bottom: 92px;
     z-index: 8;
     display: flex;
     gap: 5px;
 }
 
-.nf-hero-dot {
+.sui-hero-dot {
     width: 14px;
     height: 2.5px;
     border: none;
@@ -1013,7 +1009,7 @@ body.nf-active::-webkit-scrollbar {
     transition: background-color 0.22s ease, width 0.22s ease;
 }
 
-.nf-hero-dot.active {
+.sui-hero-dot.active {
     background: #ffffff;
     width: 24px;
 }
@@ -1021,41 +1017,41 @@ body.nf-active::-webkit-scrollbar {
 /* ==========================================================================
    Main Rows Area (Row Header, Explore All & Page Indicators)
    ========================================================================== */
-.nf-rows-container {
+.sui-rows-container {
     position: relative;
     z-index: 10;
     margin-top: -92px;
     padding-bottom: 88px;
 }
 
-.nf-rows-container.no-hero {
-    margin-top: calc(var(--nf-nav-height) + 26px + env(safe-area-inset-top, 0px));
+.sui-rows-container.no-hero {
+    margin-top: calc(var(--sui-nav-height) + 26px + env(safe-area-inset-top, 0px));
 }
 
-.nf-subpage-header {
+.sui-subpage-header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 0 var(--nf-side-pad) 22px;
+    padding: 0 var(--sui-side-pad) 22px;
 }
 
-.nf-subpage-left {
+.sui-subpage-left {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 18px;
 }
 
-.nf-subpage-title {
+.sui-subpage-title {
     margin: 0;
     font-size: clamp(24px, 2.8vw, 34px);
     font-weight: 700;
     color: #fff;
 }
 
-.nf-genre-select {
+.sui-genre-select {
     background: #000000;
     color: #fff;
     border: 1px solid rgba(255, 255, 255, 0.7);
@@ -1068,29 +1064,29 @@ body.nf-active::-webkit-scrollbar {
     transition: background-color 0.16s ease;
 }
 
-.nf-genre-select:hover {
+.sui-genre-select:hover {
     background: rgba(255, 255, 255, 0.1);
 }
 
-.nf-genre-select option {
+.sui-genre-select option {
     background: #141414;
     color: #fff;
 }
 
-.nf-row {
+.sui-row {
     position: relative;
     margin-bottom: 36px;
 }
 
-.nf-row-header {
+.sui-row-header {
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    padding: 0 var(--nf-side-pad);
+    padding: 0 var(--sui-side-pad);
     margin-bottom: 10px;
 }
 
-.nf-row-title-btn {
+.sui-row-title-btn {
     display: inline-flex;
     align-items: baseline;
     gap: 8px;
@@ -1101,7 +1097,7 @@ body.nf-active::-webkit-scrollbar {
     text-align: left;
 }
 
-.nf-row-title {
+.sui-row-title {
     margin: 0;
     font-size: 19.5px;
     font-weight: 700;
@@ -1110,47 +1106,47 @@ body.nf-active::-webkit-scrollbar {
     transition: color 0.2s ease;
 }
 
-.nf-row-title-btn:hover .nf-row-title {
+.sui-row-title-btn:hover .sui-row-title {
     color: #ffffff;
 }
 
 /* Cyan "Explore All >" Reveal on Row Hover */
-.nf-explore-all {
+.sui-explore-all {
     display: inline-flex;
     align-items: center;
     gap: 3px;
     font-size: 13px;
     font-weight: 700;
-    color: var(--nf-explore);
+    color: var(--sui-explore);
     max-width: 0;
     opacity: 0;
     overflow: hidden;
     white-space: nowrap;
     transform: translateX(-8px);
-    transition: max-width 0.36s var(--nf-ease-out), opacity 0.28s ease, transform 0.32s var(--nf-ease-out);
+    transition: max-width 0.36s var(--sui-ease-out), opacity 0.28s ease, transform 0.32s var(--sui-ease-out);
 }
 
-.nf-row:hover .nf-explore-all,
-.nf-row-title-btn:hover .nf-explore-all {
+.sui-row:hover .sui-explore-all,
+.sui-row-title-btn:hover .sui-explore-all {
     max-width: 120px;
     opacity: 1;
     transform: translateX(0);
 }
 
-.nf-explore-chevron {
+.sui-explore-chevron {
     font-size: 16px;
     line-height: 1;
-    color: var(--nf-explore);
+    color: var(--sui-explore);
     opacity: 0;
     transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-.nf-row:hover .nf-explore-chevron {
+.sui-row:hover .sui-explore-chevron {
     opacity: 1;
 }
 
 /* Top-Right Row Page Indicator Dashes */
-.nf-row-pager {
+.sui-row-pager {
     display: flex;
     align-items: center;
     gap: 2px;
@@ -1159,47 +1155,45 @@ body.nf-active::-webkit-scrollbar {
     padding-bottom: 4px;
 }
 
-.nf-row:hover .nf-row-pager {
+.sui-row:hover .sui-row-pager {
     opacity: 1;
 }
 
-.nf-row-pager-dash {
+.sui-row-pager-dash {
     width: 12px;
     height: 2px;
     background: #4d4d4d;
     transition: background-color 0.2s ease;
 }
 
-.nf-row-pager-dash.active {
+.sui-row-pager-dash.active {
     background: #aaaaaa;
 }
 
-.nf-row-count {
+.sui-row-count {
     font-size: 13px;
     font-weight: 500;
-    color: var(--nf-text-muted);
+    color: var(--sui-text-muted);
 }
 
-.nf-carousel-wrap {
+.sui-carousel-wrap {
     position: relative;
 }
 
-.nf-carousel-track {
+.sui-carousel-track {
     display: flex;
     gap: 8px;
-    padding: 4px var(--nf-side-pad) 10px;
+    padding: 4px var(--sui-side-pad) 10px;
     overflow-x: auto;
-    overflow-y: visible;
     scroll-behavior: smooth;
     scrollbar-width: none;
-    -ms-overflow-style: none;
 }
 
-.nf-carousel-track::-webkit-scrollbar {
+.sui-carousel-track::-webkit-scrollbar {
     display: none;
 }
 
-.nf-paddle {
+.sui-paddle {
     position: absolute;
     top: 4px;
     bottom: 10px;
@@ -1218,46 +1212,46 @@ body.nf-active::-webkit-scrollbar {
     transition: opacity 0.22s ease, background-color 0.2s ease;
 }
 
-.nf-carousel-wrap:hover .nf-paddle {
+.sui-carousel-wrap:hover .sui-paddle {
     opacity: 1;
 }
 
-.nf-paddle:hover {
+.sui-paddle:hover {
     background: rgba(20, 20, 20, 0.8);
 }
 
-.nf-paddle svg {
-    transition: transform 0.18s var(--nf-ease-out);
+.sui-paddle svg {
+    transition: transform 0.18s var(--sui-ease-out);
 }
 
-.nf-paddle:hover svg {
+.sui-paddle:hover svg {
     transform: scale(1.22);
 }
 
-.nf-paddle.left { left: 0; border-radius: 0 4px 4px 0; }
-.nf-paddle.right { right: 0; border-radius: 4px 0 0 4px; }
+.sui-paddle.left { left: 0; border-radius: 0 4px 4px 0; }
+.sui-paddle.right { right: 0; border-radius: 4px 0 0 4px; }
 
 /* Standard Landscape Card (4px corners, clean art) */
-.nf-card {
+.sui-card {
     position: relative;
     flex: 0 0 auto;
     width: 244px;
-    border-radius: var(--nf-card-radius);
+    border-radius: var(--sui-card-radius);
     overflow: hidden;
-    background: var(--nf-bg-card);
+    background: var(--sui-bg-card);
     cursor: pointer;
-    transition: transform 0.24s var(--nf-ease-out), box-shadow 0.24s ease;
+    transition: transform 0.24s var(--sui-ease-out), box-shadow 0.24s ease;
 }
 
-.nf-card:hover {
+.sui-card:hover {
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.58);
 }
 
-.nf-card:active {
+.sui-card:active {
     transform: scale(0.97);
 }
 
-.nf-card-thumb-wrap {
+.sui-card-thumb-wrap {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
@@ -1265,14 +1259,14 @@ body.nf-active::-webkit-scrollbar {
     overflow: hidden;
 }
 
-.nf-card-img {
+.sui-card-img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
 }
 
-.nf-card-gradient {
+.sui-card-gradient {
     position: absolute;
     inset: 0;
     background: linear-gradient(180deg, rgba(0, 0, 0, 0) 48%, rgba(0, 0, 0, 0.72) 100%);
@@ -1280,7 +1274,7 @@ body.nf-active::-webkit-scrollbar {
 }
 
 /* Crisp Stylized Monogram Emblem */
-.nf-card-ribbon {
+.sui-card-ribbon {
     position: absolute;
     top: 7px;
     left: 8px;
@@ -1293,14 +1287,14 @@ body.nf-active::-webkit-scrollbar {
     pointer-events: none;
 }
 
-.nf-card-recent-badge {
+.sui-card-recent-badge {
     position: absolute;
     left: 50%;
     bottom: 0;
     transform: translateX(-50%);
     padding: 3px 9px 2px;
     border-radius: 2px 2px 0 0;
-    background: var(--nf-accent);
+    background: var(--sui-accent);
     color: #fff;
     font-size: 10.5px;
     font-weight: 700;
@@ -1309,7 +1303,7 @@ body.nf-active::-webkit-scrollbar {
     box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.6);
 }
 
-.nf-card-overlay-title {
+.sui-card-overlay-title {
     position: absolute;
     left: 10px;
     right: 10px;
@@ -1323,7 +1317,7 @@ body.nf-active::-webkit-scrollbar {
     text-overflow: ellipsis;
 }
 
-.nf-card-overlay-logo {
+.sui-card-overlay-logo {
     position: absolute;
     left: 10px;
     bottom: 10px;
@@ -1333,26 +1327,26 @@ body.nf-active::-webkit-scrollbar {
     filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.92));
 }
 
-.nf-card.has-recent-badge .nf-card-overlay-logo {
+.sui-card.has-recent-badge .sui-card-overlay-logo {
     bottom: 28px;
 }
 
-.nf-card.has-recent-badge .nf-card-overlay-title {
+.sui-card.has-recent-badge .sui-card-overlay-title {
     bottom: 28px;
 }
 
 /* Continue Watching Cards (Progress Bar + Up Next + Remove) */
-.nf-cw-card {
+.sui-cw-card {
     background: transparent;
     overflow: visible;
 }
 
-.nf-cw-card .nf-card-thumb-wrap {
-    border-radius: var(--nf-card-radius);
+.sui-cw-card .sui-card-thumb-wrap {
+    border-radius: var(--sui-card-radius);
     overflow: hidden;
 }
 
-.nf-cw-upnext-pill {
+.sui-cw-upnext-pill {
     position: absolute;
     top: 8px;
     right: 8px;
@@ -1367,7 +1361,7 @@ body.nf-active::-webkit-scrollbar {
     text-transform: uppercase;
 }
 
-.nf-cw-progress-bar-outer {
+.sui-cw-progress-bar-outer {
     width: 78%;
     height: 3px;
     margin: 9px auto 4px;
@@ -1376,30 +1370,29 @@ body.nf-active::-webkit-scrollbar {
     overflow: hidden;
 }
 
-.nf-progress-track {
+.sui-progress-track {
     position: relative;
     width: 100%;
     height: 3px;
     background: rgba(255, 255, 255, 0.25);
 }
 
-.nf-progress-fill {
+.sui-progress-fill {
     height: 100%;
-    background: var(--nf-accent);
-    transition: width 0.3s ease;
+    background: var(--sui-accent);
 }
 
-.nf-cw-footer {
+.sui-cw-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
     padding: 2px 4px 2px;
     font-size: 12px;
-    color: var(--nf-text-muted);
+    color: var(--sui-text-muted);
 }
 
-.nf-cw-meta {
+.sui-cw-meta {
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -1407,14 +1400,14 @@ body.nf-active::-webkit-scrollbar {
     color: #bcbcbc;
 }
 
-.nf-cw-mini-actions {
+.sui-cw-mini-actions {
     display: inline-flex;
     align-items: center;
     gap: 2px;
     flex-shrink: 0;
 }
 
-.nf-cw-mini-btn {
+.sui-cw-mini-btn {
     width: 24px;
     height: 24px;
     border: none;
@@ -1428,12 +1421,12 @@ body.nf-active::-webkit-scrollbar {
     transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.nf-cw-mini-btn:hover {
+.sui-cw-mini-btn:hover {
     color: #fff;
     background: rgba(255, 255, 255, 0.14);
 }
 
-.nf-cw-play-badge {
+.sui-cw-play-badge {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -1451,11 +1444,11 @@ body.nf-active::-webkit-scrollbar {
     cursor: pointer;
     z-index: 5;
     padding: 0;
-    transition: opacity 0.2s ease, transform 0.22s var(--nf-ease-out), background-color 0.2s ease;
+    transition: opacity 0.2s ease, transform 0.22s var(--sui-ease-out), background-color 0.2s ease;
 }
 
 @media (hover: none), (max-width: 860px) {
-    .nf-cw-play-badge {
+    .sui-cw-play-badge {
         opacity: 0.92;
         width: 40px;
         height: 40px;
@@ -1463,18 +1456,25 @@ body.nf-active::-webkit-scrollbar {
     }
 }
 
-.nf-cw-card:hover .nf-cw-play-badge {
+.sui-cw-card:hover .sui-cw-play-badge {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
 }
 
-.nf-cw-card .nf-cw-play-badge:hover {
-    background: rgba(229, 9, 20, 0.92);
-    border-color: var(--nf-accent);
+.sui-cw-card .sui-cw-play-badge:hover {
+    background: var(--sui-accent);
+    border-color: var(--sui-accent);
+}
+
+/* With a mouse the hover card, which has a play button of its own, covers this one right away (as in isDesktopPointer) */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+    .sui-cw-play-badge {
+        display: none;
+    }
 }
 
 /* Top 10 Ranked Cards (Outlined SVG Numbers + 4px Poster) */
-.nf-top10-card {
+.sui-top10-card {
     position: relative;
     flex: 0 0 auto;
     width: 222px;
@@ -1482,15 +1482,15 @@ body.nf-active::-webkit-scrollbar {
     display: flex;
     align-items: center;
     cursor: pointer;
-    transition: transform 0.24s var(--nf-ease-out);
+    transition: transform 0.24s var(--sui-ease-out);
 }
 
-.nf-top10-card:hover {
+.sui-top10-card:hover {
     transform: scale(1.04);
     z-index: 4;
 }
 
-.nf-top10-rank-svg {
+.sui-top10-rank-svg {
     width: 96px;
     height: 196px;
     flex-shrink: 0;
@@ -1499,11 +1499,11 @@ body.nf-active::-webkit-scrollbar {
     overflow: visible;
 }
 
-.nf-top10-poster-wrap {
+.sui-top10-poster-wrap {
     position: relative;
     width: 134px;
     height: 196px;
-    border-radius: var(--nf-card-radius);
+    border-radius: var(--sui-card-radius);
     overflow: hidden;
     background: #202020;
     z-index: 2;
@@ -1511,7 +1511,7 @@ body.nf-active::-webkit-scrollbar {
     flex-shrink: 0;
 }
 
-.nf-top10-poster {
+.sui-top10-poster {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -1519,63 +1519,65 @@ body.nf-active::-webkit-scrollbar {
 }
 
 /* Grid View (My List, Search, Explore All Category) */
-.nf-grid {
+.sui-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 24px 10px;
-    padding: 0 var(--nf-side-pad);
+    padding: 0 var(--sui-side-pad);
 }
 
-.nf-grid .nf-card {
+.sui-grid .sui-card {
     width: 100%;
 }
 
-.nf-empty-state {
-    padding: 72px var(--nf-side-pad);
+.sui-empty-state {
+    padding: 72px var(--sui-side-pad);
     text-align: center;
-    color: var(--nf-text-muted);
+    color: var(--sui-text-muted);
 }
 
-.nf-empty-state h3 {
+.sui-empty-state h3 {
     margin: 0 0 8px;
     font-size: 22px;
     color: #fff;
 }
 
+.sui-empty-state .sui-btn {
+    margin-top: 16px;
+}
+
 /* ==========================================================================
    Floating Hover Mini-Modal (Smooth Expand & Collapse)
    ========================================================================== */
-#nf-hover-portal {
+#sui-hover-portal {
     position: absolute;
-    z-index: var(--nf-z-hover);
+    z-index: var(--sui-z-hover);
     width: 344px;
-    border-radius: var(--nf-modal-radius);
-    overflow: visible;
-    background: var(--nf-bg-elevated);
+    border-radius: var(--sui-modal-radius);
+    background: var(--sui-bg-elevated);
     box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85), 0 2px 10px rgba(0, 0, 0, 0.55);
     pointer-events: none;
     opacity: 0;
     transform: translate3d(0, 0, 0) scale(0.78);
-    transform-origin: center center;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
     transition: opacity 0.18s ease-out, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     display: none;
 }
 
-#nf-hover-portal.mounted {
+#sui-hover-portal.mounted {
     display: block;
     contain: layout style;
     will-change: transform, opacity;
 }
 
-#nf-hover-portal.visible {
+#sui-hover-portal.visible {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
     pointer-events: auto;
 }
 
-.nf-hover-media {
+.sui-hover-media {
     position: relative;
     z-index: 1;
     isolation: isolate;
@@ -1583,18 +1585,18 @@ body.nf-active::-webkit-scrollbar {
     aspect-ratio: 16 / 9;
     background: #000;
     overflow: hidden;
-    border-radius: var(--nf-modal-radius) var(--nf-modal-radius) 0 0;
+    border-radius: var(--sui-modal-radius) var(--sui-modal-radius) 0 0;
     cursor: pointer;
 }
 
-.nf-hover-media img.nf-hover-still {
+.sui-hover-media img.sui-hover-still {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
 }
 
-.nf-hover-media-gradient {
+.sui-hover-media-gradient {
     position: absolute;
     inset: 0;
     background: linear-gradient(180deg, transparent 52%, rgba(24, 24, 24, 0.92) 100%);
@@ -1602,7 +1604,7 @@ body.nf-active::-webkit-scrollbar {
     z-index: 2;
 }
 
-.nf-hover-media-logo {
+.sui-hover-media-logo {
     position: absolute;
     left: 14px;
     bottom: 10px;
@@ -1614,7 +1616,7 @@ body.nf-active::-webkit-scrollbar {
     pointer-events: none;
 }
 
-.nf-hover-media-title {
+.sui-hover-media-title {
     position: absolute;
     left: 14px;
     right: 52px;
@@ -1630,7 +1632,7 @@ body.nf-active::-webkit-scrollbar {
     pointer-events: none;
 }
 
-.nf-hover-trailer {
+.sui-hover-trailer {
     position: absolute;
     inset: 0;
     opacity: 0;
@@ -1640,17 +1642,17 @@ body.nf-active::-webkit-scrollbar {
     z-index: 1;
 }
 
-.nf-hover-trailer.playing {
+.sui-hover-trailer.playing {
     opacity: 1;
 }
 
-.nf-hover-trailer video {
+.sui-hover-trailer video {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-.nf-hover-trailer iframe {
+.sui-hover-trailer iframe {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -1661,7 +1663,7 @@ body.nf-active::-webkit-scrollbar {
     pointer-events: none;
 }
 
-.nf-hover-mute {
+.sui-hover-mute {
     position: absolute;
     right: 12px;
     bottom: 10px;
@@ -1679,31 +1681,31 @@ body.nf-active::-webkit-scrollbar {
     transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.nf-hover-mute:hover {
+.sui-hover-mute:hover {
     border-color: #fff;
     background: rgba(255, 255, 255, 0.15);
 }
 
-.nf-hover-body {
+.sui-hover-body {
     position: relative;
     z-index: 20;
     padding: 14px 16px 16px;
 }
 
-.nf-hover-actions {
+.sui-hover-actions {
     display: flex;
     align-items: center;
     gap: 8px;
     margin-bottom: 12px;
 }
 
-.nf-hover-actions .nf-btn-circle {
+.sui-hover-actions .sui-btn-circle {
     width: 34px;
     height: 34px;
     border-width: 1.8px;
 }
 
-.nf-hover-play-circle {
+.sui-hover-play-circle {
     position: relative;
     width: 34px;
     height: 34px;
@@ -1718,16 +1720,16 @@ body.nf-active::-webkit-scrollbar {
     transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
-.nf-hover-play-circle:hover {
+.sui-hover-play-circle:hover {
     background: #e6e6e6;
     transform: scale(1.06);
 }
 
-.nf-hover-more-circle {
+.sui-hover-more-circle {
     margin-left: auto;
 }
 
-.nf-hover-progress-wrap {
+.sui-hover-progress-wrap {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -1736,13 +1738,13 @@ body.nf-active::-webkit-scrollbar {
     color: #bcbcbc;
 }
 
-.nf-hover-progress-wrap .nf-progress-track {
+.sui-hover-progress-wrap .sui-progress-track {
     flex: 1;
     border-radius: 2px;
     overflow: hidden;
 }
 
-.nf-hover-title {
+.sui-hover-title {
     font-size: 14.5px;
     font-weight: 700;
     color: #fff;
@@ -1752,7 +1754,7 @@ body.nf-active::-webkit-scrollbar {
     text-overflow: ellipsis;
 }
 
-.nf-hover-ep-sub {
+.sui-hover-ep-sub {
     font-size: 12px;
     font-weight: 600;
     color: #e5e5e5;
@@ -1762,7 +1764,7 @@ body.nf-active::-webkit-scrollbar {
     text-overflow: ellipsis;
 }
 
-.nf-hover-desc {
+.sui-hover-desc {
     margin: 0 0 8px;
     font-size: 12px;
     line-height: 1.4;
@@ -1773,17 +1775,17 @@ body.nf-active::-webkit-scrollbar {
     overflow: hidden;
 }
 
-.nf-hover-meta {
+.sui-hover-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 7px;
     font-size: 12.5px;
     margin-bottom: 8px;
-    color: var(--nf-text-secondary);
+    color: var(--sui-text-secondary);
 }
 
-.nf-hover-genres {
+.sui-hover-genres {
     font-size: 12px;
     color: #e5e5e5;
     display: flex;
@@ -1792,17 +1794,17 @@ body.nf-active::-webkit-scrollbar {
     align-items: center;
 }
 
-.nf-genre-dot {
+.sui-genre-dot {
     color: #646464;
 }
 
 /* ==========================================================================
    Rich Details Modal (Smooth Enter + Smooth Exit + Shimmer Skeleton)
    ========================================================================== */
-#nf-modal-backdrop {
+#sui-modal-backdrop {
     position: fixed;
     inset: 0;
-    z-index: var(--nf-z-modal);
+    z-index: var(--sui-z-modal);
     background: rgba(0, 0, 0, 0.78);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1814,55 +1816,55 @@ body.nf-active::-webkit-scrollbar {
     transition: opacity 0.22s ease;
 }
 
-#nf-modal-backdrop.mounted {
+#sui-modal-backdrop.mounted {
     display: flex;
 }
 
-#nf-modal-backdrop.open {
+#sui-modal-backdrop.open {
     opacity: 1;
 }
 
-#nf-modal-backdrop.nf-instant-open,
-#nf-modal-backdrop.nf-instant-open .nf-modal,
-#nf-modal-backdrop.nf-instant-open .nf-modal-close {
+#sui-modal-backdrop.sui-instant-open,
+#sui-modal-backdrop.sui-instant-open .sui-modal,
+#sui-modal-backdrop.sui-instant-open .sui-modal-close {
     transition: none !important;
 }
 
-.nf-modal {
+.sui-modal {
     position: relative;
     width: 100%;
     max-width: 868px;
-    border-radius: var(--nf-modal-radius);
+    border-radius: var(--sui-modal-radius);
     overflow: hidden;
-    background: var(--nf-bg-elevated);
+    background: var(--sui-bg-elevated);
     box-shadow: 0 24px 72px rgba(0, 0, 0, 0.92);
     color: #fff;
     transform: scale(0.95) translate3d(0, 20px, 0);
     opacity: 0;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
-    transition: transform 0.26s var(--nf-ease-smooth), opacity 0.22s ease;
+    transition: transform 0.26s var(--sui-ease-smooth), opacity 0.22s ease;
 }
 
-#nf-modal-backdrop.open .nf-modal {
+#sui-modal-backdrop.open .sui-modal {
     transform: scale(1) translate3d(0, 0, 0);
     opacity: 1;
 }
 
 /* Touch / Foldable Unfolded / Tablet: avoid scale() texture reallocation flash on Android WebView */
 @media (hover: none), (pointer: coarse), (max-width: 900px) {
-    .nf-modal {
+    .sui-modal {
         transform: translate3d(0, 20px, 0);
         will-change: transform, opacity;
         transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
     }
 
-    #nf-modal-backdrop.open .nf-modal {
+    #sui-modal-backdrop.open .sui-modal {
         transform: translate3d(0, 0, 0);
     }
 }
 
-.nf-modal-close {
+.sui-modal-close {
     position: absolute;
     top: 14px;
     right: 14px;
@@ -1884,20 +1886,20 @@ body.nf-active::-webkit-scrollbar {
     transition: opacity 0.2s ease, background-color 0.16s ease, transform 0.15s ease;
 }
 
-#nf-modal-backdrop.open .nf-modal-close {
+#sui-modal-backdrop.open .sui-modal-close {
     opacity: 1;
 }
 
-#nf-modal-hero-actions {
+#sui-modal-hero-actions {
     min-height: 44px;
 }
 
-.nf-modal-close:hover {
+.sui-modal-close:hover {
     background: #2f2f2f;
     transform: scale(1.06);
 }
 
-.nf-modal-hero {
+.sui-modal-hero {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
@@ -1905,7 +1907,7 @@ body.nf-active::-webkit-scrollbar {
     overflow: hidden;
 }
 
-.nf-modal-hero-img {
+.sui-modal-hero-img {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -1914,33 +1916,29 @@ body.nf-active::-webkit-scrollbar {
     transition: opacity 0.28s ease;
 }
 
-.nf-modal-hero-img.loaded {
+.sui-modal-hero-img.loaded {
     opacity: 1;
 }
 
-.nf-modal-fade-in {
-    animation: nfViewEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+#sui-main.sui-view-enter {
+    animation: suiViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-#nf-main.nf-view-enter {
-    animation: nfViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* Keep Jellyfin's intermediate /details page, header & backdrop invisible on launch & Hardware Back out of /video so classic UI never flashes! */
-body.nf-from-shell {
+/* Keep Jellyfin's intermediate /details page, header & backdrop invisible on launch & Hardware Back out of /video so classic UI never flashes!
+   The class stays on during playback. The player's own header (.osdHeader) has the back button and the title, so it is left alone. */
+body.sui-from-shell {
     background-color: #0c0c0c !important;
 }
 
-body.nf-from-shell #reactRoot .itemDetailPage,
-body.nf-from-shell #reactRoot [data-type="itemdetails"],
-body.nf-from-shell .skinHeader,
-body.nf-from-shell .backdropContainer,
-body.nf-from-shell .backgroundContainer {
+body.sui-from-shell #reactRoot .itemDetailPage,
+body.sui-from-shell .skinHeader:not(.osdHeader),
+body.sui-from-shell .backdropContainer,
+body.sui-from-shell .backgroundContainer {
     opacity: 0 !important;
     pointer-events: none !important;
 }
 
-.nf-modal-trailer-layer {
+.sui-modal-trailer-layer {
     position: absolute;
     inset: 0;
     opacity: 0;
@@ -1950,17 +1948,17 @@ body.nf-from-shell .backgroundContainer {
     pointer-events: none;
 }
 
-.nf-modal-trailer-layer.playing {
+.sui-modal-trailer-layer.playing {
     opacity: 1;
 }
 
-.nf-modal-trailer-layer video {
+.sui-modal-trailer-layer video {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-.nf-modal-trailer-layer iframe {
+.sui-modal-trailer-layer iframe {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -1971,14 +1969,14 @@ body.nf-from-shell .backgroundContainer {
     pointer-events: none;
 }
 
-.nf-modal-hero-gradient {
+.sui-modal-hero-gradient {
     position: absolute;
     inset: 0;
     background: linear-gradient(0deg, #181818 0%, rgba(24, 24, 24, 0.72) 22%, rgba(24, 24, 24, 0) 56%);
     pointer-events: none;
 }
 
-.nf-modal-hero-overlay {
+.sui-modal-hero-overlay {
     position: absolute;
     left: 40px;
     right: 40px;
@@ -1990,7 +1988,7 @@ body.nf-from-shell .backgroundContainer {
     gap: 16px;
 }
 
-.nf-modal-logo {
+.sui-modal-logo {
     max-width: 340px;
     max-height: 98px;
     object-fit: contain;
@@ -1999,39 +1997,39 @@ body.nf-from-shell .backgroundContainer {
     filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.85));
 }
 
-.nf-modal-title {
+.sui-modal-title {
     margin: 0 0 14px;
     font-size: clamp(24px, 3vw, 38px);
     font-weight: 900;
     text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
 }
 
-.nf-modal-body {
+.sui-modal-body {
     padding: 8px 40px 42px;
 }
 
-.nf-modal-grid {
+.sui-modal-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
     gap: 30px;
     margin-bottom: 30px;
 }
 
-.nf-modal-tagline {
+.sui-modal-tagline {
     font-size: 14px;
     font-style: italic;
-    color: var(--nf-text-muted);
+    color: var(--sui-text-muted);
     margin: 0 0 8px;
 }
 
-.nf-modal-overview {
+.sui-modal-overview {
     margin: 10px 0 0;
     font-size: 14.5px;
     line-height: 1.56;
     color: #ececec;
 }
 
-.nf-modal-facts {
+.sui-modal-facts {
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -2040,7 +2038,7 @@ body.nf-from-shell .backgroundContainer {
 }
 
 /* Audio & Subtitle Track Selector inside Show / Movie View */
-.nf-track-bar {
+.sui-track-bar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -2051,14 +2049,14 @@ body.nf-from-shell .backgroundContainer {
     border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.nf-track-group {
+.sui-track-group {
     display: flex;
     flex-direction: column;
     gap: 5px;
     min-width: 0;
 }
 
-.nf-track-label {
+.sui-track-label {
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.6px;
@@ -2066,7 +2064,7 @@ body.nf-from-shell .backgroundContainer {
     color: #9e9e9e;
 }
 
-.nf-track-select {
+.sui-track-select {
     width: 100%;
     min-width: 0;
     padding: 8px 10px;
@@ -2080,24 +2078,24 @@ body.nf-from-shell .backgroundContainer {
     text-overflow: ellipsis;
 }
 
-.nf-track-select:focus {
+.sui-track-select:focus {
     outline: none;
-    border-color: var(--nf-accent);
+    border-color: var(--sui-accent);
 }
 
 @media (max-width: 599px) {
-    .nf-track-bar {
+    .sui-track-bar {
         grid-template-columns: 1fr;
         gap: 9px;
         padding: 10px 12px;
     }
 }
 
-.nf-fact-label {
+.sui-fact-label {
     color: #777777;
 }
 
-.nf-fact-link {
+.sui-fact-link {
     background: none;
     border: none;
     padding: 0;
@@ -2106,27 +2104,27 @@ body.nf-from-shell .backgroundContainer {
     font-size: inherit;
 }
 
-.nf-fact-link:hover {
+.sui-fact-link:hover {
     text-decoration: underline;
     color: #fff;
 }
 
 /* Shimmer Skeleton inside Modal */
-.nf-shimmer-block {
+.sui-shimmer-block {
     border-radius: 4px;
     background: linear-gradient(90deg, #222 25%, #2e2e2e 50%, #222 75%);
     background-size: 200% 100%;
-    animation: nfShimmer 1.3s ease-in-out infinite;
+    animation: suiShimmer 1.3s ease-in-out infinite;
 }
 
 /* Modal Sections: Episodes, Trailers & More, More Like This */
-.nf-modal-section {
+.sui-modal-section {
     margin-top: 28px;
     padding-top: 24px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-.nf-modal-section-head {
+.sui-modal-section-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2134,18 +2132,18 @@ body.nf-from-shell .backgroundContainer {
     margin-bottom: 16px;
 }
 
-.nf-modal-section-title {
+.sui-modal-section-title {
     margin: 0;
     font-size: 20px;
     font-weight: 700;
 }
 
-.nf-episode-list {
+.sui-episode-list {
     display: flex;
     flex-direction: column;
 }
 
-.nf-episode-row {
+.sui-episode-row {
     display: grid;
     grid-template-columns: 34px 144px minmax(0, 1fr);
     align-items: center;
@@ -2157,22 +2155,22 @@ body.nf-from-shell .backgroundContainer {
     transition: background-color 0.16s ease;
 }
 
-.nf-episode-row:hover {
+.sui-episode-row:hover {
     background: #2b2b2b;
 }
 
-.nf-episode-row.current-upnext {
+.sui-episode-row.current-upnext {
     background: rgba(255, 255, 255, 0.05);
 }
 
-.nf-episode-num {
+.sui-episode-num {
     font-size: 20px;
     font-weight: 500;
     color: #d2d2d2;
     text-align: center;
 }
 
-.nf-episode-thumb-wrap {
+.sui-episode-thumb-wrap {
     position: relative;
     width: 144px;
     aspect-ratio: 16 / 9;
@@ -2181,13 +2179,13 @@ body.nf-from-shell .backgroundContainer {
     background: #252525;
 }
 
-.nf-episode-thumb {
+.sui-episode-thumb {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-.nf-episode-play-icon {
+.sui-episode-play-icon {
     position: absolute;
     inset: 0;
     display: flex;
@@ -2198,7 +2196,7 @@ body.nf-from-shell .backgroundContainer {
     transition: opacity 0.18s ease;
 }
 
-.nf-episode-play-ring {
+.sui-episode-play-ring {
     width: 38px;
     height: 38px;
     border-radius: 50%;
@@ -2209,11 +2207,11 @@ body.nf-from-shell .backgroundContainer {
     justify-content: center;
 }
 
-.nf-episode-row:hover .nf-episode-play-icon {
+.sui-episode-row:hover .sui-episode-play-icon {
     opacity: 1;
 }
 
-.nf-episode-head {
+.sui-episode-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2221,14 +2219,14 @@ body.nf-from-shell .backgroundContainer {
     margin-bottom: 4px;
 }
 
-.nf-episode-head-right {
+.sui-episode-head-right {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     flex-shrink: 0;
 }
 
-.nf-ep-watched-btn {
+.sui-ep-watched-btn {
     width: 28px;
     height: 28px;
     border-radius: 50%;
@@ -2243,41 +2241,41 @@ body.nf-from-shell .backgroundContainer {
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
-.nf-ep-watched-btn:hover {
+.sui-ep-watched-btn:hover {
     border-color: #fff;
     color: #fff;
     background: rgba(255, 255, 255, 0.14);
 }
 
-.nf-ep-watched-btn.watched-active {
+.sui-ep-watched-btn.watched-active {
     border-color: #46d369;
     background: rgba(70, 211, 105, 0.18);
     color: #46d369;
 }
 
-.nf-episode-submeta {
+.sui-episode-submeta {
     font-size: 11.5px;
     color: #9f9f9f;
     margin-bottom: 4px;
 }
 
-.nf-episode-row.is-watched .nf-episode-num {
+.sui-episode-row.is-watched .sui-episode-num {
     color: #46d369;
 }
 
-.nf-episode-name {
+.sui-episode-name {
     font-size: 15px;
     font-weight: 700;
     color: #fff;
 }
 
-.nf-episode-runtime {
+.sui-episode-runtime {
     font-size: 13px;
     color: #b3b3b3;
     flex-shrink: 0;
 }
 
-.nf-episode-desc {
+.sui-episode-desc {
     margin: 0;
     font-size: 13px;
     line-height: 1.44;
@@ -2289,13 +2287,13 @@ body.nf-from-shell .backgroundContainer {
 }
 
 /* Trailers Strip inside Modal */
-.nf-trailers-grid {
+.sui-trailers-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 12px;
 }
 
-.nf-trailer-chip {
+.sui-trailer-chip {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -2309,28 +2307,28 @@ body.nf-from-shell .backgroundContainer {
     transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
-.nf-trailer-chip:hover,
-.nf-trailer-chip.active {
+.sui-trailer-chip:hover,
+.sui-trailer-chip.active {
     background: #2f2f2f;
-    border-color: var(--nf-accent);
+    border-color: var(--sui-accent);
 }
 
-.nf-trailer-chip-badge {
+.sui-trailer-chip-badge {
     font-size: 10px;
     font-weight: 800;
     text-transform: uppercase;
     padding: 2px 6px;
     border-radius: 3px;
-    background: var(--nf-accent);
+    background: var(--sui-accent);
     color: #fff;
     flex-shrink: 0;
 }
 
-.nf-trailer-chip-badge.yt {
+.sui-trailer-chip-badge.yt {
     background: #c4302b;
 }
 
-.nf-trailer-chip-name {
+.sui-trailer-chip-name {
     font-size: 13px;
     font-weight: 600;
     overflow: hidden;
@@ -2339,53 +2337,53 @@ body.nf-from-shell .backgroundContainer {
 }
 
 /* More Like This Grid */
-.nf-similar-grid {
+.sui-similar-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
 }
 
-.nf-similar-card {
+.sui-similar-card {
     border-radius: 4px;
     overflow: hidden;
     background: #2f2f2f;
     cursor: pointer;
-    transition: transform 0.2s var(--nf-ease-out), background-color 0.18s ease;
+    transition: transform 0.2s var(--sui-ease-out), background-color 0.18s ease;
 }
 
-.nf-similar-card:hover {
+.sui-similar-card:hover {
     transform: translateY(-2px);
     background: #383838;
 }
 
-.nf-similar-thumb-wrap {
+.sui-similar-thumb-wrap {
     position: relative;
     aspect-ratio: 16 / 9;
     background: #1a1a1a;
     overflow: hidden;
 }
 
-.nf-similar-thumb {
+.sui-similar-thumb {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-.nf-similar-body {
+.sui-similar-body {
     padding: 12px 13px 15px;
 }
 
-.nf-similar-meta {
+.sui-similar-meta {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
     margin-bottom: 7px;
     font-size: 12px;
-    color: var(--nf-text-secondary);
+    color: var(--sui-text-secondary);
 }
 
-.nf-similar-title {
+.sui-similar-title {
     font-size: 14px;
     font-weight: 700;
     color: #fff;
@@ -2395,7 +2393,7 @@ body.nf-from-shell .backgroundContainer {
     text-overflow: ellipsis;
 }
 
-.nf-similar-desc {
+.sui-similar-desc {
     margin: 0;
     font-size: 12.5px;
     line-height: 1.44;
@@ -2409,7 +2407,7 @@ body.nf-from-shell .backgroundContainer {
 /* ==========================================================================
    Explore All Category Overlay Modal
    ========================================================================== */
-#nf-explore-backdrop {
+#sui-explore-backdrop {
     position: fixed;
     inset: 0;
     z-index: 9380;
@@ -2424,28 +2422,28 @@ body.nf-from-shell .backgroundContainer {
     transition: opacity 0.22s ease;
 }
 
-#nf-explore-backdrop.mounted { display: flex; }
-#nf-explore-backdrop.open { opacity: 1; }
+#sui-explore-backdrop.mounted { display: flex; }
+#sui-explore-backdrop.open { opacity: 1; }
 
-.nf-explore-modal {
+.sui-explore-modal {
     position: relative;
     width: 100%;
     max-width: 1080px;
-    border-radius: var(--nf-modal-radius);
-    background: var(--nf-bg-elevated);
+    border-radius: var(--sui-modal-radius);
+    background: var(--sui-bg-elevated);
     padding: 36px 36px 44px;
     box-shadow: 0 24px 72px rgba(0, 0, 0, 0.92);
     transform: scale(0.95) translateY(18px);
     opacity: 0;
-    transition: transform 0.25s var(--nf-ease-smooth), opacity 0.22s ease;
+    transition: transform 0.25s var(--sui-ease-smooth), opacity 0.22s ease;
 }
 
-#nf-explore-backdrop.open .nf-explore-modal {
+#sui-explore-backdrop.open .sui-explore-modal {
     transform: scale(1) translateY(0);
     opacity: 1;
 }
 
-.nf-explore-head {
+.sui-explore-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -2455,13 +2453,13 @@ body.nf-from-shell .backgroundContainer {
     margin-bottom: 24px;
 }
 
-.nf-explore-title {
+.sui-explore-title {
     margin: 0;
     font-size: clamp(22px, 3vw, 32px);
     font-weight: 800;
 }
 
-.nf-explore-modal .nf-grid {
+.sui-explore-modal .sui-grid {
     padding: 0;
     grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
 }
@@ -2469,11 +2467,11 @@ body.nf-from-shell .backgroundContainer {
 /* ==========================================================================
    In-Player "Next Episode" Countdown Overlay (Renders over #/video!)
    ========================================================================== */
-#nf-nextep-overlay {
+#sui-nextep-overlay {
     position: fixed;
     right: 32px;
     bottom: calc(92px + env(safe-area-inset-bottom, 0px));
-    z-index: var(--nf-z-nextep);
+    z-index: var(--sui-z-nextep);
     width: 390px;
     max-width: calc(100vw - 32px);
     border-radius: 6px;
@@ -2482,31 +2480,31 @@ body.nf-from-shell .backgroundContainer {
     box-shadow: 0 20px 54px rgba(0, 0, 0, 0.88);
     overflow: hidden;
     color: #fff;
-    font-family: var(--nf-font);
+    font-family: var(--sui-font);
     opacity: 0;
     transform: translateY(18px) scale(0.97);
     pointer-events: none;
-    transition: opacity 0.3s ease, transform 0.32s var(--nf-ease-out);
+    transition: opacity 0.3s ease, transform 0.32s var(--sui-ease-out);
     display: none;
 }
 
-#nf-nextep-overlay.mounted {
+#sui-nextep-overlay.mounted {
     display: block;
 }
 
-#nf-nextep-overlay.visible {
+#sui-nextep-overlay.visible {
     opacity: 1;
     transform: translateY(0) scale(1);
     pointer-events: auto;
 }
 
-.nf-nextep-top {
+.sui-nextep-top {
     display: flex;
     gap: 12px;
     padding: 14px 14px 10px;
 }
 
-.nf-nextep-thumb {
+.sui-nextep-thumb {
     width: 128px;
     aspect-ratio: 16 / 9;
     border-radius: 4px;
@@ -2515,21 +2513,21 @@ body.nf-from-shell .backgroundContainer {
     flex-shrink: 0;
 }
 
-.nf-nextep-meta {
+.sui-nextep-meta {
     min-width: 0;
     flex: 1;
 }
 
-.nf-nextep-kicker {
+.sui-nextep-kicker {
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 1px;
     text-transform: uppercase;
-    color: var(--nf-accent);
+    color: var(--sui-accent);
     margin-bottom: 3px;
 }
 
-.nf-nextep-title {
+.sui-nextep-title {
     font-size: 15px;
     font-weight: 700;
     color: #fff;
@@ -2539,7 +2537,7 @@ body.nf-from-shell .backgroundContainer {
     text-overflow: ellipsis;
 }
 
-.nf-nextep-desc {
+.sui-nextep-desc {
     margin: 0;
     font-size: 12px;
     line-height: 1.4;
@@ -2550,7 +2548,7 @@ body.nf-from-shell .backgroundContainer {
     overflow: hidden;
 }
 
-.nf-nextep-actions {
+.sui-nextep-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -2558,7 +2556,7 @@ body.nf-from-shell .backgroundContainer {
     padding: 8px 14px 14px;
 }
 
-.nf-nextep-credits-btn {
+.sui-nextep-credits-btn {
     height: 38px;
     padding: 0 14px;
     border-radius: 4px;
@@ -2571,12 +2569,12 @@ body.nf-from-shell .backgroundContainer {
     transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
-.nf-nextep-credits-btn:hover {
+.sui-nextep-credits-btn:hover {
     background: rgba(255, 255, 255, 0.18);
     border-color: #fff;
 }
 
-.nf-nextep-play-btn {
+.sui-nextep-play-btn {
     position: relative;
     overflow: hidden;
     height: 38px;
@@ -2593,7 +2591,7 @@ body.nf-from-shell .backgroundContainer {
     cursor: pointer;
 }
 
-.nf-nextep-play-fill {
+.sui-nextep-play-fill {
     position: absolute;
     inset: 0;
     width: 0%;
@@ -2602,7 +2600,7 @@ body.nf-from-shell .backgroundContainer {
     transition: width 0.1s linear;
 }
 
-.nf-nextep-play-label {
+.sui-nextep-play-label {
     position: relative;
     z-index: 1;
     display: inline-flex;
@@ -2613,7 +2611,7 @@ body.nf-from-shell .backgroundContainer {
 /* ==========================================================================
    Mobile Category Sheet Overlay
    ========================================================================== */
-#nf-category-sheet {
+#sui-category-sheet {
     position: fixed;
     inset: 0;
     z-index: 9450;
@@ -2627,10 +2625,10 @@ body.nf-from-shell .backgroundContainer {
     transition: opacity 0.22s ease;
 }
 
-#nf-category-sheet.mounted { display: flex; }
-#nf-category-sheet.open { opacity: 1; }
+#sui-category-sheet.mounted { display: flex; }
+#sui-category-sheet.open { opacity: 1; }
 
-.nf-cat-list {
+.sui-cat-list {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -2638,7 +2636,7 @@ body.nf-from-shell .backgroundContainer {
     margin: auto 0;
 }
 
-.nf-cat-item {
+.sui-cat-item {
     background: none;
     border: none;
     color: rgba(255, 255, 255, 0.72);
@@ -2649,14 +2647,14 @@ body.nf-from-shell .backgroundContainer {
     transition: color 0.15s ease, transform 0.15s ease;
 }
 
-.nf-cat-item.active,
-.nf-cat-item:hover {
+.sui-cat-item.active,
+.sui-cat-item:hover {
     color: #fff;
     font-weight: 800;
     transform: scale(1.04);
 }
 
-.nf-cat-close {
+.sui-cat-close {
     margin-top: 24px;
     width: 48px;
     height: 48px;
@@ -2675,7 +2673,7 @@ body.nf-from-shell .backgroundContainer {
 /* ==========================================================================
    Loading Skeleton, Playback Curtain & Toast
    ========================================================================== */
-.nf-loading-screen {
+.sui-loading-screen {
     min-height: 85vh;
     display: flex;
     flex-direction: column;
@@ -2684,19 +2682,30 @@ body.nf-from-shell .backgroundContainer {
     gap: 16px;
 }
 
-.nf-spinner {
+.sui-spinner {
+    position: relative;
     width: 44px;
     height: 44px;
-    border: 4px solid rgba(229, 9, 20, 0.24);
-    border-top-color: var(--nf-accent);
+    border: 4px solid transparent;
+    border-top-color: var(--sui-accent);
     border-radius: 50%;
-    animation: nfSpin 0.8s linear infinite;
+    animation: suiSpin 0.8s linear infinite;
 }
 
-#nf-play-curtain {
+/* The faint full ring */
+.sui-spinner::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border: 4px solid var(--sui-accent);
+    border-radius: 50%;
+    opacity: 0.24;
+}
+
+#sui-play-curtain {
     position: fixed;
     inset: 0;
-    z-index: var(--nf-z-curtain);
+    z-index: var(--sui-z-curtain);
     background: #0c0c0c;
     display: none;
     flex-direction: column;
@@ -2704,14 +2713,20 @@ body.nf-from-shell .backgroundContainer {
     justify-content: center;
     gap: 14px;
     color: #fff;
-    font-family: var(--nf-font);
+    font-family: var(--sui-font);
 }
 
-#nf-play-curtain.visible {
+#sui-play-curtain.visible {
     display: flex;
 }
 
-#nf-toast {
+/* Jellyfin's own loading spinner lies above everything, right on top of ours */
+body.sui-active .docspinner,
+body:has(#sui-play-curtain.visible) .docspinner {
+    visibility: hidden;
+}
+
+#sui-toast {
     position: fixed;
     left: 50%;
     bottom: calc(28px + env(safe-area-inset-bottom, 0px));
@@ -2727,50 +2742,78 @@ body.nf-from-shell .backgroundContainer {
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.22s ease, transform 0.22s var(--nf-ease-out);
+    transition: opacity 0.22s ease, transform 0.22s var(--sui-ease-out);
 }
 
-#nf-toast.visible {
+#sui-toast.visible {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
 }
 
+/* Narrow windows, where the links don't fit next to the open search field */
+@media (max-width: 1299px) {
+    /* The links scroll sideways instead of running into the search button */
+    .sui-nav-links { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+    .sui-nav-links::-webkit-scrollbar { display: none; }
+    .sui-nav-links > li { flex-shrink: 0; }
+    /* Fixed, so that the scrolling list doesn't cut it off and all of it is on the screen */
+    .sui-categories-menu {
+        position: fixed;
+        top: calc(var(--sui-nav-height) + env(safe-area-inset-top, 0px));
+        left: auto;
+        right: var(--sui-side-pad);
+    }
+    .sui-search-wrap.open { width: 215px; }
+}
+
 /* ==========================================================================
-   Tablet / Foldable Unfolded (600px - 1023px)
+   Tablet / Foldable Unfolded (<= 1023px; also applies on phones, refined below)
    ========================================================================== */
 @media (max-width: 1023px) {
     :root {
-        --nf-nav-height: 60px;
-        --nf-side-pad: 20px;
+        --sui-nav-height: 60px;
+        --sui-side-pad: 20px;
     }
 
-    .nf-nav-left { gap: 14px; }
-    .nf-brand-wordmark { font-size: 21px; }
-    .nf-nav-links { gap: 11px; }
-    .nf-nav-link { font-size: 12.5px; }
-    .nf-search-wrap.open { width: 185px; }
+    .sui-nav-left { gap: 14px; }
+    .sui-brand-wordmark { font-size: 21px; }
+    .sui-nav-links { gap: 11px; }
+    .sui-nav-link { font-size: 12.5px; }
+    .sui-categories-menu {
+        left: var(--sui-side-pad);
+        width: auto;
+        max-width: 620px;
+    }
+    .sui-search-wrap.open { width: 185px; }
 
-    .nf-hero {
+    .sui-hero {
         height: 64vh;
         min-height: 440px;
     }
 
-    .nf-hero-content { padding-bottom: 94px; }
-    .nf-hero-logo { max-width: 290px; max-height: 98px; }
-    .nf-hero-overview { font-size: 14.5px; }
-    .nf-maturity-flag { padding: 0 20px 0 12px; font-size: 13.5px; }
-    .nf-hero-dots { bottom: 58px; }
+    .sui-hero-content { padding-bottom: 94px; }
+    .sui-hero-logo { max-width: 290px; max-height: 98px; }
+    .sui-hero-overview { font-size: 14.5px; }
+    .sui-maturity-flag { padding: 0 20px 0 12px; font-size: 13.5px; }
+    .sui-hero-dots { bottom: 58px; }
 
-    .nf-rows-container { margin-top: -50px; }
-    .nf-card { width: 208px; }
-    .nf-paddle,
-    .nf-row-pager { display: none; }
+    .sui-rows-container { margin-top: -50px; }
+    .sui-card { width: 208px; }
+    .sui-paddle,
+    .sui-row-pager { display: none; }
 
-    .nf-modal-grid { grid-template-columns: 1fr; gap: 18px; }
-    .nf-modal-hero-overlay { left: 22px; right: 22px; bottom: 16px; }
-    .nf-modal-body { padding: 8px 22px 32px; }
-    .nf-similar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .nf-explore-modal { padding: 24px 20px 32px; }
+    .sui-modal-grid { grid-template-columns: 1fr; gap: 18px; }
+    .sui-modal-hero-overlay { left: 22px; right: 22px; bottom: 16px; }
+    .sui-modal-body { padding: 8px 22px 32px; }
+    .sui-similar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sui-explore-modal { padding: 24px 20px 32px; }
+}
+
+/* Small tablets: room for all links next to the search button */
+@media (min-width: 600px) and (max-width: 860px) {
+    .sui-nav-left,
+    .sui-nav-right { gap: 10px; }
+    .sui-nav-links { gap: 6px; }
 }
 
 /* ==========================================================================
@@ -2778,15 +2821,15 @@ body.nf-from-shell .backgroundContainer {
    ========================================================================== */
 @media (max-width: 599px) {
     :root {
-        --nf-nav-height: 54px;
-        --nf-side-pad: 14px;
+        --sui-nav-height: 54px;
+        --sui-side-pad: 14px;
     }
 
-    .nf-nav-links { display: none; }
-    .nf-brand-wordmark { font-size: 20px; letter-spacing: 1px; }
-    .nf-nav-right { gap: 8px; }
+    .sui-nav-links { display: none; }
+    .sui-brand-wordmark { font-size: 20px; letter-spacing: 1px; }
+    .sui-nav-right { gap: 8px; }
 
-    .nf-search-wrap.open {
+    .sui-search-wrap.open {
         position: fixed;
         top: calc(9px + env(safe-area-inset-top, 0px));
         left: 12px;
@@ -2796,16 +2839,16 @@ body.nf-from-shell .backgroundContainer {
         background: #141414;
     }
 
-    .nf-hero {
+    .sui-hero {
         height: auto;
         min-height: 0;
         max-height: none;
-        padding: calc(var(--nf-nav-height) + env(safe-area-inset-top, 0px) + 6px) var(--nf-side-pad) 14px;
+        padding: calc(var(--sui-nav-height) + env(safe-area-inset-top, 0px) + 6px) var(--sui-side-pad) 14px;
         background: transparent;
         display: block;
     }
 
-    .nf-hero-mobile-card {
+    .sui-hero-mobile-card {
         position: relative;
         width: 100%;
         aspect-ratio: 2 / 2.72;
@@ -2820,7 +2863,7 @@ body.nf-from-shell .backgroundContainer {
         transition: transform 0.16s ease;
     }
 
-    .nf-hero-mobile-glow {
+    .sui-hero-mobile-glow {
         position: absolute;
         top: -100px;
         left: -20%;
@@ -2834,15 +2877,14 @@ body.nf-from-shell .backgroundContainer {
         z-index: 0;
     }
 
-    .nf-hero-mobile-card .nf-hero-media { border-radius: 14px; }
-    .nf-hero-mobile-card .nf-hero-backdrop { object-position: center top; }
-    .nf-hero-mobile-card .nf-hero-vignette-left { display: none; }
-    .nf-hero-mobile-card .nf-hero-vignette-bottom {
+    .sui-hero-mobile-card .sui-hero-media { border-radius: 14px; }
+    .sui-hero-mobile-card .sui-hero-backdrop { object-position: center top; }
+    .sui-hero-mobile-card .sui-hero-vignette-bottom {
         height: 62%;
         background: linear-gradient(180deg, transparent 0%, rgba(12, 12, 12, 0.76) 56%, rgba(12, 12, 12, 0.96) 100%);
     }
 
-    .nf-hero-mobile-card .nf-hero-content {
+    .sui-hero-mobile-card .sui-hero-content {
         padding: 18px 14px 14px;
         flex-direction: column;
         align-items: center;
@@ -2850,7 +2892,7 @@ body.nf-from-shell .backgroundContainer {
         gap: 8px;
     }
 
-    .nf-hero-mobile-card .nf-hero-info {
+    .sui-hero-mobile-card .sui-hero-info {
         width: 100%;
         max-width: 100%;
         display: flex;
@@ -2858,22 +2900,21 @@ body.nf-from-shell .backgroundContainer {
         align-items: center;
     }
 
-    .nf-hero-mobile-card .nf-hero-logo { max-width: 72%; max-height: 66px; margin-bottom: 8px; }
-    .nf-hero-mobile-card .nf-hero-title { font-size: 25px; margin-bottom: 6px; }
-    .nf-hero-mobile-card .nf-meta-row { justify-content: center; font-size: 12px; gap: 7px; margin-bottom: 7px; }
-    .nf-hero-mobile-card .nf-hero-overview { display: none; }
-    .nf-hero-mobile-genres { font-size: 12px; color: #e2e2e2; margin-bottom: 12px; font-weight: 500; }
+    .sui-hero-mobile-card .sui-hero-logo { max-width: 72%; max-height: 66px; margin-bottom: 8px; }
+    .sui-hero-mobile-card .sui-hero-title { font-size: 25px; margin-bottom: 6px; }
+    .sui-hero-mobile-card .sui-meta-row { justify-content: center; font-size: 12px; gap: 7px; margin-bottom: 7px; }
+    .sui-hero-mobile-genres { font-size: 12px; color: #e2e2e2; margin-bottom: 12px; font-weight: 500; }
 
-    .nf-hero-mobile-card .nf-hero-actions {
+    .sui-hero-mobile-card .sui-hero-actions {
         width: 100%;
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 10px;
     }
 
-    .nf-hero-mobile-card .nf-btn { height: 40px; padding: 0 10px; font-size: 14px; width: 100%; }
+    .sui-hero-mobile-card .sui-btn { height: 40px; padding: 0 10px; font-size: 14px; width: 100%; }
 
-    .nf-hero-mobile-trailer-btn {
+    .sui-hero-mobile-trailer-btn {
         position: absolute;
         top: 12px;
         right: 12px;
@@ -2888,77 +2929,73 @@ body.nf-from-shell .backgroundContainer {
         color: #fff;
         font-size: 11.5px;
         font-weight: 700;
+        -webkit-backdrop-filter: blur(8px);
         backdrop-filter: blur(8px);
         cursor: pointer;
     }
 
-    .nf-hero-right,
-    .nf-hero-nav-btn,
-    .nf-hero-dots {
+    .sui-hero-right,
+    .sui-hero-nav-btn,
+    .sui-hero-dots {
         display: none;
     }
 
-    .nf-row-title-btn {
+    .sui-row-title-btn {
         width: 100%;
         justify-content: space-between;
     }
 
-    .nf-explore-all {
-        display: inline-flex;
+    .sui-explore-all {
         opacity: 0.9;
         max-width: none;
         transform: none;
         font-size: 12px;
         margin-left: auto;
         color: #54b9c5;
-        white-space: nowrap;
     }
 
-    .nf-explore-chevron {
+    .sui-explore-chevron {
         display: inline-flex;
         opacity: 0.9;
         color: #54b9c5;
     }
 
-    .nf-rows-container {
+    .sui-rows-container {
         margin-top: 8px;
         padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
     }
 
-    .nf-rows-container.no-hero {
+    .sui-rows-container.no-hero {
         margin-top: 0;
-        padding-top: calc(var(--nf-nav-height) + env(safe-area-inset-top, 0px) + 12px);
+        padding-top: calc(var(--sui-nav-height) + env(safe-area-inset-top, 0px) + 12px);
     }
-    .nf-row { margin-bottom: 22px; }
-    .nf-row-title { font-size: 16.5px; }
-    .nf-card { width: 152px; }
-    .nf-cw-card { width: 184px; }
-    .nf-card.nf-card-poster-mobile .nf-card-thumb-wrap { aspect-ratio: 2 / 3; }
+    .sui-row { margin-bottom: 22px; }
+    .sui-row-title { font-size: 16.5px; }
+    .sui-card { width: 152px; }
+    .sui-cw-card { width: 184px; }
+    .sui-card.sui-card-poster-mobile .sui-card-thumb-wrap { aspect-ratio: 2 / 3; }
 
-    .nf-top10-card { width: 168px; height: 150px; }
-    .nf-top10-rank-svg { width: 70px; height: 150px; margin-right: -14px; }
-    .nf-top10-poster-wrap { width: 104px; height: 150px; }
+    .sui-top10-card { width: 168px; height: 150px; }
+    .sui-top10-rank-svg { width: 70px; height: 150px; margin-right: -14px; }
+    .sui-top10-poster-wrap { width: 104px; height: 150px; }
 
-    .nf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .sui-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 
     /* Full-Screen Slide-Up Mobile Detail Sheet (Keep modal opaque during full 420ms slide-in & slide-out!) */
-    #nf-modal-backdrop {
+    #sui-modal-backdrop {
         padding: 0;
         opacity: 1;
         background-color: rgba(0, 0, 0, 0);
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-        overscroll-behavior: contain;
         pointer-events: none;
         transition: background-color 0.4s ease;
     }
 
-    #nf-modal-backdrop.open {
+    #sui-modal-backdrop.open {
         background-color: rgba(0, 0, 0, 0.72);
         pointer-events: auto;
     }
 
-    .nf-modal {
+    .sui-modal {
         max-width: 100%;
         min-height: 100vh;
         min-height: 100dvh;
@@ -2969,58 +3006,51 @@ body.nf-from-shell .backgroundContainer {
         opacity: 1;
         contain: layout style;
         will-change: transform;
-        backface-visibility: hidden;
-        -webkit-backface-visibility: hidden;
         transition: transform 0.42s cubic-bezier(0.25, 0.8, 0.25, 1);
     }
 
-    #nf-modal-backdrop.open .nf-modal {
-        transform: translate3d(0, 0, 0);
-    }
-
-    .nf-modal-close {
+    .sui-modal-close {
         top: calc(10px + env(safe-area-inset-top, 0px));
         right: 10px;
     }
 
-    .nf-modal-hero { min-height: 255px; }
+    .sui-modal-hero { min-height: 255px; }
 
-    .nf-modal-hero-overlay {
+    .sui-modal-hero-overlay {
         left: 14px;
         right: 14px;
         bottom: 14px;
-        flex-direction: row;
-        align-items: flex-end;
         flex-wrap: wrap;
         gap: 10px;
     }
 
-    .nf-modal-hero-overlay .nf-btn { height: 38px; padding: 0 16px; font-size: 14px; }
-    .nf-modal-hero-overlay .nf-btn-circle { width: 38px; height: 38px; }
-    .nf-modal-logo { max-width: 210px; max-height: 58px; margin-bottom: 8px; }
-    .nf-modal-title { font-size: 22px; margin-bottom: 8px; }
-    .nf-modal-body { padding: 10px 14px 24px; }
+    .sui-modal-hero-overlay .sui-btn { height: 38px; padding: 0 16px; font-size: 14px; }
+    .sui-modal-hero-overlay .sui-btn-circle { width: 38px; height: 38px; }
+    .sui-modal-logo { max-width: 210px; max-height: 58px; margin-bottom: 8px; }
+    .sui-modal-title { font-size: 22px; margin-bottom: 8px; }
+    .sui-modal-body { padding: 10px 14px 24px; }
 
-    .nf-episode-row { grid-template-columns: 22px 104px minmax(0, 1fr); gap: 10px; padding: 10px 4px; }
-    .nf-episode-thumb-wrap { width: 104px; }
-    .nf-episode-num { font-size: 14px; }
-    .nf-episode-name { font-size: 13.5px; }
+    .sui-episode-row { grid-template-columns: 22px 104px minmax(0, 1fr); gap: 10px; padding: 10px 4px; }
+    .sui-episode-thumb-wrap { width: 104px; }
+    .sui-episode-num { font-size: 14px; }
+    .sui-episode-name { font-size: 13.5px; }
 
-    .nf-bottom-nav {
+    .sui-bottom-nav {
         position: fixed;
         left: 0;
         right: 0;
         bottom: 0;
-        z-index: var(--nf-z-nav);
+        z-index: var(--sui-z-nav);
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
         padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
         background: rgba(16, 16, 16, 0.96);
         border-top: 1px solid rgba(255, 255, 255, 0.1);
+        -webkit-backdrop-filter: blur(14px);
         backdrop-filter: blur(14px);
     }
 
-    .nf-bnav-btn {
+    .sui-bnav-btn {
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -3037,26 +3067,26 @@ body.nf-from-shell .backgroundContainer {
         cursor: pointer;
     }
 
-    .nf-bnav-btn.active { color: #ffffff; }
-    #nf-toast { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
-    #nf-nextep-overlay { right: 12px; left: 12px; width: auto; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+    .sui-bnav-btn.active { color: #ffffff; }
+    #sui-toast { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
+    #sui-nextep-overlay { right: 12px; left: 12px; width: auto; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* ==========================================================================
    Keyframes
    ========================================================================== */
-@keyframes nfSpin { to { transform: rotate(360deg); } }
-@keyframes nfHeroFade { from { opacity: 0.45; } to { opacity: 1; } }
-@keyframes nfViewEnter {
+@keyframes suiSpin { to { transform: rotate(360deg); } }
+@keyframes suiHeroFade { from { opacity: 0.45; } to { opacity: 1; } }
+@keyframes suiViewEnter {
     from { opacity: 0; transform: translate3d(0, 8px, 0); }
     to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-@keyframes nfSpringPop {
+@keyframes suiSpringPop {
     0% { transform: scale(1); }
     45% { transform: scale(1.24); }
     100% { transform: scale(1); }
 }
-@keyframes nfShimmer {
+@keyframes suiShimmer {
     0% { background-position: 200% 0; }
     100% { background-position: -200% 0; }
 }
@@ -3065,7 +3095,7 @@ body.nf-from-shell .backgroundContainer {
 /* ==========================================================================
    2012-2016 Retro Satellite Live TV Guide & Channel Surfing Mode
    ========================================================================== */
-.nf-sat-nav-dot {
+.sui-sat-nav-dot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -3075,38 +3105,43 @@ body.nf-from-shell .backgroundContainer {
     margin-right: 4px;
 }
 
-body.nf-sat-open,
-html:has(body.nf-sat-open) {
+body.sui-sat-open {
     overflow: hidden !important;
     overscroll-behavior: none;
 }
 
-body.nf-sat-open #nf-root {
+/* On its own: a browser without :has() drops the whole rule */
+html:has(body.sui-sat-open) {
+    overflow: hidden !important;
+    overscroll-behavior: none;
+}
+
+body.sui-sat-open #sui-root {
     visibility: hidden !important;
     overflow: hidden !important;
     pointer-events: none !important;
     touch-action: none !important;
 }
 
-#nf-sat-root {
+#sui-sat-root {
     position: fixed;
     inset: 0;
     z-index: 9520;
     display: none;
     background: linear-gradient(180deg, #071426 0%, #0b1f3b 48%, #06101e 100%);
     color: #f1f5f9;
-    font-family: var(--nf-font);
+    font-family: var(--sui-font);
     opacity: 0;
     transform: scale(0.985);
     overscroll-behavior: contain;
     transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-#nf-sat-root.mounted { display: block; }
-#nf-sat-root.open { opacity: 1; transform: scale(1); }
-#nf-sat-root *, #nf-sat-root *::before, #nf-sat-root *::after { box-sizing: border-box; }
+#sui-sat-root.mounted { display: block; }
+#sui-sat-root.open { opacity: 1; transform: scale(1); }
+#sui-sat-root *, #sui-sat-root *::before, #sui-sat-root *::after { box-sizing: border-box; }
 
-.nf-sat-loading {
+.sui-sat-loading {
     height: 100%;
     display: flex;
     flex-direction: column;
@@ -3115,23 +3150,23 @@ body.nf-sat-open #nf-root {
     gap: 16px;
 }
 
-.nf-sat-spinner {
+.sui-sat-spinner {
     width: 46px;
     height: 46px;
     border: 4px solid rgba(56, 189, 248, 0.22);
     border-top-color: #38bdf8;
     border-radius: 50%;
-    animation: nfSpin 0.8s linear infinite;
+    animation: suiSpin 0.8s linear infinite;
 }
 
-.nf-sat-loading-text {
+.sui-sat-loading-text {
     font-size: 14px;
     font-weight: 700;
     letter-spacing: 2px;
     color: #93c5fd;
 }
 
-.nf-sat-shell {
+.sui-sat-shell {
     position: relative;
     width: 100%;
     height: 100%;
@@ -3140,16 +3175,16 @@ body.nf-sat-open #nf-root {
     overflow: hidden;
 }
 
-.nf-sat-shell.is-fullscreen {
+.sui-sat-shell.is-fullscreen {
     touch-action: none;
     overscroll-behavior: none;
 }
 
-.nf-sat-shell.is-fullscreen .nf-sat-guide-layer {
+.sui-sat-shell.is-fullscreen .sui-sat-guide-layer {
     display: none;
 }
 
-.nf-sat-shell.is-fullscreen .nf-sat-stage {
+.sui-sat-shell.is-fullscreen .sui-sat-stage {
     position: fixed;
     inset: 0;
     background: #000;
@@ -3158,7 +3193,7 @@ body.nf-sat-open #nf-root {
     overscroll-behavior: none;
 }
 
-.nf-sat-shell.is-fullscreen .nf-sat-video-box {
+.sui-sat-shell.is-fullscreen .sui-sat-video-box {
     width: 100%;
     height: 100%;
     border-radius: 0;
@@ -3166,22 +3201,22 @@ body.nf-sat-open #nf-root {
     touch-action: none;
 }
 
-.nf-sat-shell.is-fullscreen .nf-sat-pip-bar {
+.sui-sat-shell.is-fullscreen .sui-sat-pip-bar {
     display: none;
 }
 
-.nf-sat-ios-only {
+.sui-sat-ios-only {
     display: none !important;
 }
 
-.nf-sat-shell.is-ios .nf-sat-ios-only {
+.sui-sat-shell.is-ios .sui-sat-ios-only {
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
 }
 
 /* 1-tap CSS Landscape Rotation inside portrait-locked Jellyfin iOS app */
-.nf-sat-shell.is-fullscreen.is-ios-rotated .nf-sat-stage {
+.sui-sat-shell.is-fullscreen.is-ios-rotated .sui-sat-stage {
     position: fixed;
     top: 50%;
     left: 50%;
@@ -3190,29 +3225,28 @@ body.nf-sat-open #nf-root {
     width: 100vh;
     height: 100vw;
     transform: translate(-50%, -50%) rotate(90deg);
-    transform-origin: center center;
 }
 
-.nf-sat-shell.is-fullscreen.is-ios-rotated .nf-sat-osd {
+.sui-sat-shell.is-fullscreen.is-ios-rotated .sui-sat-osd {
     position: absolute;
     left: 14px;
     right: 14px;
     bottom: 10px;
 }
 
-.nf-sat-shell.is-guide .nf-sat-osd {
+.sui-sat-shell.is-guide .sui-sat-osd {
     display: none;
 }
 
 /* Guide Top Header Bar */
-.nf-sat-guide-layer {
+.sui-sat-guide-layer {
     display: flex;
     flex-direction: column;
     height: 100%;
     padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
 }
 
-.nf-sat-topbar {
+.sui-sat-topbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3224,14 +3258,14 @@ body.nf-sat-open #nf-root {
     flex-shrink: 0;
 }
 
-.nf-sat-brand-group {
+.sui-sat-brand-group {
     display: flex;
     align-items: center;
     gap: 14px;
     flex-shrink: 0;
 }
 
-.nf-sat-guide-logo {
+.sui-sat-guide-logo {
     display: inline-flex;
     align-items: center;
     gap: 7px;
@@ -3242,14 +3276,14 @@ body.nf-sat-open #nf-root {
     text-shadow: 0 2px 8px rgba(14, 165, 233, 0.45);
 }
 
-.nf-sat-clock {
+.sui-sat-clock {
     font-size: 14px;
     font-weight: 700;
     color: #7dd3fc;
     font-variant-numeric: tabular-nums;
 }
 
-.nf-sat-season-pill {
+.sui-sat-season-pill {
     padding: 3px 9px;
     border-radius: 999px;
     border: 1px solid #22c55e;
@@ -3263,53 +3297,57 @@ body.nf-sat-open #nf-root {
     transition: filter 0.16s ease, transform 0.14s ease;
 }
 
-.nf-sat-season-pill:hover {
+.sui-sat-season-pill:hover {
     filter: brightness(1.22);
     transform: translateY(-1px);
 }
 
-.nf-sat-cat-tabs {
+.sui-sat-guide-controls {
     display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
 }
-.nf-sat-cat-tabs::-webkit-scrollbar { display: none; }
 
-.nf-sat-cat-tab {
-    padding: 6px 13px;
+/* Only in the narrow layout; wider screens have the controls in their place */
+.sui-sat-cat-tabs {
+    display: none;
+}
+
+.sui-sat-cat-tab {
+    flex: 0 0 auto;
+    padding: 5px 11px;
     border-radius: 3px;
     border: 1px solid rgba(147, 197, 253, 0.25);
     background: rgba(15, 38, 70, 0.72);
     color: #cbd5e1;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
     transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
-.nf-sat-cat-tab:hover {
+.sui-sat-cat-tab:hover {
     background: rgba(30, 64, 118, 0.85);
     color: #fff;
 }
 
-.nf-sat-cat-tab.active {
+.sui-sat-cat-tab.active {
     background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
     border-color: #7dd3fc;
     color: #04111f;
     box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
 }
 
-.nf-sat-top-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+.sui-sat-exit {
     flex-shrink: 0;
 }
 
-.nf-sat-btn {
+.sui-sat-btn {
     padding: 7px 14px;
     border-radius: 4px;
     border: 1px solid rgba(147, 197, 253, 0.34);
@@ -3322,45 +3360,45 @@ body.nf-sat-open #nf-root {
     transition: filter 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
 }
 
-.nf-sat-btn:hover {
+.sui-sat-btn:hover {
     filter: brightness(1.18);
     border-color: #7dd3fc;
 }
 
-.nf-sat-btn:active { transform: scale(0.96); }
+.sui-sat-btn:active { transform: scale(0.96); }
 
-.nf-sat-btn.primary {
+.sui-sat-btn.primary {
     background: linear-gradient(180deg, #0ea5e9 0%, #1d4ed8 100%);
     border-color: #7dd3fc;
     color: #ffffff;
 }
 
-.nf-sat-btn.danger {
+.sui-sat-btn.danger {
     background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
     border-color: rgba(248, 113, 113, 0.45);
 }
 
-.nf-sat-btn.ads-on {
+.sui-sat-btn.ads-on {
     background: linear-gradient(180deg, #d97706 0%, #92400e 100%);
     border-color: #fbbf24;
     color: #fffbeb;
 }
 
-.nf-sat-btn.ads-off {
+.sui-sat-btn.ads-off {
     background: linear-gradient(180deg, rgba(30, 41, 59, 0.92) 0%, rgba(15, 23, 42, 0.96) 100%);
     border-color: rgba(148, 163, 184, 0.4);
     color: #cbd5e1;
 }
 
-.nf-sat-btn.cc-on,
-.nf-sat-btn.eq-on {
+.sui-sat-btn.cc-on,
+.sui-sat-btn.eq-on {
     background: linear-gradient(180deg, rgba(14, 116, 144, 0.9) 0%, rgba(12, 74, 110, 0.96) 100%);
     border-color: rgba(56, 189, 248, 0.72);
     color: #e0f2fe;
 }
 
 /* Split Preview Panel: Left Info + Right Live PiP */
-.nf-sat-preview-row {
+.sui-sat-preview-row {
     display: grid;
     grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.95fr);
     gap: 18px;
@@ -3370,7 +3408,7 @@ body.nf-sat-open #nf-root {
     flex-shrink: 0;
 }
 
-.nf-sat-info-head {
+.sui-sat-info-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -3378,7 +3416,7 @@ body.nf-sat-open #nf-root {
     margin-bottom: 6px;
 }
 
-.nf-sat-ch-pill {
+.sui-sat-ch-pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -3390,13 +3428,13 @@ body.nf-sat-open #nf-root {
     color: #e0f2fe;
 }
 
-.nf-sat-ch-full {
+.sui-sat-ch-full {
     font-size: 13px;
     color: #93c5fd;
     font-weight: 600;
 }
 
-.nf-sat-hd-tag {
+.sui-sat-hd-tag {
     display: inline-flex;
     padding: 1px 6px;
     border-radius: 3px;
@@ -3407,7 +3445,7 @@ body.nf-sat-open #nf-root {
     letter-spacing: 0.4px;
 }
 
-.nf-sat-ad-tag {
+.sui-sat-ad-tag {
     display: inline-flex;
     padding: 1px 7px;
     border-radius: 3px;
@@ -3418,7 +3456,7 @@ body.nf-sat-open #nf-root {
     letter-spacing: 0.5px;
 }
 
-.nf-sat-meta-tag {
+.sui-sat-meta-tag {
     padding: 1px 6px;
     border-radius: 3px;
     border: 1px solid rgba(148, 163, 184, 0.45);
@@ -3427,13 +3465,13 @@ body.nf-sat-open #nf-root {
     color: #e2e8f0;
 }
 
-.nf-sat-star {
+.sui-sat-star {
     color: #facc15;
     font-size: 12.5px;
     font-weight: 700;
 }
 
-.nf-sat-info-title {
+.sui-sat-info-title {
     margin: 0 0 3px;
     font-size: 22px;
     font-weight: 800;
@@ -3443,14 +3481,14 @@ body.nf-sat-open #nf-root {
     text-overflow: ellipsis;
 }
 
-.nf-sat-info-sub {
+.sui-sat-info-sub {
     font-size: 13.5px;
     font-weight: 600;
     color: #7dd3fc;
     margin-bottom: 6px;
 }
 
-.nf-sat-info-time {
+.sui-sat-info-time {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -3459,7 +3497,7 @@ body.nf-sat-open #nf-root {
     margin-bottom: 8px;
 }
 
-.nf-sat-progress {
+.sui-sat-progress {
     flex: 1;
     max-width: 240px;
     height: 5px;
@@ -3468,12 +3506,12 @@ body.nf-sat-open #nf-root {
     overflow: hidden;
 }
 
-.nf-sat-progress-fill {
+.sui-sat-progress-fill {
     height: 100%;
     background: linear-gradient(90deg, #38bdf8, #60a5fa);
 }
 
-.nf-sat-info-desc {
+.sui-sat-info-desc {
     margin: 0 0 10px;
     font-size: 13px;
     line-height: 1.44;
@@ -3484,24 +3522,24 @@ body.nf-sat-open #nf-root {
     overflow: hidden;
 }
 
-.nf-sat-info-actions {
+.sui-sat-info-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
 }
 
 /* PiP Video Stage */
-.nf-sat-pip-slot {
+.sui-sat-pip-slot {
     display: flex;
     align-items: center;
     justify-content: flex-end;
 }
 
-.nf-sat-stage {
+.sui-sat-stage {
     width: 100%;
 }
 
-.nf-sat-video-box {
+.sui-sat-video-box {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
@@ -3514,28 +3552,27 @@ body.nf-sat-open #nf-root {
     cursor: pointer;
 }
 
-.nf-sat-shell.is-fullscreen .nf-sat-video-box {
+.sui-sat-shell.is-fullscreen .sui-sat-video-box {
     max-height: none;
     aspect-ratio: auto;
 }
 
-.nf-sat-video {
+.sui-sat-video {
     width: 100%;
     height: 100%;
     object-fit: contain;
     background: #000;
     display: block;
-    opacity: 1;
     transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Suppress iOS / WebKit default white-and-black center play button during channel surfs */
-.nf-sat-video::-webkit-media-controls,
-.nf-sat-video::-webkit-media-controls-enclosure,
-.nf-sat-video::-webkit-media-controls-panel,
-.nf-sat-video::-webkit-media-controls-play-button,
-.nf-sat-video::-webkit-media-controls-start-playback-button,
-.nf-sat-video::-webkit-media-controls-overlay-play-button {
+.sui-sat-video::-webkit-media-controls,
+.sui-sat-video::-webkit-media-controls-enclosure,
+.sui-sat-video::-webkit-media-controls-panel,
+.sui-sat-video::-webkit-media-controls-play-button,
+.sui-sat-video::-webkit-media-controls-start-playback-button,
+.sui-sat-video::-webkit-media-controls-overlay-play-button {
     display: none !important;
     -webkit-appearance: none !important;
     opacity: 0 !important;
@@ -3543,21 +3580,21 @@ body.nf-sat-open #nf-root {
 }
 
 /* Pure black curtain while switching channels (never show semi-transparent video or native play icon!) */
-.nf-sat-video-box.switching .nf-sat-video {
+.sui-sat-video-box.switching .sui-sat-video {
     opacity: 0;
     transition: none;
 }
 
-.nf-sat-video-box.ad-fade .nf-sat-video {
+.sui-sat-video-box.ad-fade .sui-sat-video {
     opacity: 0;
     transition: opacity 550ms ease;
 }
 
-.nf-sat-osd-left {
-    animation: nfOsdSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+.sui-sat-osd-left {
+    animation: suiOsdSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.nf-sat-pip-bar {
+.sui-sat-pip-bar {
     position: absolute;
     left: 0;
     right: 0;
@@ -3570,7 +3607,7 @@ body.nf-sat-open #nf-root {
     z-index: 6;
 }
 
-.nf-sat-live-badge {
+.sui-sat-live-badge {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -3582,20 +3619,22 @@ body.nf-sat-open #nf-root {
     font-weight: 800;
 }
 
-.nf-sat-live-dot {
+.sui-sat-live-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: #fff;
 }
 
-.nf-sat-pip-ch {
+.sui-sat-pip-ch {
     font-size: 12px;
     font-weight: 700;
     color: #e0f2fe;
 }
 
-.nf-sat-pip-expand {
+/* Only where "Watch Channel ... Full Screen" isn't shown */
+.sui-sat-pip-expand {
+    display: none;
     margin-left: auto;
     padding: 3px 9px;
     border-radius: 3px;
@@ -3608,7 +3647,7 @@ body.nf-sat-open #nf-root {
 }
 
 /* Corner Network Bug Watermark & Channel Lock Flash */
-.nf-sat-bug {
+.sui-sat-bug {
     position: absolute;
     right: 18px;
     bottom: 20px;
@@ -3624,14 +3663,14 @@ body.nf-sat-open #nf-root {
     text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
 }
 
-.nf-sat-shell.is-guide .nf-sat-bug {
+.sui-sat-shell.is-guide .sui-sat-bug {
     bottom: 34px;
     right: 8px;
     font-size: 10px;
     padding: 2px 6px;
 }
 
-.nf-sat-shell.is-guide .nf-sat-digit-hud {
+.sui-sat-shell.is-guide .sui-sat-digit-hud {
     top: 8px;
     right: 8px;
     padding: 4px 10px;
@@ -3639,13 +3678,13 @@ body.nf-sat-open #nf-root {
     letter-spacing: 1px;
 }
 
-.nf-sat-bug-hd {
+.sui-sat-bug-hd {
     font-size: 0.75em;
     color: #fff;
     opacity: 0.85;
 }
 
-.nf-sat-ad-pill {
+.sui-sat-ad-pill {
     position: absolute;
     top: 12px;
     left: 14px;
@@ -3664,7 +3703,7 @@ body.nf-sat-open #nf-root {
     pointer-events: none;
 }
 
-.nf-sat-ad-pill-tag {
+.sui-sat-ad-pill-tag {
     padding: 2px 6px;
     border-radius: 3px;
     background: rgba(220, 38, 38, 0.92);
@@ -3675,14 +3714,14 @@ body.nf-sat-open #nf-root {
     flex-shrink: 0;
 }
 
-.nf-sat-ad-pill-show {
+.sui-sat-ad-pill-show {
     color: #e2e8f0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.nf-sat-unmute-pill {
+.sui-sat-unmute-pill {
     position: absolute;
     top: 14px;
     right: 14px;
@@ -3702,12 +3741,12 @@ body.nf-sat-open #nf-root {
     touch-action: manipulation;
 }
 
-.nf-sat-unmute-pill:active {
+.sui-sat-unmute-pill:active {
     transform: scale(0.95);
     background: rgba(14, 116, 144, 0.95);
 }
 
-.nf-sat-osd-top {
+.sui-sat-osd-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3716,7 +3755,7 @@ body.nf-sat-open #nf-root {
     min-width: 0;
 }
 
-.nf-sat-osd-nextch {
+.sui-sat-osd-nextch {
     display: none;
     flex-direction: column;
     align-items: flex-start;
@@ -3735,11 +3774,11 @@ body.nf-sat-open #nf-root {
     overflow: hidden;
 }
 
-.nf-sat-osd-nextch:active {
+.sui-sat-osd-nextch:active {
     background: rgba(56, 189, 248, 0.24);
 }
 
-.nf-sat-nextch-kicker {
+.sui-sat-nextch-kicker {
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 0.6px;
@@ -3747,7 +3786,7 @@ body.nf-sat-open #nf-root {
     white-space: nowrap;
 }
 
-.nf-sat-nextch-title {
+.sui-sat-nextch-title {
     font-size: 12.5px;
     font-weight: 700;
     color: #ffffff;
@@ -3757,7 +3796,7 @@ body.nf-sat-open #nf-root {
     width: 100%;
 }
 
-.nf-sat-digit-hud {
+.sui-sat-digit-hud {
     position: absolute;
     top: 22px;
     right: 26px;
@@ -3778,12 +3817,12 @@ body.nf-sat-open #nf-root {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
 }
 
-.nf-sat-digit-hud.visible {
+.sui-sat-digit-hud.visible {
     opacity: 1;
     transform: translateY(0);
 }
 
-.nf-sat-tune-flash {
+.sui-sat-tune-flash {
     position: absolute;
     inset: 0;
     background: radial-gradient(circle, rgba(180, 220, 255, 0.28), rgba(0, 0, 0, 0.92));
@@ -3792,12 +3831,12 @@ body.nf-sat-open #nf-root {
     z-index: 7;
 }
 
-.nf-sat-tune-flash.active {
-    animation: nfSatTuneFlash 0.2s ease-out;
+.sui-sat-tune-flash.active {
+    animation: suiSatTuneFlash 0.2s ease-out;
 }
 
 /* 2012 Cable Station Bumper Card */
-.nf-sat-bumper-layer {
+.sui-sat-bumper-layer {
     position: absolute;
     inset: 0;
     z-index: 3;
@@ -3808,9 +3847,9 @@ body.nf-sat-open #nf-root {
     background: #061224;
 }
 
-.nf-sat-bumper-layer.active { display: flex; }
+.sui-sat-bumper-layer.active { display: flex; }
 
-.nf-sat-bumper-bg {
+.sui-sat-bumper-bg {
     position: absolute;
     inset: -15%;
     background-size: cover;
@@ -3818,7 +3857,7 @@ body.nf-sat-open #nf-root {
     filter: blur(28px) brightness(0.35) saturate(1.3);
 }
 
-.nf-sat-bumper-card {
+.sui-sat-bumper-card {
     position: relative;
     z-index: 2;
     text-align: center;
@@ -3830,7 +3869,7 @@ body.nf-sat-open #nf-root {
     max-width: 88%;
 }
 
-.nf-sat-bumper-kicker {
+.sui-sat-bumper-kicker {
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 2px;
@@ -3838,20 +3877,20 @@ body.nf-sat-open #nf-root {
     margin-bottom: 4px;
 }
 
-.nf-sat-bumper-call {
+.sui-sat-bumper-call {
     font-size: clamp(22px, 4vw, 44px);
     font-weight: 900;
     letter-spacing: 2px;
     line-height: 1.1;
 }
 
-.nf-sat-bumper-sub {
+.sui-sat-bumper-sub {
     font-size: 13px;
     color: #cbd5e1;
     margin-bottom: 14px;
 }
 
-.nf-sat-bumper-next {
+.sui-sat-bumper-next {
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -3862,30 +3901,45 @@ body.nf-sat-open #nf-root {
     margin-bottom: 10px;
 }
 
-.nf-sat-bumper-next span {
+.sui-sat-bumper-next span {
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 1.5px;
     color: #7dd3fc;
 }
 
-.nf-sat-bumper-next strong {
+.sui-sat-bumper-next strong {
     font-size: 15px;
     color: #fff;
 }
 
-.nf-sat-bumper-timer {
+.sui-sat-bumper-timer {
     font-size: 12.5px;
     color: #94a3b8;
 }
 
-.nf-sat-bumper-timer strong {
+.sui-sat-bumper-timer strong {
     color: #facc15;
     font-variant-numeric: tabular-nums;
 }
 
+/* A channel that can't be played; the card has to fit the small preview as well */
+.sui-sat-problem {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+}
+
+.sui-sat-problem-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+}
+
 /* Full-Screen 2012 Satellite OSD Info Banner */
-.nf-sat-osd {
+.sui-sat-osd {
     position: fixed;
     left: 24px;
     right: 24px;
@@ -3904,18 +3958,18 @@ body.nf-sat-open #nf-root {
     visibility: hidden;
     transform: translateY(16px);
     pointer-events: none;
-    transition: opacity 0.25s ease, transform 0.25s var(--nf-ease-out), visibility 0s linear 0.25s;
+    transition: opacity 0.25s ease, transform 0.25s var(--sui-ease-out), visibility 0s linear 0.25s;
 }
 
-.nf-sat-osd.visible {
+.sui-sat-osd.visible {
     opacity: 1;
     visibility: visible;
     transform: translateY(0);
     pointer-events: auto;
-    transition: opacity 0.25s ease, transform 0.25s var(--nf-ease-out), visibility 0s linear 0s;
+    transition: opacity 0.25s ease, transform 0.25s var(--sui-ease-out), visibility 0s linear 0s;
 }
 
-.nf-sat-osd-left {
+.sui-sat-osd-left {
     display: flex;
     align-items: center;
     gap: 16px;
@@ -3923,7 +3977,7 @@ body.nf-sat-open #nf-root {
     flex: 1;
 }
 
-.nf-sat-osd-ch-badge {
+.sui-sat-osd-ch-badge {
     min-width: 78px;
     padding: 8px 10px;
     border-radius: 4px;
@@ -3933,26 +3987,26 @@ body.nf-sat-open #nf-root {
     flex-shrink: 0;
 }
 
-.nf-sat-osd-num {
+.sui-sat-osd-num {
     font-size: 24px;
     font-weight: 900;
     line-height: 1;
     color: #fff;
 }
 
-.nf-sat-osd-call {
+.sui-sat-osd-call {
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 1px;
     margin-top: 2px;
 }
 
-.nf-sat-osd-meta {
+.sui-sat-osd-meta {
     min-width: 0;
     flex: 1;
 }
 
-.nf-sat-osd-title-row {
+.sui-sat-osd-title-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -3960,7 +4014,7 @@ body.nf-sat-open #nf-root {
     margin-bottom: 2px;
 }
 
-.nf-sat-osd-title {
+.sui-sat-osd-title {
     font-size: 19px;
     font-weight: 800;
     color: #fff;
@@ -3969,14 +4023,14 @@ body.nf-sat-open #nf-root {
     text-overflow: ellipsis;
 }
 
-.nf-sat-osd-ep {
+.sui-sat-osd-ep {
     font-size: 13px;
     font-weight: 600;
     color: #7dd3fc;
     margin-bottom: 5px;
 }
 
-.nf-sat-osd-progress-row {
+.sui-sat-osd-progress-row {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -3985,7 +4039,7 @@ body.nf-sat-open #nf-root {
     margin-bottom: 4px;
 }
 
-.nf-sat-osd-next {
+.sui-sat-osd-next {
     font-size: 12px;
     color: #93c5fd;
     white-space: nowrap;
@@ -3993,7 +4047,7 @@ body.nf-sat-open #nf-root {
     text-overflow: ellipsis;
 }
 
-.nf-sat-osd-controls {
+.sui-sat-osd-controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -4002,19 +4056,19 @@ body.nf-sat-open #nf-root {
 }
 
 /* Retro Satellite Scrollable EPG Time Grid */
-.nf-sat-grid-wrap {
+.sui-sat-grid-wrap {
     flex: 1;
     overflow: auto;
     overscroll-behavior: contain;
     padding: 0 22px 24px;
 }
 
-.nf-sat-grid-inner {
+.sui-sat-grid-inner {
     min-width: 780px;
     position: relative;
 }
 
-.nf-sat-time-header {
+.sui-sat-time-header {
     position: sticky;
     top: 0;
     z-index: 12;
@@ -4024,7 +4078,7 @@ body.nf-sat-open #nf-root {
     border-bottom: 2px solid #38bdf8;
 }
 
-.nf-sat-ch-col-head {
+.sui-sat-ch-col-head {
     padding: 9px 12px;
     font-size: 11.5px;
     font-weight: 800;
@@ -4033,11 +4087,11 @@ body.nf-sat-open #nf-root {
     border-right: 1px solid rgba(96, 165, 250, 0.25);
 }
 
-.nf-sat-time-slots {
+.sui-sat-time-slots {
     display: grid;
 }
 
-.nf-sat-time-slot {
+.sui-sat-time-slot {
     padding: 9px 10px;
     font-size: 12.5px;
     font-weight: 700;
@@ -4045,11 +4099,11 @@ body.nf-sat-open #nf-root {
     border-right: 1px solid rgba(96, 165, 250, 0.18);
 }
 
-.nf-sat-rows {
+.sui-sat-rows {
     position: relative;
 }
 
-.nf-sat-now-line {
+.sui-sat-now-line {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -4060,7 +4114,7 @@ body.nf-sat-open #nf-root {
     pointer-events: none;
 }
 
-.nf-sat-row {
+.sui-sat-row {
     display: grid;
     grid-template-columns: 168px 1fr;
     height: 54px;
@@ -4069,15 +4123,15 @@ body.nf-sat-open #nf-root {
     transition: background-color 0.14s ease;
 }
 
-.nf-sat-row:nth-child(even) {
+.sui-sat-row:nth-child(even) {
     background: rgba(7, 22, 44, 0.86);
 }
 
-.nf-sat-row.selected {
+.sui-sat-row.selected {
     background: rgba(24, 72, 134, 0.92);
 }
 
-.nf-sat-ch-cell {
+.sui-sat-ch-cell {
     display: grid;
     grid-template-columns: 44px 1fr;
     grid-template-rows: auto auto;
@@ -4092,11 +4146,11 @@ body.nf-sat-open #nf-root {
     cursor: pointer;
 }
 
-.nf-sat-row.tuned .nf-sat-ch-cell {
+.sui-sat-row.tuned .sui-sat-ch-cell {
     box-shadow: inset 3px 0 0 #38bdf8;
 }
 
-.nf-sat-ch-num {
+.sui-sat-ch-num {
     grid-row: 1 / 3;
     font-size: 17px;
     font-weight: 900;
@@ -4104,13 +4158,13 @@ body.nf-sat-open #nf-root {
     font-variant-numeric: tabular-nums;
 }
 
-.nf-sat-ch-call {
+.sui-sat-ch-call {
     font-size: 12.5px;
     font-weight: 900;
     letter-spacing: 0.7px;
 }
 
-.nf-sat-ch-sub {
+.sui-sat-ch-sub {
     font-size: 10.5px;
     color: #94a3b8;
     white-space: nowrap;
@@ -4118,13 +4172,13 @@ body.nf-sat-open #nf-root {
     text-overflow: ellipsis;
 }
 
-.nf-sat-prog-track {
+.sui-sat-prog-track {
     position: relative;
     height: 100%;
     overflow: hidden;
 }
 
-.nf-sat-prog-cell {
+.sui-sat-prog-cell {
     position: absolute;
     top: 3px;
     bottom: 3px;
@@ -4142,19 +4196,19 @@ body.nf-sat-open #nf-root {
     transition: filter 0.14s ease, border-color 0.14s ease;
 }
 
-.nf-sat-prog-cell:hover {
+.sui-sat-prog-cell:hover {
     filter: brightness(1.2);
     border-color: #7dd3fc;
 }
 
-.nf-sat-row.selected .nf-sat-prog-cell.airing {
+.sui-sat-row.selected .sui-sat-prog-cell.airing {
     background: linear-gradient(180deg, #0ea5e9 0%, #1d4ed8 100%);
     border-color: #bae6fd;
     color: #ffffff;
     box-shadow: 0 0 14px rgba(14, 165, 233, 0.55);
 }
 
-.nf-sat-prog-title {
+.sui-sat-prog-title {
     font-size: 13px;
     font-weight: 700;
     white-space: nowrap;
@@ -4162,7 +4216,7 @@ body.nf-sat-open #nf-root {
     text-overflow: ellipsis;
 }
 
-.nf-sat-prog-ep {
+.sui-sat-prog-ep {
     font-size: 11px;
     opacity: 0.82;
     white-space: nowrap;
@@ -4170,19 +4224,19 @@ body.nf-sat-open #nf-root {
     text-overflow: ellipsis;
 }
 
-@keyframes nfSatTuneFlash {
+@keyframes suiSatTuneFlash {
     0% { opacity: 0.85; transform: scaleY(0.15); }
     35% { opacity: 0.45; transform: scaleY(1); }
     100% { opacity: 0; transform: scaleY(1); }
 }
 
-@keyframes nfOsdSlideIn {
+@keyframes suiOsdSlideIn {
     from { opacity: 0.25; transform: translateY(6px); }
     to { opacity: 1; transform: translateY(0); }
 }
 
 /* Custom HTML WebVTT Closed Captions Overlay (works across all browsers & transcoded streams) */
-.nf-sat-cc-overlay {
+.sui-sat-cc-overlay {
     position: absolute;
     left: 5%;
     right: 5%;
@@ -4196,19 +4250,19 @@ body.nf-sat-open #nf-root {
     transition: opacity 100ms ease, bottom 220ms ease;
 }
 
-.nf-sat-cc-overlay.has-cue {
+.sui-sat-cc-overlay.has-cue {
     opacity: 1;
 }
 
-.nf-sat-shell.is-guide .nf-sat-cc-overlay {
+.sui-sat-shell.is-guide .sui-sat-cc-overlay {
     bottom: 30px;
 }
 
-.nf-sat-shell.is-fullscreen .nf-sat-stage:has(.nf-sat-osd.visible) .nf-sat-cc-overlay {
+.sui-sat-shell.is-fullscreen .sui-sat-stage:has(.sui-sat-osd.visible) .sui-sat-cc-overlay {
     bottom: 150px;
 }
 
-.nf-sat-cc-line {
+.sui-sat-cc-line {
     display: inline-block;
     max-width: 88%;
     padding: 4px 12px;
@@ -4224,109 +4278,94 @@ body.nf-sat-open #nf-root {
     -webkit-box-decoration-break: clone;
 }
 
-.nf-sat-shell.is-guide .nf-sat-cc-line {
+.sui-sat-shell.is-guide .sui-sat-cc-line {
     font-size: 12px;
     padding: 2px 7px;
 }
 
 /* Mobile-only surfing controls hidden on desktop */
-.nf-sat-mobile-remote,
-.nf-sat-mobile-cards,
-.nf-sat-mob-bnav {
+.sui-sat-mobile-remote,
+.sui-sat-mobile-cards,
+.sui-sat-mob-bnav {
     display: none;
 }
 
 /* Responsive Satellite Guide & Mobile Channel Surfing (Phones & Foldables) */
 @media (max-width: 860px) {
-    .nf-sat-guide-layer {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
+    .sui-sat-guide-layer {
         overflow: hidden;
     }
 
-    .nf-sat-topbar {
-        flex-wrap: nowrap;
+    .sui-sat-topbar {
         flex-direction: column;
         align-items: stretch;
         padding: 8px 10px 6px;
         gap: 6px;
-        flex-shrink: 0;
     }
 
-    .nf-sat-brand-group {
-        display: flex;
-        align-items: center;
+    .sui-sat-brand-group {
         justify-content: space-between;
         gap: 6px;
-        flex-wrap: nowrap;
         min-width: 0;
     }
 
-    .nf-sat-guide-logo,
-    .nf-sat-clock,
-    .nf-sat-season-pill {
+    .sui-sat-guide-logo,
+    .sui-sat-clock,
+    .sui-sat-season-pill {
         white-space: nowrap;
         font-size: 12px;
     }
 
-    .nf-sat-season-pill {
+    .sui-sat-season-pill {
         padding: 3px 8px;
         overflow: hidden;
         text-overflow: ellipsis;
         max-width: 130px;
     }
 
-    .nf-sat-top-actions {
+    .sui-sat-guide-controls,
+    .sui-sat-exit {
         display: none;
     }
 
-    .nf-sat-cat-tabs {
+    .sui-sat-pip-expand {
+        display: block;
+    }
+
+    .sui-sat-cat-tabs {
         display: flex;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
+        align-items: center;
         gap: 6px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
         padding-bottom: 2px;
     }
 
-    .nf-sat-cat-tabs::-webkit-scrollbar {
-        display: none;
-    }
-
-    .nf-sat-cat-tab {
-        flex: 0 0 auto;
-        padding: 5px 11px;
-        font-size: 12px;
-        white-space: nowrap;
-    }
-
-    .nf-sat-preview-row {
+    .sui-sat-preview-row {
         display: block;
         padding: 0 10px 6px;
-        flex-shrink: 0;
     }
 
-    .nf-sat-info-panel {
+    .sui-sat-info-panel {
         display: none;
     }
 
-    .nf-sat-pip-slot {
+    .sui-sat-pip-slot {
         width: 100%;
     }
 
-    .nf-sat-shell.is-guide .nf-sat-video-box {
+    .sui-sat-shell.is-guide .sui-sat-video-box {
         max-height: 220px;
         border-radius: 8px;
     }
 
-    .nf-sat-shell.is-guide .nf-sat-cc-line {
+    .sui-sat-shell.is-guide .sui-sat-cc-line {
         font-size: 13px;
         padding: 3px 8px;
     }
 
-    .nf-sat-mobile-remote {
+    .sui-sat-mobile-remote {
         display: flex;
         flex-direction: column;
         gap: 7px;
@@ -4336,14 +4375,14 @@ body.nf-sat-open #nf-root {
         flex-shrink: 0;
     }
 
-    .nf-sat-mob-surf-row {
+    .sui-sat-mob-surf-row {
         display: grid;
         grid-template-columns: auto 1fr auto;
         gap: 8px;
         align-items: stretch;
     }
 
-    .nf-sat-mob-step {
+    .sui-sat-mob-step {
         min-height: 44px;
         padding: 0 14px;
         border-radius: 8px;
@@ -4357,12 +4396,12 @@ body.nf-sat-open #nf-root {
         touch-action: manipulation;
     }
 
-    .nf-sat-mob-step:active {
+    .sui-sat-mob-step:active {
         transform: scale(0.96);
         background: rgba(56, 189, 248, 0.35);
     }
 
-    .nf-sat-mob-now {
+    .sui-sat-mob-now {
         min-width: 0;
         min-height: 44px;
         padding: 4px 10px;
@@ -4378,7 +4417,7 @@ body.nf-sat-open #nf-root {
         overflow: hidden;
     }
 
-    .nf-sat-mob-now-ch {
+    .sui-sat-mob-now-ch {
         font-size: 12px;
         font-weight: 700;
         display: flex;
@@ -4389,7 +4428,7 @@ body.nf-sat-open #nf-root {
         text-overflow: ellipsis;
     }
 
-    .nf-sat-mob-ad-dot {
+    .sui-sat-mob-ad-dot {
         font-size: 9px;
         padding: 1px 5px;
         border-radius: 3px;
@@ -4398,7 +4437,7 @@ body.nf-sat-open #nf-root {
         font-weight: 800;
     }
 
-    .nf-sat-mob-now-title {
+    .sui-sat-mob-now-title {
         font-size: 12px;
         color: #cbd5e1;
         white-space: nowrap;
@@ -4406,11 +4445,11 @@ body.nf-sat-open #nf-root {
         text-overflow: ellipsis;
     }
 
-    .nf-sat-mob-search-row {
+    .sui-sat-mob-search-row {
         display: flex;
     }
 
-    .nf-sat-mob-search {
+    .sui-sat-mob-search {
         width: 100%;
         padding: 8px 12px;
         border-radius: 8px;
@@ -4421,11 +4460,11 @@ body.nf-sat-open #nf-root {
         outline: none;
     }
 
-    .nf-sat-mob-search:focus {
+    .sui-sat-mob-search:focus {
         border-color: #38bdf8;
     }
 
-    .nf-sat-grid-wrap {
+    .sui-sat-grid-wrap {
         flex: 1 1 auto;
         min-height: 0;
         overflow-y: auto;
@@ -4434,25 +4473,27 @@ body.nf-sat-open #nf-root {
         padding: 8px 10px calc(76px + env(safe-area-inset-bottom, 0px));
     }
 
-    .nf-sat-grid-wrap::-webkit-scrollbar {
+    .sui-sat-grid-wrap::-webkit-scrollbar {
         display: none;
     }
 
-    .nf-sat-mob-bnav {
+    .sui-sat-mob-bnav {
         position: fixed;
         left: 0;
         right: 0;
         bottom: 0;
         z-index: 30;
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr); /* four or five buttons: Ads is not always there */
         padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
         background: rgba(8, 17, 32, 0.97);
         border-top: 1px solid rgba(56, 189, 248, 0.25);
+        -webkit-backdrop-filter: blur(14px);
         backdrop-filter: blur(14px);
     }
 
-    .nf-sat-bnav-btn {
+    .sui-sat-bnav-btn {
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -4470,26 +4511,26 @@ body.nf-sat-open #nf-root {
         touch-action: manipulation;
     }
 
-    .nf-sat-bnav-btn.cc-on { color: #38bdf8; }
-    .nf-sat-bnav-btn.eq-on { color: #22d3ee; }
-    .nf-sat-bnav-btn.ads-on { color: #f59e0b; }
-    .nf-sat-bnav-btn.nf-sat-bnav-exit { color: #f87171; }
+    .sui-sat-bnav-btn.cc-on { color: #38bdf8; }
+    .sui-sat-bnav-btn.eq-on { color: #22d3ee; }
+    .sui-sat-bnav-btn.ads-on { color: #f59e0b; }
+    .sui-sat-bnav-btn.sui-sat-bnav-exit { color: #f87171; }
 
-    .nf-sat-grid-wrap:not(.mobile-grid-mode) .nf-sat-grid-inner {
+    .sui-sat-grid-wrap:not(.mobile-grid-mode) .sui-sat-grid-inner {
         display: none;
     }
 
-    .nf-sat-grid-wrap:not(.mobile-grid-mode) .nf-sat-mobile-cards {
+    .sui-sat-grid-wrap:not(.mobile-grid-mode) .sui-sat-mobile-cards {
         display: grid;
         grid-template-columns: 1fr;
         gap: 8px;
     }
 
-    .nf-sat-grid-wrap.mobile-grid-mode .nf-sat-mobile-cards {
+    .sui-sat-grid-wrap.mobile-grid-mode .sui-sat-mobile-cards {
         display: none;
     }
 
-    .nf-sat-mcard {
+    .sui-sat-mcard {
         display: grid;
         grid-template-columns: 68px minmax(0, 1fr);
         gap: 10px;
@@ -4505,14 +4546,14 @@ body.nf-sat-open #nf-root {
         touch-action: manipulation;
     }
 
-    .nf-sat-mcard.selected,
-    .nf-sat-mcard.tuned {
+    .sui-sat-mcard.selected,
+    .sui-sat-mcard.tuned {
         border-color: #38bdf8;
         background: linear-gradient(180deg, rgba(22, 65, 114, 0.94), rgba(12, 34, 66, 0.98));
         box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
     }
 
-    .nf-sat-mcard-badge {
+    .sui-sat-mcard-badge {
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -4523,14 +4564,14 @@ body.nf-sat-open #nf-root {
         background: rgba(6, 14, 28, 0.88);
     }
 
-    .nf-sat-mcard-num {
+    .sui-sat-mcard-num {
         font-size: 16px;
         font-weight: 800;
         line-height: 1.1;
         color: #f8fafc;
     }
 
-    .nf-sat-mcard-call {
+    .sui-sat-mcard-call {
         font-size: 10px;
         font-weight: 800;
         letter-spacing: 0.4px;
@@ -4541,21 +4582,21 @@ body.nf-sat-open #nf-root {
         white-space: nowrap;
     }
 
-    .nf-sat-mcard-body {
+    .sui-sat-mcard-body {
         min-width: 0;
         display: flex;
         flex-direction: column;
         gap: 3px;
     }
 
-    .nf-sat-mcard-top {
+    .sui-sat-mcard-top {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 6px;
     }
 
-    .nf-sat-mcard-title {
+    .sui-sat-mcard-title {
         font-size: 14px;
         font-weight: 700;
         color: #ffffff;
@@ -4564,7 +4605,7 @@ body.nf-sat-open #nf-root {
         text-overflow: ellipsis;
     }
 
-    .nf-sat-mcard-live {
+    .sui-sat-mcard-live {
         display: none;
         flex: 0 0 auto;
         font-size: 9px;
@@ -4576,11 +4617,11 @@ body.nf-sat-open #nf-root {
         letter-spacing: 0.4px;
     }
 
-    .nf-sat-mcard.tuned .nf-sat-mcard-live {
+    .sui-sat-mcard.tuned .sui-sat-mcard-live {
         display: inline-flex;
     }
 
-    .nf-sat-mcard-ep {
+    .sui-sat-mcard-ep {
         font-size: 12px;
         color: #93c5fd;
         white-space: nowrap;
@@ -4588,25 +4629,25 @@ body.nf-sat-open #nf-root {
         text-overflow: ellipsis;
     }
 
-    .nf-sat-mcard-prog {
+    .sui-sat-mcard-prog {
         display: flex;
         align-items: center;
         gap: 8px;
         margin-top: 2px;
     }
 
-    .nf-sat-mcard-prog .nf-sat-progress {
+    .sui-sat-mcard-prog .sui-sat-progress {
         flex: 1;
         height: 4px;
     }
 
-    .nf-sat-mcard-end {
+    .sui-sat-mcard-end {
         font-size: 10px;
         color: #94a3b8;
         white-space: nowrap;
     }
 
-    .nf-sat-mcard-next {
+    .sui-sat-mcard-next {
         font-size: 11px;
         color: #94a3b8;
         white-space: nowrap;
@@ -4614,7 +4655,7 @@ body.nf-sat-open #nf-root {
         text-overflow: ellipsis;
     }
 
-    .nf-sat-mob-empty {
+    .sui-sat-mob-empty {
         padding: 28px 14px;
         text-align: center;
         color: #94a3b8;
@@ -4622,9 +4663,50 @@ body.nf-sat-open #nf-root {
     }
 }
 
+/* The full-screen controls get their own line, or they would take the room of the title */
+@media (min-width: 961px) and (max-width: 1439px) {
+    .sui-sat-osd {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    .sui-sat-osd-controls .sui-sat-btn {
+        padding: 7px 10px;
+    }
+
+    .sui-sat-shell.is-fullscreen .sui-sat-stage:has(.sui-sat-osd.visible) .sui-sat-cc-overlay {
+        bottom: 190px;
+    }
+}
+
+/* The top bar on one line: smaller buttons first, then no logo */
+@media (min-width: 861px) and (max-width: 1199px) {
+    .sui-sat-guide-controls {
+        gap: 6px;
+    }
+
+    .sui-sat-topbar .sui-sat-btn {
+        padding: 7px 9px;
+    }
+}
+
+@media (min-width: 861px) and (max-width: 1023px) {
+    .sui-sat-guide-logo {
+        display: none;
+    }
+}
+
+/* A phone held sideways: leave room for the channels */
+@media (min-width: 861px) and (max-height: 520px) {
+    .sui-sat-info-desc {
+        display: none;
+    }
+}
+
 /* Compact stacked Full-Screen Live TV OSD on phones in BOTH portrait AND landscape! */
 @media (max-width: 960px), (max-height: 520px) {
-    .nf-sat-osd {
+    .sui-sat-osd {
         left: max(8px, env(safe-area-inset-left, 8px));
         right: max(8px, env(safe-area-inset-right, 8px));
         bottom: calc(8px + env(safe-area-inset-bottom, 0px));
@@ -4636,50 +4718,42 @@ body.nf-sat-open #nf-root {
         overflow: hidden;
     }
 
-    .nf-sat-osd-left {
-        min-width: 0;
+    .sui-sat-osd-left {
         width: 100%;
         gap: 10px;
-        align-items: center;
     }
 
-    .nf-sat-osd-ch-badge {
+    .sui-sat-osd-ch-badge {
         padding: 4px 10px;
         min-width: 58px;
-        flex-shrink: 0;
     }
 
-    .nf-sat-osd-num {
+    .sui-sat-osd-num {
         font-size: 18px;
     }
 
-    .nf-sat-osd-meta {
-        min-width: 0;
+    .sui-sat-osd-meta {
         flex: 1 1 auto;
     }
 
-    .nf-sat-osd-title-row {
+    .sui-sat-osd-title-row {
         flex-wrap: nowrap;
         min-width: 0;
     }
 
-    .nf-sat-osd-title {
+    .sui-sat-osd-title {
         font-size: 15px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 
-    .nf-sat-osd-ep,
-    .nf-sat-osd-next {
+    .sui-sat-osd-ep,
+    .sui-sat-osd-next {
         font-size: 11.5px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
     }
 
-    .nf-sat-osd-controls {
-        display: flex;
+    .sui-sat-osd-controls {
         flex-wrap: nowrap;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
@@ -4689,11 +4763,11 @@ body.nf-sat-open #nf-root {
         width: 100%;
     }
 
-    .nf-sat-osd-controls::-webkit-scrollbar {
+    .sui-sat-osd-controls::-webkit-scrollbar {
         display: none;
     }
 
-    .nf-sat-osd-controls .nf-sat-btn {
+    .sui-sat-osd-controls .sui-sat-btn {
         flex: 1 1 0;
         text-align: center;
         padding: 7px 6px;
@@ -4702,37 +4776,37 @@ body.nf-sat-open #nf-root {
     }
 
     /* Mobile & landscape Full Screen: swipe already flips channels and Exit returns to Guide */
-    #nf-sat-fs-guide,
-    #nf-sat-ch-down,
-    #nf-sat-ch-up,
-    #nf-sat-fs-last,
-    #nf-sat-fs-random,
-    #nf-sat-fs-mute {
+    #sui-sat-fs-guide,
+    #sui-sat-ch-down,
+    #sui-sat-ch-up,
+    #sui-sat-fs-last,
+    #sui-sat-fs-random,
+    #sui-sat-fs-mute {
         display: none;
     }
 
-    .nf-sat-osd-nextch {
+    .sui-sat-osd-nextch {
         display: flex;
     }
 
-    .nf-sat-shell.is-fullscreen .nf-sat-stage:has(.nf-sat-osd.visible) .nf-sat-cc-overlay {
+    .sui-sat-shell.is-fullscreen .sui-sat-stage:has(.sui-sat-osd.visible) .sui-sat-cc-overlay {
         bottom: 164px;
     }
 }
 
 /* Portrait phone Full-Screen Live TV OSD: stack Next Channel Down neatly above controls */
 @media (max-width: 599px) {
-    .nf-sat-osd {
+    .sui-sat-osd {
         max-height: 54vh;
     }
 
-    .nf-sat-osd-top {
+    .sui-sat-osd-top {
         flex-direction: column;
         align-items: stretch;
         gap: 6px;
     }
 
-    .nf-sat-osd-nextch {
+    .sui-sat-osd-nextch {
         flex: 0 0 auto;
         width: 100%;
         min-width: 0;
@@ -4743,13 +4817,13 @@ body.nf-sat-open #nf-root {
 
 /* Unfolded foldable / tablet: 2-column channel surf cards */
 @media (min-width: 560px) and (max-width: 860px) {
-    .nf-sat-grid-wrap:not(.mobile-grid-mode) .nf-sat-mobile-cards {
+    .sui-sat-grid-wrap:not(.mobile-grid-mode) .sui-sat-mobile-cards {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
 /* Mobile Hero 6-Slide Dots, End-of-Row Explore All Card, Search/Category Type Filters */
-.nf-hero-mobile-dots {
+.sui-hero-mobile-dots {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -4757,7 +4831,7 @@ body.nf-sat-open #nf-root {
     margin-top: 12px;
 }
 
-.nf-hero-mobile-dot {
+.sui-hero-mobile-dot {
     width: 7px;
     height: 7px;
     padding: 0;
@@ -4768,15 +4842,15 @@ body.nf-sat-open #nf-root {
     transition: width 0.22s ease, background-color 0.22s ease;
 }
 
-.nf-hero-mobile-dot.active {
+.sui-hero-mobile-dot.active {
     width: 22px;
     background: #ffffff;
 }
 
-.nf-card-see-all {
+.sui-card-see-all {
     padding: 0;
     border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: var(--nf-card-radius);
+    border-radius: var(--sui-card-radius);
     background: linear-gradient(145deg, rgba(36, 36, 36, 0.92), rgba(20, 20, 20, 0.96));
     color: #fff;
     cursor: pointer;
@@ -4787,12 +4861,12 @@ body.nf-sat-open #nf-root {
     transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
 }
 
-.nf-card-see-all:hover {
+.sui-card-see-all:hover {
     border-color: rgba(255, 255, 255, 0.55);
     background: linear-gradient(145deg, rgba(50, 50, 50, 0.96), rgba(26, 26, 26, 0.98));
 }
 
-.nf-see-all-inner {
+.sui-see-all-inner {
     width: 100%;
     aspect-ratio: 16 / 9;
     display: flex;
@@ -4804,11 +4878,11 @@ body.nf-sat-open #nf-root {
     text-align: center;
 }
 
-.nf-card-see-all.nf-card-poster-mobile .nf-see-all-inner {
+.sui-card-see-all.sui-card-poster-mobile .sui-see-all-inner {
     aspect-ratio: 2 / 3;
 }
 
-.nf-see-all-icon {
+.sui-see-all-icon {
     width: 38px;
     height: 38px;
     border-radius: 999px;
@@ -4821,18 +4895,18 @@ body.nf-sat-open #nf-root {
     margin-bottom: 4px;
 }
 
-.nf-see-all-label {
+.sui-see-all-label {
     font-size: 14px;
     font-weight: 700;
     color: #ffffff;
 }
 
-.nf-see-all-count {
+.sui-see-all-count {
     font-size: 12px;
     color: #b3b3b3;
 }
 
-.nf-cat-type-bar {
+.sui-cat-type-bar {
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -4843,7 +4917,7 @@ body.nf-sat-open #nf-root {
     border: 1px solid rgba(255, 255, 255, 0.16);
 }
 
-.nf-cat-type-pill {
+.sui-cat-type-pill {
     padding: 8px 18px;
     border-radius: 999px;
     border: none;
@@ -4855,12 +4929,12 @@ body.nf-sat-open #nf-root {
     transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-.nf-cat-type-pill.active {
+.sui-cat-type-pill.active {
     background: #ffffff;
     color: #141414 !important;
 }
 
-.nf-search-header {
+.sui-search-header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -4869,22 +4943,22 @@ body.nf-sat-open #nf-root {
     margin-bottom: 16px;
 }
 
-.nf-search-title-group,
-.nf-explore-head-left {
+.sui-search-title-group,
+.sui-explore-head-left {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
 }
 
-.nf-type-filter-bar {
+.sui-type-filter-bar {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
 }
 
-.nf-type-pill {
+.sui-type-pill {
     padding: 6px 13px;
     border-radius: 999px;
     border: 1px solid rgba(255, 255, 255, 0.25);
@@ -4896,19 +4970,19 @@ body.nf-sat-open #nf-root {
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.nf-type-pill.active {
+.sui-type-pill.active {
     background: #ffffff;
     color: #141414 !important;
     border-color: #ffffff;
 }
 
-.nf-load-more-wrap {
+.sui-load-more-wrap {
     display: flex;
     justify-content: center;
     padding: 24px 0 10px;
 }
 
-.nf-load-more-btn {
+.sui-load-more-btn {
     padding: 10px 26px !important;
     height: auto !important;
     font-size: 14px !important;
