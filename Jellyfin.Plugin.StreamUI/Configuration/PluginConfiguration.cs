@@ -126,6 +126,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>
     /// Gets or sets the default streaming quality cap in bits per second that each browser applies once whenever
     /// this value changes. 0 (default) uses Jellyfin's own quality setting and takes back a cap applied earlier.
+    /// Live TV follows it on the server; for 0 see <see cref="Services.LiveVideoQuality"/>.
     /// </summary>
     public int DefaultMaxStreamingBitrate { get; set; }
 

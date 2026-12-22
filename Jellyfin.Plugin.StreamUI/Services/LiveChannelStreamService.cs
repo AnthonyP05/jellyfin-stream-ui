@@ -56,6 +56,7 @@ public sealed class LiveChannelStreamService : IDisposable
     private readonly bool _vaapiDevicePresent;
     private readonly VaapiHealth _vaapiHealth = new();
     private readonly string _aacEncoder;
+    private readonly bool _canToneMap;
     private readonly Timer _cleanupTimer;
     private readonly Plugin? _plugin;
     private int _cleanupTickCount;
@@ -72,6 +73,7 @@ public sealed class LiveChannelStreamService : IDisposable
             () => Plugin.Config.EnableLiveTvMode,
             () => ResolveFfmpegPath(mediaEncoder),
             DetectAacEncoder(mediaEncoder),
+            DetectToneMapping(mediaEncoder),
             OperatingSystem.IsLinux() && File.Exists("/dev/dri/renderD128"),
             Path.Combine(applicationPaths.TempDirectory, "sui-live-channels"),
             TimeProvider.System,
@@ -93,6 +95,7 @@ public sealed class LiveChannelStreamService : IDisposable
         Func<bool> isEnabled,
         Func<string> ffmpegPath,
         string aacEncoder,
+        bool canToneMap,
         bool vaapiDevicePresent,
         string rootTempDir,
         TimeProvider time,
@@ -102,6 +105,7 @@ public sealed class LiveChannelStreamService : IDisposable
         _isEnabled = isEnabled;
         _ffmpegPath = ffmpegPath;
         _aacEncoder = aacEncoder;
+        _canToneMap = canToneMap;
         _vaapiDevicePresent = vaapiDevicePresent;
         _rootTempDir = rootTempDir;
         _time = time;
@@ -157,6 +161,19 @@ public sealed class LiveChannelStreamService : IDisposable
         }
 
         return "aac";
+    }
+
+    // Jellyfin's own FFmpeg has this filter, others don't
+    private static bool DetectToneMapping(IMediaEncoder encoder)
+    {
+        try
+        {
+            return encoder.SupportsFilter("tonemapx");
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string ResolveFfmpegPath(IMediaEncoder encoder)
@@ -583,9 +600,9 @@ public sealed class LiveChannelStreamService : IDisposable
         args.Add("-sn");
 
         // Video encoding / copy strategy (always H.264 8-bit output so iOS, Android, tablets & Desktop share 1 stream!)
-        var targetBitrate = target.NeedsBitrateCap ? "2500k" : "3500k";
-        var targetBufsize = target.NeedsBitrateCap ? "5000k" : "7000k";
-        var (scaleW, scaleH) = ComputeScaledDimensions(target.VideoWidth, target.VideoHeight, maxWidth: target.NeedsBitrateCap ? 1280 : 1920);
+        var targetBitrate = target.VideoBitrate.ToString(CultureInfo.InvariantCulture);
+        var targetBufsize = (2L * target.VideoBitrate).ToString(CultureInfo.InvariantCulture);
+        var (scaleW, scaleH) = ComputeScaledDimensions(target.VideoWidth, target.VideoHeight, LiveVideoQuality.MaxWidth(target.VideoBitrate));
 
         if (target.IsH264CopySafe)
         {
@@ -605,7 +622,20 @@ public sealed class LiveChannelStreamService : IDisposable
                 {
                     vfParts.Add("scale='trunc(min(1920,iw)/2)*2':-2");
                 }
-                vfParts.Add("format=nv12");
+
+                vfParts.Add(ToSdr(target, "nv12"));
+                vfParts.Add("hwupload");
+            }
+            else if (target.IsHdr && _canToneMap)
+            {
+                // Only the colors are converted without the GPU, once the picture is small. Doing that on the GPU as well
+                // takes Vulkan, which makes some of them hang.
+                vfParts.Add(scaleW > 0 && scaleH > 0
+                    ? $"scale_vaapi=w={scaleW}:h={scaleH}:format=p010"
+                    : "scale_vaapi=format=p010");
+                vfParts.Add("hwdownload");
+                vfParts.Add("format=p010");
+                vfParts.Add(ToSdr(target, "nv12"));
                 vfParts.Add("hwupload");
             }
             else
@@ -630,9 +660,7 @@ public sealed class LiveChannelStreamService : IDisposable
         else
         {
             args.Add("-vf");
-            args.Add(scaleW > 0 && scaleH > 0
-                ? $"scale={scaleW}:{scaleH},format=yuv420p"
-                : "scale='trunc(min(1920,iw)/2)*2':-2,format=yuv420p");
+            args.Add((scaleW > 0 && scaleH > 0 ? $"scale={scaleW}:{scaleH}," : "scale='trunc(min(1920,iw)/2)*2':-2,") + ToSdr(target, "yuv420p"));
             args.Add("-c:v");
             args.Add("libx264");
             args.Add("-preset");
@@ -696,6 +724,12 @@ public sealed class LiveChannelStreamService : IDisposable
         args.Add(Path.Combine(workDir, "index.m3u8"));
     }
 
+    // 8-bit video in the colors of a normal screen. Without tone mapping HDR looks pale and gray.
+    private string ToSdr(BroadcastScheduleService.SharedStreamTarget target, string pixelFormat) => target.IsHdr && _canToneMap
+        ? $"setparams=color_primaries=bt2020:color_trc={target.HdrTransfer}:colorspace=bt2020nc,"
+            + $"tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format={pixelFormat}"
+        : $"format={pixelFormat}";
+
     private static (int Width, int Height) ComputeScaledDimensions(int srcW, int srcH, int maxWidth)
     {
         if (srcW <= 0 || srcH <= 0 || srcW <= maxWidth)
@@ -708,7 +742,6 @@ public sealed class LiveChannelStreamService : IDisposable
         h = Math.Max(2, h & ~1);
         return (w, h);
     }
-
 
     // Returns the parsed index once init.mp4 and at least one segment exist, or null when that does not happen within 9 s,
     // the session ends first or the request is cancelled.

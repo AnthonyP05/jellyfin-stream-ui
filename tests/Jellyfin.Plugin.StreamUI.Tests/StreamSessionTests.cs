@@ -30,6 +30,46 @@ public class StreamSessionTests(FakeEncoder encoder)
         Assert.Contains("-readrate_initial_burst 20 ", args);
     }
 
+    [UnixTheory]
+    [InlineData(true, "hevc", "scale_vaapi=w=1920:h=1080:format=p010,hwdownload,format=p010,setparams=")]
+    [InlineData(true, "av1", "scale=1920:1080,setparams=")]
+    [InlineData(false, "hevc", "scale=1920:1080,setparams=")]
+    public async Task HdrIsConvertedToTheColorsOfANormalScreen(bool vaapi, string codec, string start)
+    {
+        using var tv = new StreamHarness(encoder, encoder.Copying, vaapi);
+        tv.Schedule = channelId => tv.Target(channelId) with
+        {
+            VideoCodec = codec,
+            Is10BitVideo = true,
+            HdrTransfer = "arib-std-b67",
+            VideoWidth = 3840,
+            VideoHeight = 2160,
+            VideoBitrate = 12_000_000
+        };
+
+        var playlist = await tv.Watch("ch-1");
+
+        var args = await File.ReadAllTextAsync(Path.Combine(tv.TempRoot, playlist.SessionId(), "args"));
+        Assert.Contains($"-vf {start}color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc,tonemapx=", args);
+        Assert.Contains(vaapi ? "p=bt709:format=nv12,hwupload -c:v h264_vaapi" : "p=bt709:format=yuv420p -c:v libx264", args);
+        Assert.Contains("-b:v 12000000 -maxrate 12000000 -bufsize 24000000 ", args);
+    }
+
+    [UnixTheory]
+    [InlineData(true, "scale_vaapi=w=1280:h=720:format=nv12 ")]
+    [InlineData(false, "scale=1280:720,format=yuv420p ")]
+    public async Task WithoutTheFilterHdrPlaysWithPaleColors(bool vaapi, string filter)
+    {
+        using var tv = new StreamHarness(encoder, encoder.Copying, vaapi, canToneMap: false);
+        tv.Schedule = channelId => tv.Target(channelId) with { HdrTransfer = "smpte2084", VideoBitrate = 2_500_000 };
+
+        var playlist = await tv.Watch("ch-1");
+
+        var args = await File.ReadAllTextAsync(Path.Combine(tv.TempRoot, playlist.SessionId(), "args"));
+        Assert.Contains(filter, args);
+        Assert.DoesNotContain("tonemapx", args);
+    }
+
     [UnixFact]
     public async Task LeavingDuringStartUpDoesNotStopTheSessionForOthers()
     {

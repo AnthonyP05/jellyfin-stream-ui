@@ -16,6 +16,18 @@ public sealed class UnixFactAttribute : FactAttribute
     }
 }
 
+/// <inheritdoc cref="UnixFactAttribute"/>
+public sealed class UnixTheoryAttribute : TheoryAttribute
+{
+    public UnixTheoryAttribute()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Skip = "Needs /bin/sh for the fake encoder.";
+        }
+    }
+}
+
 /// <summary>
 /// Classes that start encoder scripts share one <see cref="FakeEncoder"/> and run one after the other: Linux refuses
 /// to start a script while another test is still writing one.
@@ -127,7 +139,7 @@ internal sealed class StreamHarness : IDisposable
     private readonly FakeEncoder _encoder;
     private int _resolved;
 
-    public StreamHarness(FakeEncoder encoder, string script, bool vaapi = false)
+    public StreamHarness(FakeEncoder encoder, string script, bool vaapi = false, bool canToneMap = true)
     {
         _encoder = encoder;
         Schedule = channelId => Target(channelId);
@@ -141,6 +153,7 @@ internal sealed class StreamHarness : IDisposable
             () => LiveTvEnabled,
             () => script,
             "aac",
+            canToneMap,
             vaapi,
             TempRoot,
             Time,
@@ -175,11 +188,11 @@ internal sealed class StreamHarness : IDisposable
             AudioStreamIndex: 0,
             VideoCodec: "hevc",
             Is10BitVideo: false,
-            IsHdr: false,
+            HdrTransfer: string.Empty,
             VideoWidth: 1920,
             VideoHeight: 1080,
             IsH264CopySafe: false,
-            NeedsBitrateCap: false);
+            VideoBitrate: 3_500_000);
 
     public Task<LiveChannelStreamService.LivePlaylist> Watch(
         string channelId,

@@ -2201,8 +2201,7 @@
             VideoCodec: o.videoCodec,
             AudioCodec: 'aac',
             AudioBitrate: '192000',
-            // WAN-friendly bitrate caps: 5 Mbps, or 2.5 Mbps for heavy files the server flags with needsBitrateCap
-            VideoBitrate: pb.needsBitrateCap ? '2500000' : '5000000',
+            VideoBitrate: String(pb.videoBitrate || 5000000),
             MaxWidth: '1920',
             TranscodingMaxAudioChannels: '2'
         });

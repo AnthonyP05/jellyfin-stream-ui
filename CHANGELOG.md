@@ -15,12 +15,13 @@ Requires Jellyfin 12.4. Your settings are kept.
 - **Live TV time zone** is a setting. Set it if programs run at the wrong time of day, which is common in Docker.
 - **Default streaming quality** is a setting, and there is no limit unless you choose one. Before, each browser was limited to 3 Mbps
   once, so Jellyfin converted better videos and they looked worse. That limit is taken back unless the viewer picked another quality.
+  Live TV uses the setting too. Without a limit it stays at or below 5 Mbps, as before.
 - **Turning Live TV off** now also stops running channels and closes the Live TV part of the server.
 - **Top 10 rows** only appear when there is a real chart. The server fetches the charts in the background, and makes no requests for them
   while the rows are off.
 - **Featured trailers** play to the end, up to 60 seconds, before the next title is shown.
-- **The Live TV guide** on a computer has its controls in the top bar, where the categories used to be, which leaves more room for the
 - **Continue Watching** on a computer has no play button on the pictures any more: the preview that opens over them has one.
+- **The Live TV guide** on a computer has its controls in the top bar, where the categories used to be, which leaves more room for the
   channels. Phones and small windows keep the categories. There is now one Full Screen button instead of three; clicking the picture
   works too.
 - **Live TV line-ups** run on without starting over every day at 6 AM: one show follows the other, and a series goes on with its next
@@ -35,6 +36,7 @@ Requires Jellyfin 12.4. Your settings are kept.
 - Ad clips play for as long as they really last, WebM files included. One unreadable subfolder no longer hides all clips.
 - Live TV is much quieter. It was a lot louder than the rest of Jellyfin, most of all right after tuning in.
 - Volume leveling makes all shows about equally loud. Cartoons used to be much louder than dramas.
+- HDR movies in Live TV have their full colors instead of looking pale and gray, with the FFmpeg that comes with Jellyfin.
 - Live TV no longer pauses for a few seconds at the start of programs whose video is sent as it is.
 - Live TV reconnects by itself after a short interruption, and says so when a channel or the guide can't be loaded.
 - Dramas and anime with a family rating air in story order.

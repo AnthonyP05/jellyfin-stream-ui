@@ -38,9 +38,6 @@ public class BroadcastScheduleService
     // Dedicated 24/7 series channels are numbered from here on (the first one is 601)
     internal const int SeriesChannelsFrom = 600;
 
-    // Videos at or below this bitrate may be stream-copied; above it they are transcoded with a bitrate cap
-    private const int RemuxBitrateCap = 5_000_000;
-
     private const long MinRuntimeTicks = 8 * TimeSpan.TicksPerSecond;
 
     // How often to look for changes in the library and the commercials folder, and how soon again after a failure or
@@ -307,16 +304,20 @@ public class BroadcastScheduleService
         int? AudioStreamIndex,
         string VideoCodec,
         bool Is10BitVideo,
-        bool IsHdr,
+        string HdrTransfer,
         int VideoWidth,
         int VideoHeight,
         bool IsH264CopySafe,
-        bool NeedsBitrateCap);
+        int VideoBitrate)
+    {
+        /// <summary>Gets a value indicating whether the colors are HDR; <c>HdrTransfer</c> is empty otherwise.</summary>
+        public bool IsHdr => HdrTransfer.Length > 0;
+    }
 
     public SharedStreamTarget? ResolveSharedStreamTarget(string channelId, DateTime utcNow, bool? commercialsOverride)
     {
         // The flag comes from a stream link and was resolved when the viewer tuned in
-        var (_, _, _, planner) = OpenLineup(commercialsOverride, isFinal: true);
+        var (cfg, _, _, planner) = OpenLineup(commercialsOverride, isFinal: true);
         if (planner.FindChannel(channelId, utcNow) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
         {
             return null;
@@ -338,7 +339,7 @@ public class BroadcastScheduleService
             {
                 if (!string.IsNullOrWhiteSpace(clip.FilePath) && File.Exists(clip.FilePath))
                 {
-                    return CommercialTarget(ch.Id, segmentKey, clip.FilePath, commOffset, remainingSec);
+                    return CommercialTarget(ch.Id, segmentKey, clip.FilePath, commOffset, remainingSec, LiveVideoQuality.ClipBitrate(cfg.DefaultMaxStreamingBitrate));
                 }
             }
             else if (current.CommercialKind == "trailer" && current.TrailerItemId != Guid.Empty)
@@ -346,7 +347,7 @@ public class BroadcastScheduleService
                 var trailerItem = _libraryManager.GetItemById(current.TrailerItemId);
                 if (trailerItem is not null && !string.IsNullOrWhiteSpace(trailerItem.Path) && File.Exists(trailerItem.Path))
                 {
-                    return CommercialTarget(ch.Id, segmentKey, trailerItem.Path, commOffset, remainingSec);
+                    return CommercialTarget(ch.Id, segmentKey, trailerItem.Path, commOffset, remainingSec, LiveVideoQuality.ClipBitrate(cfg.DefaultMaxStreamingBitrate));
                 }
             }
 
@@ -375,17 +376,21 @@ public class BroadcastScheduleService
 
         var (vCodec, is10Bit, is8BitH264) = ClassifyVideo(video);
         var colorTransfer = (video?.ColorTransfer ?? string.Empty).ToLowerInvariant();
-        var isHdr = video?.VideoRange == VideoRange.HDR
-            || colorTransfer is "smpte2084" or "arib-std-b67";
+        var hdrTransfer = colorTransfer is "smpte2084" or "arib-std-b67" ? colorTransfer
+            : video?.VideoRange == VideoRange.HDR ? "smpte2084"
+            : string.Empty;
 
         // The media sources are only needed when the video stream carries no bitrate
         var effectiveBitrate = video?.BitRate
             ?? (item as IHasMediaSources)?.GetMediaSources(false)?.FirstOrDefault()?.Bitrate
             ?? 0;
-        var withinRemuxCap = effectiveBitrate <= RemuxBitrateCap;
         var vWidth = video?.Width ?? 0;
         var vHeight = video?.Height ?? 0;
-        var isH264CopySafe = is8BitH264 && withinRemuxCap && !isResumeAfterBreak && !isHdr && vWidth <= 1920;
+        var isH264CopySafe = is8BitH264
+            && effectiveBitrate <= LiveVideoQuality.Limit(cfg.DefaultMaxStreamingBitrate)
+            && !isResumeAfterBreak
+            && hdrTransfer.Length == 0
+            && vWidth <= 1920;
 
         return new SharedStreamTarget(
             ch.Id,
@@ -397,15 +402,15 @@ public class BroadcastScheduleService
             audioOrdinal,
             vCodec,
             is10Bit,
-            isHdr,
+            hdrTransfer,
             vWidth,
             vHeight,
             isH264CopySafe,
-            NeedsBitrateCap: effectiveBitrate > RemuxBitrateCap);
+            LiveVideoQuality.ConvertedBitrate(cfg.DefaultMaxStreamingBitrate, effectiveBitrate, vCodec, vWidth));
     }
 
-    // Commercial clips and trailers are not probed: never stream-copied, always bitrate-capped.
-    private static SharedStreamTarget CommercialTarget(string channelId, string segmentKey, string filePath, double offsetSec, double remainingSec)
+    // Commercial clips and trailers are not probed, so they are never stream-copied
+    private static SharedStreamTarget CommercialTarget(string channelId, string segmentKey, string filePath, double offsetSec, double remainingSec, int bitrate)
         => new(
             channelId,
             segmentKey,
@@ -416,11 +421,11 @@ public class BroadcastScheduleService
             AudioStreamIndex: null,
             VideoCodec: string.Empty,
             Is10BitVideo: false,
-            IsHdr: false,
+            HdrTransfer: string.Empty,
             VideoWidth: 0,
             VideoHeight: 0,
             IsH264CopySafe: false,
-            NeedsBitrateCap: true);
+            VideoBitrate: bitrate);
 
     /// <summary>
     /// Key of the shared FFmpeg session for a segment, or null for segments without a media file
@@ -454,7 +459,7 @@ public class BroadcastScheduleService
         bool? commercialsOverride,
         Func<string, bool, string, string> buildSharedStreamUrl)
     {
-        var (_, clock, breaks, planner) = OpenLineup(commercialsOverride);
+        var (cfg, clock, breaks, planner) = OpenLineup(commercialsOverride);
         if (planner.FindChannel(channelId, utcNow) is not { } ch || planner.SegmentAt(ch.Id, utcNow) is not { } current)
         {
             return null;
@@ -475,7 +480,7 @@ public class BroadcastScheduleService
         if (!current.IsCommercial && current.ItemId != Guid.Empty)
         {
             var baseItem = _libraryManager.GetItemById(current.ItemId);
-            playback = ResolvePlaybackInfo(baseItem, offsetSec);
+            playback = ResolvePlaybackInfo(baseItem, offsetSec, cfg.DefaultMaxStreamingBitrate);
         }
         else if (current.IsCommercial)
         {
@@ -716,7 +721,7 @@ public class BroadcastScheduleService
         => videos.FirstOrDefault(s => !((s.Codec ?? string.Empty).ToLowerInvariant() is "mjpeg" or "png" or "bmp" or "gif" or "webp"))
             ?? videos.FirstOrDefault();
 
-    private object ResolvePlaybackInfo(BaseItem? item, double offsetSec)
+    private object ResolvePlaybackInfo(BaseItem? item, double offsetSec, int qualitySetting)
     {
         if (item is null)
         {
@@ -746,9 +751,8 @@ public class BroadcastScheduleService
             .GetMediaSources(false)?.FirstOrDefault();
         var mediaSourceId = primaryMediaSource?.Id ?? item.Id.ToString("N");
         var effectiveBitrate = video?.BitRate ?? primaryMediaSource?.Bitrate ?? 0;
-        // WAN-friendly remux threshold: files at or below 5 Mbps can be stream-copied without transcoding;
-        // heavier files (e.g. 4K or Blu-ray remuxes) are transcoded down to a 2.5 Mbps ceiling.
-        var withinRemuxCap = effectiveBitrate <= RemuxBitrateCap;
+        var limit = LiveVideoQuality.Limit(qualitySetting);
+        var withinLimit = effectiveBitrate <= limit;
 
         var webSafeContainer = ext is ".mp4" or ".m4v" or ".mov" or ".webm";
         var webSafeVideo = is8BitH264 || vCodec is "vp8" or "vp9";
@@ -768,11 +772,13 @@ public class BroadcastScheduleService
             || isUnsupportedDv
             || (!is8BitH264 && !isHevcVideo);
 
-        // If browser direct-play would exceed our 5 Mbps WAN remux threshold or play a non-English track 0,
-        // route through Jellyfin live.m3u8 HLS instead (remux at or below 5 Mbps, 2.5 Mbps transcode above).
-        var directPlay = webSafeContainer && webSafeVideo && webSafeAudio && !needsAudioSelect && withinRemuxCap;
-        var iosDirectPlay = iosSafeContainer && iosSafeVideo && iosSafeAudio && !needsAudioSelect && withinRemuxCap;
-        var needsBitrateCap = effectiveBitrate > RemuxBitrateCap;
+        // If browser direct-play would exceed the limit or play a non-English track 0, route through Jellyfin live.m3u8
+        // HLS instead. Within the limit it may copy the video, which needs a bitrate no lower than the file's.
+        var directPlay = webSafeContainer && webSafeVideo && webSafeAudio && !needsAudioSelect && withinLimit;
+        var iosDirectPlay = iosSafeContainer && iosSafeVideo && iosSafeAudio && !needsAudioSelect && withinLimit;
+        var videoBitrate = withinLimit
+            ? limit
+            : LiveVideoQuality.ConvertedBitrate(qualitySetting, effectiveBitrate, vCodec, video?.Width ?? 0);
         // offsetSec is already clamped to >= 0 by the caller
         var offsetTicks = (long)(offsetSec * 10_000_000L);
 
@@ -803,7 +809,7 @@ public class BroadcastScheduleService
             directPlay,
             iosDirectPlay,
             iosNeedsTranscode,
-            needsBitrateCap,
+            videoBitrate,
             audioStreamIndex = preferredAudio?.Index,
             offsetSec,
             offsetTicks,

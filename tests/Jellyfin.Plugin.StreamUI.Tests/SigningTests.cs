@@ -26,5 +26,5 @@ public class SigningTests
     }
 
     private static BroadcastScheduleService.SharedStreamTarget Target(string segmentKey, double remainingSec) =>
-        new("ch-201", segmentKey, "programme.mkv", 0, remainingSec, 0, 0, "h264", false, false, 1280, 720, true, false);
+        new("ch-201", segmentKey, "programme.mkv", 0, remainingSec, 0, 0, "h264", false, string.Empty, 1280, 720, true, 3_500_000);
 }
