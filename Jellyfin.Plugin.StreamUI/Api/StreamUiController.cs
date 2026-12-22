@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using System.Net.Mime;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.StreamUI.Services;
@@ -29,8 +27,6 @@ public class StreamUiController : ControllerBase
     private static readonly Regex YouTubeIdRegex = new(
         @"(?:youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|v/)|youtu\.be/)([A-Za-z0-9_-]{11})",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static readonly ConcurrentDictionary<string, EmbeddedAsset> EmbeddedAssetCache = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly IAuthorizationContext _authorizationContext;
     private readonly CatalogService _catalog;
@@ -195,44 +191,17 @@ public class StreamUiController : ControllerBase
     [AllowAnonymous]
     public ActionResult GetAsset([FromRoute] string fileName)
     {
-        var (resourceName, contentType) = fileName.ToLowerInvariant() switch
-        {
-            "stream-ui.css" => ("Jellyfin.Plugin.StreamUI.Web.stream-ui.css", "text/css; charset=utf-8"),
-            "stream-ui.js" => ("Jellyfin.Plugin.StreamUI.Web.stream-ui.js", "application/javascript; charset=utf-8"),
-            "sat-tv.js" => ("Jellyfin.Plugin.StreamUI.Web.sat-tv.js", "application/javascript; charset=utf-8"),
-            "hls.light.min.js" => ("Jellyfin.Plugin.StreamUI.Web.hls.light.min.js", "application/javascript; charset=utf-8"),
-            _ => (string.Empty, string.Empty)
-        };
-
-        if (string.IsNullOrEmpty(resourceName))
+        if (EmbeddedAssets.Find(fileName) is not { } asset)
         {
             return NotFound();
         }
 
-        var asset = EmbeddedAssetCache.GetOrAdd(resourceName, static key =>
-        {
-            using var stream = typeof(Plugin).Assembly.GetManifestResourceStream(key);
-            if (stream is null) return new EmbeddedAsset([], EntityTagHeaderValue.Any);
-            using var ms = new MemoryStream();
-            stream.CopyTo(ms);
-            var bytes = ms.ToArray();
-
-            // Strong validator from the content hash, so a revalidation after max-age can be answered with 304
-            return new EmbeddedAsset(bytes, new EntityTagHeaderValue($"\"{Convert.ToHexStringLower(SHA256.HashData(bytes))}\""));
-        });
-
-        if (asset.Bytes.Length == 0)
-        {
-            return NotFound();
-        }
-
-        // The injected tags request the CSS and the two plugin scripts with ?v={version}; hls.light.min.js is
-        // requested without it. After max-age the ETag lets the browser revalidate instead of downloading again.
+        // The page requests the CSS and the two plugin scripts with a version that changes with their content;
+        // hls.light.min.js is requested without one. After max-age the ETag lets the browser revalidate instead of
+        // downloading again.
         Response.Headers.CacheControl = "public, max-age=3600";
-        return File(asset.Bytes, contentType, lastModified: null, entityTag: asset.ETag);
+        return File(asset.Bytes, asset.ContentType, lastModified: null, entityTag: new EntityTagHeaderValue($"\"{asset.Hash}\""));
     }
-
-    private sealed record EmbeddedAsset(byte[] Bytes, EntityTagHeaderValue ETag);
 
     /// <summary>
     /// Resolves local and remote trailers for a library item according to the configured TrailerSourceMode.

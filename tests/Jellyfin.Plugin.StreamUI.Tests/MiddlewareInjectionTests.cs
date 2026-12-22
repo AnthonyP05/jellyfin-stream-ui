@@ -1,9 +1,11 @@
+using System.Security.Cryptography;
 using System.Text;
 using Jellyfin.Plugin.StreamUI.Configuration;
 using Jellyfin.Plugin.StreamUI.Middleware;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Configuration;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.StreamUI.Tests;
@@ -32,6 +34,20 @@ public class MiddlewareInjectionTests
         Assert.Equal(Encoding.UTF8.GetByteCount(html), context.Response.ContentLength);
         Assert.False(context.Response.Headers.ContainsKey("ETag"));
         Assert.False(context.Request.Headers.ContainsKey("Accept-Encoding"));
+    }
+
+    [Theory]
+    [InlineData("stream-ui.css")]
+    [InlineData("sat-tv.js")]
+    [InlineData("stream-ui.js")]
+    public async Task AddressOfAFileChangesWithItsContent(string name)
+    {
+        var controller = ApiControllerFactory.Create();
+        var file = Assert.IsType<FileContentResult>(controller.GetAsset(name));
+        var hash = Convert.ToHexStringLower(SHA256.HashData(file.FileContents));
+
+        Assert.Contains($"/{name}?v={Plugin.VersionString}-{hash[..12]}\"", BodyOf(await Get(string.Empty, "/web/")), StringComparison.Ordinal);
+        Assert.Equal($"\"{hash}\"", file.EntityTag!.Tag.Value);
     }
 
     [Theory]

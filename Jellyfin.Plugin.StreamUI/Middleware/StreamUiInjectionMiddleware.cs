@@ -1,4 +1,5 @@
 using System.Text;
+using Jellyfin.Plugin.StreamUI.Api;
 using Jellyfin.Plugin.StreamUI.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Configuration;
@@ -104,10 +105,9 @@ public class StreamUiInjectionMiddleware
                 return null;
             }
 
-            var version = Plugin.VersionString;
-            var cssTag = $"<link rel=\"stylesheet\" id=\"sui-plugin-css\" href=\"{AssetPrefix}stream-ui.css?v={version}\">";
-            var satJsTag = $"<script defer id=\"sui-plugin-sat-js\" src=\"{AssetPrefix}sat-tv.js?v={version}\"></script>";
-            var jsTag = $"<script defer id=\"sui-plugin-js\" src=\"{AssetPrefix}stream-ui.js?v={version}\"></script>";
+            var cssTag = $"<link rel=\"stylesheet\" id=\"sui-plugin-css\" href=\"{AssetPrefix}{EmbeddedAssets.GetVersionedName("stream-ui.css")}\">";
+            var satJsTag = $"<script defer id=\"sui-plugin-sat-js\" src=\"{AssetPrefix}{EmbeddedAssets.GetVersionedName("sat-tv.js")}\"></script>";
+            var jsTag = $"<script defer id=\"sui-plugin-js\" src=\"{AssetPrefix}{EmbeddedAssets.GetVersionedName("stream-ui.js")}\"></script>";
 
             html = ReplaceFirstIgnoreCase(html, "</head>", $"{cssTag}</head>");
             html = ReplaceFirstIgnoreCase(html, "</body>", $"{satJsTag}{jsTag}</body>");
