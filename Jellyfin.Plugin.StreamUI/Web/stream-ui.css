@@ -1466,6 +1466,13 @@ body.sui-active::-webkit-scrollbar {
     border-color: var(--sui-accent);
 }
 
+/* With a mouse the hover card, which has a play button of its own, covers this one right away (as in isDesktopPointer) */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+    .sui-cw-play-badge {
+        display: none;
+    }
+}
+
 /* Top 10 Ranked Cards (Outlined SVG Numbers + 4px Poster) */
 .sui-top10-card {
     position: relative;

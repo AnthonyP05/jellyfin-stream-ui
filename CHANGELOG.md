@@ -20,6 +20,7 @@ Requires Jellyfin 12.4. Your settings are kept.
   while the rows are off.
 - **Featured trailers** play to the end, up to 60 seconds, before the next title is shown.
 - **The Live TV guide** on a computer has its controls in the top bar, where the categories used to be, which leaves more room for the
+- **Continue Watching** on a computer has no play button on the pictures any more: the preview that opens over them has one.
   channels. Phones and small windows keep the categories. There is now one Full Screen button instead of three; clicking the picture
   works too.
 - **Live TV line-ups** run on without starting over every day at 6 AM: one show follows the other, and a series goes on with its next
