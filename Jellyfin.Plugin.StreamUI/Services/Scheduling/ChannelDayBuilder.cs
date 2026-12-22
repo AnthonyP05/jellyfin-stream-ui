@@ -27,7 +27,7 @@ internal sealed class ChannelDayBuilder
     private readonly long _usualNightSlot;
 
     private readonly Random _rng;
-    private readonly Queue<Guid> _recent;
+    private readonly List<Guid> _recent; // the latest one is at the end
     private readonly int _maxRecent;
     private readonly HashSet<Guid> _aired = [];
     private Guid _lastId;
@@ -56,7 +56,7 @@ internal sealed class ChannelDayBuilder
         _start = start;
         _cursor = start.AtUtc;
         _lastId = start.LastId;
-        _recent = new Queue<Guid>(start.Recent);
+        _recent = [.. start.Recent];
         _maxRecent = Math.Min(10, Math.Max(1, channel.Pool.Count - 1));
 
         // Deterministic daily seed per channel: together with the start, the same day comes out after a server restart
@@ -199,11 +199,9 @@ internal sealed class ChannelDayBuilder
 
     private void Remember(ProgramItem item)
     {
-        if (!_recent.Contains(item.RecencyKey))
-        {
-            _recent.Enqueue(item.RecencyKey);
-            while (_recent.Count > _maxRecent) _recent.Dequeue();
-        }
+        _recent.Remove(item.RecencyKey);
+        _recent.Add(item.RecencyKey);
+        while (_recent.Count > _maxRecent) _recent.RemoveAt(0);
 
         _aired.Add(item.Id);
         _lastId = item.Id;
@@ -276,10 +274,14 @@ internal sealed class ChannelDayBuilder
             }
         }
 
+        // With a handful of shows, all of them have aired recently. They take turns then, or the longest one is on most of the day.
+        var justAired = _recent.TakeLast(source.SeriesCount / 2).ToHashSet();
+
         Func<ProgramItem, bool>[] tiers =
         [
             p => !_recent.Contains(p.RecencyKey) && !IsOnAirElsewhere(p, source, cursor)
                 && (p.SeriesId == Guid.Empty || !_onAir.IsOnAir(p.SeriesId, cursor, cursor.AddMinutes(30))),
+            p => justAired.Count > 0 && p.IsEpisode && !justAired.Contains(p.SeriesId) && !_aired.Contains(p.Id) && !IsOnAirElsewhere(p, source, cursor),
             p => !_aired.Contains(p.Id) && !IsOnAirElsewhere(p, source, cursor),
             p => p.Id != _lastId && !IsOnAirElsewhere(p, source, cursor),
             p => p.Id != _lastId,
@@ -380,5 +382,8 @@ internal sealed class ChannelDayBuilder
     private bool IsNight(DateTime utc) => _night is not null && utc >= _nightStartUtc;
 
     /// <summary>A pool of shows with the breaks that go with it: kids shows get kids breaks at any hour.</summary>
-    private sealed record ShowSource(List<ProgramItem> Pool, BreakPlanner Breaks, BreakDeck Deck);
+    private sealed record ShowSource(List<ProgramItem> Pool, BreakPlanner Breaks, BreakDeck Deck)
+    {
+        public int SeriesCount { get; } = Pool.Where(p => p.IsEpisode).Select(p => p.SeriesId).Distinct().Count();
+    }
 }
