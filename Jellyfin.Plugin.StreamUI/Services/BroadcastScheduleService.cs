@@ -54,7 +54,12 @@ public class BroadcastScheduleService
     private static readonly JsonSerializerOptions OverrideJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private static readonly Regex HolidayHint = new(
-        @"christmas|xmas|santa\b|claus|\belf\b|scrooge|nutcracker|jingle|mistletoe|north pole|reindeer|\bnoel\b|holiday|festive|winter wonderland|stocking|sleigh|new year",
+        @"christmas|\bx-?mas\b|\bsanta\b(?! (?:ana|anna|barbara|clara|clarita|cruz|fe|maria|monica|muerte|rosa|teresa)\b)|\bmrs\.? claus\b|\bgrinch\b|krampus|jingle bell|winter wonderland|c?hanukkah|chrismukkah|kwanzaa|holiday (?:season|special|(?:office )?party|shopping|cards?|lights|songs?)|(?:happy|the) holidays",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // As a tag it is on every movie with one such scene
+    private static readonly Regex NewYearHint = new(
+        @"new year['\u2019]?s\b|happy new year",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex HalloweenHint = new(
@@ -1464,7 +1469,7 @@ public class BroadcastScheduleService
             Studios = studios,
             IsKidsFriendly = isKids,
             IsAnime = isAnime,
-            SeasonFlags = ComputeSeasonFlags(m.Name, m.Overview, genres, m.Tags),
+            SeasonFlags = ComputeSeasonFlags(m.Name, m.Overview, genres, m.Tags) | HolidayFlags(m, m.Name, genres),
             RuntimeTicks = Math.Max(MinRuntimeTicks, m.RunTimeTicks.GetValueOrDefault())
         };
     }
@@ -1504,7 +1509,8 @@ public class BroadcastScheduleService
             Studios = studios,
             IsKidsFriendly = isKids,
             IsAnime = isAnime,
-            SeasonFlags = ComputeSeasonFlags($"{title} {epTitle}", overview, genres, tags),
+            // One Christmas episode doesn't make it a Christmas series, so only what the episode itself has counts
+            SeasonFlags = ComputeSeasonFlags($"{title} {epTitle}", overview, genres, tags) | HolidayFlags(e, $"{title} {epTitle}", genres),
             RuntimeTicks = Math.Max(MinRuntimeTicks, e.RunTimeTicks.GetValueOrDefault())
         };
     }
@@ -1514,7 +1520,6 @@ public class BroadcastScheduleService
         var flags = SeasonFlags.None;
         var text = $"{title} {overview} {(tags is { Length: > 0 } ? string.Join(' ', tags) : string.Empty)}";
 
-        if (HolidayHint.IsMatch(text)) flags |= SeasonFlags.Holiday | SeasonFlags.Winter;
         if (HalloweenHint.IsMatch(text) || genres.Any(g => g.Equals("Horror", StringComparison.OrdinalIgnoreCase))) flags |= SeasonFlags.Halloween | SeasonFlags.Autumn;
         if (AutumnHint.IsMatch(text) || genres.Any(g => g.Equals("Mystery", StringComparison.OrdinalIgnoreCase))) flags |= SeasonFlags.Autumn;
         if (SpringHint.IsMatch(text) || genres.Any(g => g.Equals("Romance", StringComparison.OrdinalIgnoreCase) || g.Equals("Family", StringComparison.OrdinalIgnoreCase))) flags |= SeasonFlags.Spring;
@@ -1522,6 +1527,15 @@ public class BroadcastScheduleService
         if (WinterHint.IsMatch(text)) flags |= SeasonFlags.Winter;
 
         return flags;
+    }
+
+    // Horror stays with Halloween, even at Christmas
+    private static SeasonFlags HolidayFlags(BaseItem item, string? title, List<string> genres)
+    {
+        var text = $"{title} {item.Overview}";
+        var isHoliday = (HolidayHint.IsMatch($"{text} {string.Join(' ', item.Tags ?? [])}") || NewYearHint.IsMatch(text))
+            && !genres.Exists(g => g.Equals("Horror", StringComparison.OrdinalIgnoreCase));
+        return isHoliday ? SeasonFlags.Holiday | SeasonFlags.Winter : SeasonFlags.None;
     }
 
     private static List<ProgramItem> BuildSeasonalFallbackPool(List<ProgramItem> all, SeasonInfo season)

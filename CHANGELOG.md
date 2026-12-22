@@ -32,6 +32,7 @@ Requires Jellyfin 12.4. Your settings are kept.
   those. The README has an example.
 - On channels with only a few shows, these take turns instead of the longest one being on most of the day.
 - Shows with a 24/7 channel of their own are on the other channels as well.
+- **Holiday titles** are recognized more carefully: vacations, Halloween movies and Scrooge McDuck no longer count as Christmas.
 - A user's catalog can only be read by that user, administrators and API keys.
 
 ### Fixed
