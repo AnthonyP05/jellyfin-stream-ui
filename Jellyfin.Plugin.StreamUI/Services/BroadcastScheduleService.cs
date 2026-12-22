@@ -583,9 +583,7 @@ public class BroadcastScheduleService
         {
             if (IsNightHour(localNow.Hour))
             {
-                var isLateBlock = (localNow.DayOfWeek == DayOfWeek.Saturday && localNow.Hour >= 23)
-                    || (localNow.DayOfWeek == DayOfWeek.Sunday && localNow.Hour < 4);
-                return isLateBlock
+                return VirtualChannel.IsLateNight(localNow)
                     ? (ch.LateNightCallSign ?? "MDNT", ch.LateNightName ?? "Midnight Anime")
                     : (ch.NightCallSign ?? "LATE", ch.NightName ?? "Late Night HD");
             }
@@ -1041,6 +1039,7 @@ public class BroadcastScheduleService
             string? lateNightName = null;
             string[] effectiveStudios = [];
             var effectivePool = pool;
+            List<ProgramItem> lateNightPool = [];
 
             if (channelOverrides.TryGetValue(num, out var ov))
             {
@@ -1061,6 +1060,20 @@ public class BroadcastScheduleService
                         effectivePool = studioStrict.Count >= 3 ? studioStrict : (effectivePool.Count > 0 ? effectivePool : studioStrict);
                     }
                 }
+
+                // The channels for a single show stay with it
+                if (num < SeriesChannelsFrom)
+                {
+                    if (ov.Only is not null) nightPool = effectivePool = all.Where(x => FitsAny(x, ov.Only) && (!isKids || !IsHardAdult(x))).ToList();
+                    if (ov.NightOnly is not null) nightPool = all.Where(x => FitsAny(x, ov.NightOnly)).ToList();
+                    if (ov.LateNightOnly is not null) lateNightPool = all.Where(x => FitsAny(x, ov.LateNightOnly)).ToList();
+                    if (ov.Not is not null)
+                    {
+                        effectivePool = effectivePool.Where(x => !FitsAny(x, ov.Not)).ToList();
+                        nightPool = nightPool?.Where(x => !FitsAny(x, ov.Not)).ToList();
+                        lateNightPool = lateNightPool.Where(x => !FitsAny(x, ov.Not)).ToList();
+                    }
+                }
             }
 
             if (effectivePool.Count < minItems) return null;
@@ -1079,6 +1092,7 @@ public class BroadcastScheduleService
                 BadgeColor = color,
                 Pool = effectivePool,
                 NightPool = nightPool is { Count: > 0 } ? nightPool : effectivePool,
+                LateNightPool = lateNightPool,
                 PreferredStudios = effectiveStudios,
                 IsKids = isKids,
                 IsPremium = isPremium,
@@ -1103,6 +1117,8 @@ public class BroadcastScheduleService
                 channels.Add(channel);
             }
         }
+
+        static bool FitsAny(ProgramItem item, ShowRule?[] rules) => rules.Any(rule => rule?.Fits(item) == true);
 
         var kidsStrict = all.Where(IsKidsSafe).ToList();
         var preschoolPool = all.Where(x => x.OfficialRating is "TV-Y" or "G" or "TV-G").ToList();
@@ -1156,9 +1172,13 @@ public class BroadcastScheduleService
                 return MakeCh(SeasonalChannelNumber, season.CallSign, season.ChannelName, "Seasonal", season.Color,
                     seasonalExact.Count >= 3 ? seasonalExact : BuildSeasonalFallbackPool(all, season),
                     isKids: season.Flag == SeasonFlags.Holiday,
-                    doubleRuns: true)!;
+                    doubleRuns: true);
             });
-            channels.Add(new VirtualChannel { Id = $"ch-{SeasonalChannelNumber}", Number = SeasonalChannelNumber, Seasons = seasons });
+            // The overrides can leave a season without shows
+            if (seasons.Values.All(version => version is not null))
+            {
+                channels.Add(new VirtualChannel { Id = $"ch-{SeasonalChannelNumber}", Number = SeasonalChannelNumber, Seasons = seasons! });
+            }
         }
 
         // =====================================================================
@@ -1570,6 +1590,18 @@ public class BroadcastScheduleService
         public string? LateNightName { get; set; }
         public string? BadgeColor { get; set; }
         public string[]? PreferredStudios { get; set; }
+
+        /// <summary>The shows the channel picks from, instead of its own choice: those that fit one of the rules.</summary>
+        public ShowRule?[]? Only { get; set; }
+
+        /// <summary>The same for the night half of channels 296 and 299.</summary>
+        public ShowRule?[]? NightOnly { get; set; }
+
+        /// <summary>The same for the late block of channel 296.</summary>
+        public ShowRule?[]? LateNightOnly { get; set; }
+
+        /// <summary>Shows the channel never airs.</summary>
+        public ShowRule?[]? Not { get; set; }
     }
 
     public sealed class CommercialClip

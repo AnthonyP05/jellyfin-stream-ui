@@ -22,6 +22,7 @@ internal sealed class ChannelDayBuilder
     private readonly ChannelState _start;
     private readonly ShowSource _day;
     private readonly ShowSource? _night;
+    private readonly ShowSource? _lateNight;
     private readonly DateTime _nightStartUtc;
     private readonly DateTime _nextDayUtc;
     private readonly long _usualNightSlot;
@@ -67,6 +68,7 @@ internal sealed class ChannelDayBuilder
         if (channel.DaypartFlip != DaypartFlipKind.None)
         {
             _night = new ShowSource(channel.NightPool, nightBreaks, Deck(nightBreaks, 104729));
+            if (channel is { DaypartFlip: DaypartFlipKind.ToonLateNight, LateNightPool.Count: > 0 }) _lateNight = new ShowSource(channel.LateNightPool, nightBreaks, _night.Deck);
             _nightStartUtc = options.Clock.ToUtc(date.AddHours(VirtualChannel.NightStartHour));
             _usualNightSlot = channel.NightPool.Select(p => nightBreaks.LongestSlot(p.RuntimeTicks)).Order().ElementAt(channel.NightPool.Count / 2);
         }
@@ -122,8 +124,8 @@ internal sealed class ChannelDayBuilder
         var roll = _rng.NextDouble();
         var run = _channel.IsForOneShow ? 3 : _channel.PreferDoubleRuns && roll < 0.42 ? 2 : roll < 0.18 ? 3 : 1;
         run = Math.Min(run, arc.EpisodeCount);
-        var startedAtNight = IsNight(cursor);
-        for (var i = 0; i < run && cursor < _nextDayUtc && IsNight(cursor) == startedAtNight; i++)
+        var sourceAtStart = SourceAt(cursor);
+        for (var i = 0; i < run && cursor < _nextDayUtc && SourceAt(cursor) == sourceAtStart; i++)
         {
             // Only the first episode has a stand-in (the picked one); a run just ends early
             var episode = arc.TakeNext(e => e.Id != _lastId && IsOverInTime(e, source, cursor)
@@ -263,7 +265,7 @@ internal sealed class ChannelDayBuilder
     private (ProgramItem Item, ShowSource Source) Pick(DateTime cursor)
     {
         // The kids shows of a daypart-flip channel begin a little before 6 AM rather than after a filler
-        var source = _night is not null && IsNight(cursor) && cursor.AddTicks(_usualNightSlot) <= _nextDayUtc ? _night : _day;
+        var source = cursor.AddTicks(_usualNightSlot) <= _nextDayUtc ? SourceAt(cursor) : _day;
         var sample = source.Pool;
         if (sample.Count > PickSampleSize)
         {
@@ -374,12 +376,16 @@ internal sealed class ChannelDayBuilder
 
     // Night shows must be over by 6 AM, when the channel is a kids channel again
     private bool IsOverInTime(ProgramItem item, ShowSource source, DateTime cursor)
-        => source != _night || cursor.AddTicks(source.Breaks.LongestSlot(item.RuntimeTicks)) <= _nextDayUtc;
+        => source == _day || cursor.AddTicks(source.Breaks.LongestSlot(item.RuntimeTicks)) <= _nextDayUtc;
 
     private bool IsOnAirElsewhere(ProgramItem item, ShowSource source, DateTime cursor)
         => _onAir.IsOnAir(item.Id, cursor, cursor.AddTicks(source.Breaks.LongestSlot(item.RuntimeTicks)));
 
-    private bool IsNight(DateTime utc) => _night is not null && utc >= _nightStartUtc;
+    private ShowSource SourceAt(DateTime utc)
+    {
+        if (_night is null || utc < _nightStartUtc) return _day;
+        return _lateNight is not null && VirtualChannel.IsLateNight(_options.Clock.ToLocal(utc)) ? _lateNight : _night;
+    }
 
     /// <summary>A pool of shows with the breaks that go with it: kids shows get kids breaks at any hour.</summary>
     private sealed record ShowSource(List<ProgramItem> Pool, BreakPlanner Breaks, BreakDeck Deck)

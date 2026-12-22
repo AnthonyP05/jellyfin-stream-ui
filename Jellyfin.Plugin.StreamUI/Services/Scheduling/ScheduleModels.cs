@@ -156,16 +156,23 @@ internal sealed class VirtualChannel
     /// <summary>What a daypart-flip channel airs at night.</summary>
     public List<ProgramItem> NightPool { get; init; } = [];
 
+    /// <summary>What it airs in the late block, if that differs from the rest of the night.</summary>
+    public List<ProgramItem> LateNightPool { get; init; } = [];
+
     /// <summary>The channel's version for each season, if it follows them.</summary>
     public IReadOnlyDictionary<SeasonFlags, VirtualChannel>? Seasons { get; init; }
 
     /// <summary>Whether this is one of the round-the-clock channels for a single show.</summary>
     public bool IsForOneShow => Number >= BroadcastScheduleService.SeriesChannelsFrom;
 
+    /// <summary>The late block of <see cref="DaypartFlipKind.ToonLateNight"/>: Saturday 11 PM to 4 AM.</summary>
+    public static bool IsLateNight(DateTime local)
+        => local is { DayOfWeek: DayOfWeek.Saturday, Hour: >= 23 } or { DayOfWeek: DayOfWeek.Sunday, Hour: < 4 };
+
     public VirtualChannel For(SeasonInfo season) => Seasons is null ? this : Seasons[season.Flag];
 
     /// <summary>The same channel with other shows.</summary>
-    public VirtualChannel WithPools(List<ProgramItem> pool, List<ProgramItem> nightPool) => new()
+    public VirtualChannel WithPools(List<ProgramItem> pool, List<ProgramItem> nightPool, List<ProgramItem>? lateNightPool = null) => new()
     {
         Id = Id,
         Number = Number,
@@ -183,7 +190,8 @@ internal sealed class VirtualChannel
         PreferDoubleRuns = PreferDoubleRuns,
         DaypartFlip = DaypartFlip,
         Pool = pool,
-        NightPool = nightPool
+        NightPool = nightPool,
+        LateNightPool = lateNightPool ?? []
     };
 }
 

@@ -172,7 +172,7 @@ internal sealed class LineupPlanner
             }
 
             var earlier = day.Schedules[channel.Id];
-            var version = channel.WithPools(pool, nightPool.Count > 0 ? nightPool : pool);
+            var version = channel.WithPools(pool, nightPool.Count > 0 ? nightPool : pool, Remaining(channel.LateNightPool));
             var isNew = newStarts.TryGetValue(channel.Id, out var start);
             var builder = new ChannelDayBuilder(
                 _catalog, _options, version, day.Date, start ?? earlier.Start, onAir, DayBreaks(version), _regular);
@@ -306,6 +306,7 @@ internal sealed class LineupPlanner
             var shown = saved.Schedules[channel.Id].Segments
                 .Select(s => _catalog.Items.GetValueOrDefault(s.ItemId)).OfType<ProgramItem>().DistinctBy(p => p.Id).ToList();
             var (pool, nightPool) = (shown, shown);
+            List<ProgramItem> lateNightPool = [];
             if (channel.IsForOneShow)
             {
                 // The channel with this number may be for another show by now
@@ -313,10 +314,10 @@ internal sealed class LineupPlanner
             }
             else if (_catalog.Channels.FirstOrDefault(c => c.Id == channel.Id)?.For(SeasonInfo.For(saved.Date)) is { } current)
             {
-                (pool, nightPool) = (current.Pool, current.NightPool);
+                (pool, nightPool, lateNightPool) = (current.Pool, current.NightPool, current.LateNightPool);
             }
 
-            if (pool.Count > 0) channels.Add(channel.WithPools(pool, nightPool));
+            if (pool.Count > 0) channels.Add(channel.WithPools(pool, nightPool, lateNightPool));
         }
 
         var ids = channels.Select(c => c.Id).ToHashSet();

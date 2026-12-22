@@ -81,7 +81,7 @@ Open **Stream UI** in the dashboard's side menu, under Plugins. Reload the page 
 | Live TV time zone | For example `Europe/Paris`. Empty means the server's time zone, which is UTC in most Docker containers. |
 | Max Auto-Generated Channels | Upper limit for the number of channels, 8 to 120. |
 | Enable Seasonal & Holiday Programming | Favors holiday and seasonal titles and adds a seasonal channel. |
-| Custom Live TV Channel Overrides | JSON, by channel number, to change a channel's name, call sign, color or preferred studios. |
+| Custom Live TV Channel Overrides | JSON, by channel number, to change a channel's name and choose its shows. See [Your own channels](#your-own-channels). |
 
 ## Live TV
 
@@ -97,6 +97,53 @@ any further ones play through Jellyfin's normal per-viewer streaming.
 **Keys:** arrow keys or Page Up/Down change the channel, digits jump to a number, `G` opens the guide, `L` returns to the last
 channel, `R` picks a random one, `C` toggles captions, `M` mutes, `E` toggles volume leveling, `A` toggles ads if you allow it, and
 `Esc` goes back.
+
+### Your own channels
+
+**Custom Live TV Channel Overrides** takes a JSON object with the numbers of the channels you want to change. Leave out what should
+stay as it is.
+
+```json
+{
+  "4": {
+    "callSign": "EXMP",
+    "name": "Example Network",
+    "only": [{ "type": "series", "studios": ["Example Network"] }]
+  },
+  "299": {
+    "name": "My Cartoons",
+    "nightName": "My Cartoons at Night",
+    "only": [
+      { "titles": ["First Show", "Second Show"] },
+      { "type": "movie", "genres": ["Animation"], "ratings": ["G", "PG"] }
+    ],
+    "nightOnly": [{ "genres": ["Comedy"], "to": 2005 }],
+    "not": [{ "titles": ["Third Show"] }]
+  }
+}
+```
+
+- `callSign`, `name` and `badgeColor` (such as `"#38bdf8"`) change how the channel looks in the guide.
+- `only` is a list of rules. The channel shows what fits at least one of them and nothing else. If nothing in your library fits, the
+  channel is off the air until something does.
+- `not` is a list of rules for what the channel never shows.
+- Channels 296 and 299 change at 8 PM: `nightCallSign`, `nightName` and `nightOnly` apply until 6 AM. Channel 296 also has a late block
+  on Saturdays from 11 PM to 4 AM, with `lateNightCallSign`, `lateNightName` and `lateNightOnly`.
+- `preferredStudios` is a weaker version of `only`: the channel keeps its own choice if fewer than three titles match.
+
+Everything in a rule has to fit:
+
+| Condition | Meaning |
+|---|---|
+| `type` | `"movie"` or `"series"` |
+| `titles` | Full titles of movies or series |
+| `studios` | Full names as Jellyfin shows them. For a series these are its networks. |
+| `genres` | Genres as Jellyfin shows them, or `"Anime"` |
+| `ratings` | Parental ratings, such as `"PG"` |
+| `from`, `to` | First and last year of the movie or episode |
+
+Kids channels (288 to 303, except at night) never show titles rated R, NC-17 or TV-MA. The channels from 601 on are for one show each,
+so the rules don't apply to them.
 
 ### Your own ad clips
 

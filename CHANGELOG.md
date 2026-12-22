@@ -28,6 +28,8 @@ Requires Jellyfin 12.4. Your settings are kept.
   episode. Channels for a single show play it in order from start to end. The line-ups differ from version 2.0 after the update.
 - Adding to your library no longer reshuffles what is on in Live TV, not even with a server restart; new titles join the schedule the next
   morning. When something is removed, only the channels that were going to show it change, from that program on.
+- **Channel overrides** can choose the shows of a channel: only certain networks, titles, genres, ratings or years, or everything but
+  those. The README has an example.
 - On channels with only a few shows, these take turns instead of the longest one being on most of the day.
 - A user's catalog can only be read by that user, administrators and API keys.
 
