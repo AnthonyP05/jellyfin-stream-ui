@@ -5245,6 +5245,18 @@
             evaluateRouteAndSync(false);
         });
 
+        // Jellyfin's router changes the address with these two, and no event tells about it. Coming from one of Jellyfin's own
+        // pages, such as the dashboard, its classic home page would be on screen until the timer below notices.
+        ['pushState', 'replaceState'].forEach(name => {
+            const original = window.history[name];
+            window.history[name] = function () {
+                const wasNativePage = isRestrictedJellyfinRoute();
+                const result = original.apply(this, arguments);
+                if (wasNativePage && !state.active && canShowShell()) evaluateRouteAndSync(!state.items.length);
+                return result;
+            };
+        });
+
         let lastHref = window.location.href;
 
         setInterval(() => {
@@ -5260,11 +5272,11 @@
         let bootTries = 0;
         const bootPoll = setInterval(() => {
             bootTries++;
-            if (isAuthenticated() || bootTries > 40) {
+            if (isAuthenticated() || bootTries > 200) {
                 clearInterval(bootPoll);
                 evaluateRouteAndSync(true);
             }
-        }, 150);
+        }, 30); // often, because Jellyfin shows its classic home page soon after
     }
 
     if (document.readyState === 'loading') {
