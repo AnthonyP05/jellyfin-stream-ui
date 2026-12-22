@@ -106,6 +106,7 @@ Point **Ad clips folder** at a folder the Jellyfin server can read (in Docker, a
 - Clips longer than **Longest ad break** never play, and no clip is cut short.
 - A file that doesn't say how long it is can't be used. The server log names it; converting it to a regular MP4 helps.
 - Folders with `_quarantine` in their name are skipped.
+- New clips join the schedule the next morning. In Auto mode, the first clip you add turns breaks on within a few minutes.
 
 ## Outbound requests
 
@@ -126,6 +127,7 @@ that viewer's address, like any embedded video.
   on a Mac). In the mobile apps, close the app fully and open it again.
 - **Live TV programs run at the wrong time of day:** set **Live TV time zone**. Most Docker containers run on UTC.
 - **No ad breaks:** in Auto mode, breaks appear only when there are ad clips or local trailer files the server can read.
+- **Channel overrides have no effect:** a typing mistake in the JSON turns all of them off. The server log says so.
 - **Live TV doesn't start:** check that FFmpeg works in Jellyfin's playback settings, and look for "Live TV" in the server log.
 - **No Top 10 rows:** they appear after the server has fetched the charts for the first time, which needs internet access.
 - **You want Jellyfin's own interface back:** use the toggle in the profile menu, or turn off **Enable Stream UI**.
