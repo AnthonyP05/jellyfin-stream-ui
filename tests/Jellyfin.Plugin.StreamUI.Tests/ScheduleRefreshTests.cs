@@ -152,7 +152,7 @@ public class ScheduleRefreshTests
             var restarted = CreateService(folder);
             var same = ids.Select(id => Walk(restarted, id, until, ads: true, _time.Now)).Zip(expected).Count(p => p.First == p.Second);
 
-            Assert.InRange(same, ids.Count * 3 / 4, ids.Count);
+            Assert.Equal(ids.Count, same);
         }
         finally
         {

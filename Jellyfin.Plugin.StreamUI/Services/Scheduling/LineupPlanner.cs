@@ -22,12 +22,15 @@ internal sealed record DayPlan(
 /// <summary>
 /// Plans what all channels of a catalog show, one broadcast day at a time. That is only how the work is divided: each day
 /// goes on where the one before ended, so a viewer sees one line-up without end. A day follows from the catalog, the options,
-/// the date and where the day before left each channel, which <see cref="LineupStore"/> keeps for the next server start.
+/// the date and where the day before left each channel. <see cref="LineupStore"/> keeps the days for the next server start.
 /// </summary>
 internal sealed class LineupPlanner
 {
     // After a longer time without viewers the days in between are left out, which nobody can tell
     private const int MaxDaysToCatchUp = 3;
+
+    // When more of the clips and trailers are gone, new breaks are planned instead of showing cards all day
+    private const double FewClips = 0.2;
 
     private readonly ChannelCatalog _catalog;
     private readonly LineupOptions _options;
@@ -37,6 +40,7 @@ internal sealed class LineupPlanner
     private readonly LineupStore? _store;
     private readonly ConcurrentDictionary<DateTime, DayPlan> _days = new();
     private readonly Lock _buildLock = new();
+    private bool _isReplaced;
 
     public LineupPlanner(ChannelCatalog catalog, LineupOptions options, LineupStore? store = null)
     {
@@ -50,6 +54,29 @@ internal sealed class LineupPlanner
 
     public LineupOptions Options => _options;
 
+    private string MadeWith => FormattableString.Invariant(
+        $"{_catalog.MadeWith} {_options.Clock.ZoneId} {_options.Breaks} {_options.CardsWithoutClips} {_options.MaxBreakSeconds} {_options.SeasonalProgramming}");
+
+    /// <summary>
+    /// A planner for after a server start. It takes the day as it was saved and follows what happened to the library since
+    /// then, as <see cref="ContinueWith"/> does. With other settings or another library, only the start of the day counts.
+    /// </summary>
+    public static LineupPlanner AfterRestart(ChannelCatalog catalog, LineupOptions options, LineupStore? store, DateTime nowUtc)
+    {
+        var planner = new LineupPlanner(catalog, options, store);
+        if (store?.Load(options.Breaks, options.Clock.BroadcastDate(nowUtc)) is not { } saved
+            || saved.MadeWith != planner.MadeWith
+            || Math.Abs(catalog.Items.Count - saved.LibrarySize) > saved.LibrarySize * ChannelCatalog.VeryDifferent)
+        {
+            return planner;
+        }
+
+        var day = planner.WithShows(planner.WithClipNumbers(saved.Day));
+        planner._days[day.Date] = day;
+        planner._days[saved.Before.Date] = planner.WithClipNumbers(saved.Before) with { Channels = day.Channels };
+        return planner.ContinueWith(catalog, nowUtc);
+    }
+
     /// <summary>
     /// A planner for a changed library that leaves the day viewers are watching as it is, down to channel names and
     /// numbers. Only what can't be played any more is replaced, together with the rest of that channel's day. New titles
@@ -59,12 +86,21 @@ internal sealed class LineupPlanner
     {
         var next = new LineupPlanner(catalog, _options, _store);
         var date = _options.Clock.BroadcastDate(nowUtc);
-        _days.TryGetValue(date, out var today);
+        DayPlan? planned;
+        lock (_buildLock)
+        {
+            // A request may be planning the day right now
+            _days.TryGetValue(date, out planned);
+            _isReplaced = true;
+        }
+
+        var today = planned is null ? null : next.WithCards(planned, nowUtc);
 
         // What is on now may still belong to yesterday. When that is replaced, today starts at another time.
         var newStarts = new Dictionary<string, ChannelState>();
         if (LatestBefore(date) is { } before)
         {
+            before = next.WithCards(before, nowUtc);
             var changed = next._days[before.Date] = next.ReplaceMissing(before, newStarts, nowUtc);
             foreach (var channel in today?.Channels ?? [])
             {
@@ -79,7 +115,12 @@ internal sealed class LineupPlanner
             }
         }
 
-        if (today is not null) next._days[date] = next.ReplaceMissing(today, newStarts, nowUtc);
+        if (today is not null)
+        {
+            today = next._days[date] = next.ReplaceMissing(today, newStarts, nowUtc);
+            if (!ReferenceEquals(today, planned)) next.Save(today, next.LatestBefore(date));
+        }
+
         return next;
     }
 
@@ -88,8 +129,7 @@ internal sealed class LineupPlanner
     /// <param name="newStarts">The channels on which the day before now ends differently.</param>
     private DayPlan ReplaceMissing(DayPlan day, Dictionary<string, ChannelState> newStarts, DateTime nowUtc)
     {
-        var clips = _catalog.Clips.Select(c => c.Index).ToHashSet();
-        var trailers = _catalog.Trailers.Select(t => t.TrailerId).ToHashSet();
+        var canPlay = PlayableNow();
         var firstMissing = new Dictionary<string, DateTime>();
         foreach (var (id, schedule) in day.Schedules)
         {
@@ -99,9 +139,7 @@ internal sealed class LineupPlanner
                 continue;
             }
 
-            // A clip missing from the show that is on now isn't worth taking the show off the air
-            var missing = schedule.Segments.FirstOrDefault(s =>
-                s.ProgramEndUtc > nowUtc && !CanPlay(s) && (s.ProgramStartUtc > nowUtc || !s.IsCommercial));
+            var missing = schedule.Segments.FirstOrDefault(s => s.ProgramEndUtc > nowUtc && !canPlay(s));
             if (missing is not null) firstMissing[id] = missing.ProgramStartUtc;
         }
 
@@ -151,8 +189,13 @@ internal sealed class LineupPlanner
 
         List<ProgramItem> Remaining(List<ProgramItem> pool)
             => pool.Select(p => _catalog.Items.GetValueOrDefault(p.Id)).OfType<ProgramItem>().ToList();
+    }
 
-        bool CanPlay(ScheduleSegment s) => s.CommercialKind switch
+    private Func<ScheduleSegment, bool> PlayableNow()
+    {
+        var clips = _catalog.Clips.Select(c => c.Index).ToHashSet();
+        var trailers = _catalog.Trailers.Select(t => t.TrailerId).ToHashSet();
+        return s => s.CommercialKind switch
         {
             "file" => clips.Contains(s.CommercialFileIndex),
             "trailer" => trailers.Contains(s.TrailerItemId),
@@ -160,6 +203,32 @@ internal sealed class LineupPlanner
             _ => _catalog.Items.ContainsKey(s.ItemId)
         };
     }
+
+    /// <summary>
+    /// Shows station cards in place of clips and trailers that are gone, which isn't worth changing the shows for. Only when
+    /// many are gone, the shows after the one that is on now are left to <see cref="ReplaceMissing"/>.
+    /// </summary>
+    private DayPlan WithCards(DayPlan day, DateTime nowUtc)
+    {
+        var canPlay = PlayableNow();
+        var ads = day.Schedules.Values.SelectMany(d => d.Segments).Where(s => s.CommercialKind is "file" or "trailer").ToList();
+        var gone = ads.Where(s => !canPlay(s)).Select(Clip).ToHashSet();
+        if (gone.Count == 0) return day;
+
+        var until = gone.Count > ads.Select(Clip).Distinct().Count() * FewClips ? nowUtc : DateTime.MaxValue;
+        return WithSegments(day, s => s.ProgramStartUtc <= until && s.CommercialKind is "file" or "trailer" && gone.Contains(Clip(s))
+            ? s with { CommercialKind = "bumper", CommercialFileIndex = -1, TrailerItemId = Guid.Empty, PromoItemId = Guid.Empty }
+            : s);
+
+        static (int, Guid, string) Clip(ScheduleSegment s)
+            => (s.CommercialFileIndex, s.TrailerItemId, s.CommercialKind == "file" ? s.EpisodeTitle : string.Empty);
+    }
+
+    private static DayPlan WithSegments(DayPlan day, Func<ScheduleSegment, ScheduleSegment> change) => day with
+    {
+        Schedules = day.Schedules.ToDictionary(
+            c => c.Key, c => c.Value with { Segments = [.. c.Value.Segments.Select(change)] }, StringComparer.OrdinalIgnoreCase)
+    };
 
     /// <summary>
     /// The plan for a broadcast day. The first one asked for should be today's, because the line-up only goes on from there.
@@ -175,7 +244,7 @@ internal sealed class LineupPlanner
 
             var before = LatestBefore(date);
             if (IsTooOld(before)
-                && _store?.LoadDayBefore(_options.Breaks, date) is { } saved
+                && _store?.Load(_options.Breaks, date)?.Before is { } saved
                 && (before is null || saved.Date > before.Date))
             {
                 before = Restore(saved);
@@ -195,18 +264,16 @@ internal sealed class LineupPlanner
         bool IsTooOld(DayPlan? day) => day is null || date - day.Date > TimeSpan.FromDays(MaxDaysToCatchUp);
     }
 
-    /// <summary>Fits a saved day to the library as it is now.</summary>
+    /// <summary>Fits the end of a saved day to the library as it is now. It gets its channels from the day after it.</summary>
     private DayPlan Restore(DayPlan saved)
     {
-        // Clips get new numbers at every server start, so they are looked up by name
-        var clips = _catalog.Clips.GroupBy(c => (c.Title, BreakPlanner.AirSeconds(c.RuntimeTicks))).ToDictionary(g => g.Key, g => g.First().Index);
-        return saved with
+        var day = WithCards(WithClipNumbers(saved), DateTime.MaxValue);
+        return day with
         {
-            Schedules = saved.Schedules.ToDictionary(
+            Channels = [],
+            Schedules = day.Schedules.ToDictionary(
                 c => c.Key,
-                c => c.Value.Segments.Any(s => !s.IsCommercial && !_catalog.Items.ContainsKey(s.ItemId))
-                    ? WithoutShow(c.Value)
-                    : c.Value with { Segments = c.Value.Segments.Select(WithClip).ToList() },
+                c => c.Value.Segments.Any(s => !s.IsCommercial && !_catalog.Items.ContainsKey(s.ItemId)) ? WithoutShow(c.Value) : c.Value,
                 StringComparer.OrdinalIgnoreCase)
         };
 
@@ -216,21 +283,54 @@ internal sealed class LineupPlanner
             var next = day.Next with { AtUtc = _options.Clock.DayStartUtc(saved.Date.AddDays(1)) };
             return new ChannelDay(next, next, [], []);
         }
+    }
 
-        ScheduleSegment WithClip(ScheduleSegment s)
+    // Clips get new numbers at every server start, so they are looked up by name
+    private DayPlan WithClipNumbers(DayPlan saved)
+    {
+        var clips = _catalog.Clips.GroupBy(c => (c.Title, BreakPlanner.AirSeconds(c.RuntimeTicks))).ToDictionary(g => g.Key, g => g.First().Index);
+        return WithSegments(saved, s => s.CommercialKind == "file"
+            ? s with { CommercialFileIndex = clips.GetValueOrDefault((s.EpisodeTitle, (int)(s.EndUtc - s.StartUtc).TotalSeconds), -1) }
+            : s);
+    }
+
+    /// <summary>
+    /// Gives the channels of a saved day the shows they can pick from when something has to be replaced. A channel that has
+    /// none left closes.
+    /// </summary>
+    private DayPlan WithShows(DayPlan saved)
+    {
+        var channels = new List<VirtualChannel>();
+        foreach (var channel in saved.Channels)
         {
-            if (s.CommercialKind != "file") return s;
+            var shown = saved.Schedules[channel.Id].Segments
+                .Select(s => _catalog.Items.GetValueOrDefault(s.ItemId)).OfType<ProgramItem>().DistinctBy(p => p.Id).ToList();
+            var (pool, nightPool) = (shown, shown);
+            if (channel.IsForOneShow)
+            {
+                // The channel with this number may be for another show by now
+                if (shown.Count > 0 && _catalog.SeriesSeasons.TryGetValue(shown[0].SeriesId, out var seasons)) pool = nightPool = [.. seasons.SelectMany(s => s)];
+            }
+            else if (_catalog.Channels.FirstOrDefault(c => c.Id == channel.Id)?.For(SeasonInfo.For(saved.Date)) is { } current)
+            {
+                (pool, nightPool) = (current.Pool, current.NightPool);
+            }
 
-            return clips.TryGetValue((s.EpisodeTitle, (int)(s.EndUtc - s.StartUtc).TotalSeconds), out var index)
-                ? s with { CommercialFileIndex = index }
-                : s with { CommercialKind = "bumper", CommercialFileIndex = -1 };
+            if (pool.Count > 0) channels.Add(channel.WithPools(pool, nightPool));
         }
+
+        var ids = channels.Select(c => c.Id).ToHashSet();
+        return saved with
+        {
+            Channels = channels,
+            Schedules = saved.Schedules.Where(s => ids.Contains(s.Key)).ToDictionary(StringComparer.OrdinalIgnoreCase)
+        };
     }
 
     private DayPlan Add(DateTime date, DayPlan? before)
     {
         var day = BuildDay(date, before);
-        _store?.Save(_options.Breaks, day, before);
+        Save(day, before);
 
         _days[date] = day;
         // Read from disk, a day has no channels of its own
@@ -241,6 +341,12 @@ internal sealed class LineupPlanner
         }
 
         return day;
+    }
+
+    private void Save(DayPlan day, DayPlan? before)
+    {
+        // Requests that were under way when the next planner took over must not overwrite its days
+        if (!_isReplaced) _store?.Save(_options.Breaks, day, before, MadeWith, _catalog.Items.Count);
     }
 
     /// <summary>

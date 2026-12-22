@@ -205,13 +205,13 @@ public class BroadcastScheduleService
         var clock = GetClock(cfg);
         var snapshot = GetSnapshot(cfg);
         var breaks = ResolveBreaks(cfg, snapshot.Catalog, commercialsOverride);
-        var planner = snapshot.PlannerFor(new LineupOptions(
+        var options = new LineupOptions(
             clock,
             isFinal && commercialsOverride is { } on ? on : breaks.On,
             CardsWithoutClips: cfg.GetEffectiveCommercialBreakMode() == "On",
             cfg.GetMaxCommercialBreakSeconds(),
-            cfg.EnableSeasonalProgramming));
-        return new OpenedLineup(cfg, clock, breaks, planner);
+            cfg.EnableSeasonalProgramming);
+        return new OpenedLineup(cfg, clock, breaks, snapshot.PlannerFor(options, _time.GetUtcNow().UtcDateTime));
     }
 
     private static BreakState ResolveBreaks(PluginConfiguration cfg, ChannelCatalog catalog, bool? viewerChoice)
@@ -268,14 +268,20 @@ public class BroadcastScheduleService
 
         public string Fingerprint { get; } = catalog.Fingerprint();
 
-        public LineupPlanner PlannerFor(LineupOptions options)
+        public LineupPlanner PlannerFor(LineupOptions options, DateTime nowUtc)
         {
             if (_planners.TryGetValue(options, out var planner)) return planner;
 
-            // Ads on and off are in use at the same time; anything beyond that is left over from earlier settings, and must
-            // not save its line-up any more
-            foreach (var earlier in _planners.Keys.Where(o => o.Breaks == options.Breaks)) _planners.TryRemove(earlier, out _);
-            return _planners.GetOrAdd(options, o => new LineupPlanner(catalog, o, store));
+            // First requests share the saved line-up instead of each reading it
+            lock (_planners)
+            {
+                if (_planners.TryGetValue(options, out planner)) return planner;
+
+                // Ads on and off are in use at the same time; anything beyond that is left over from earlier settings, and
+                // must not save its line-up any more
+                foreach (var earlier in _planners.Keys.Where(o => o.Breaks == options.Breaks)) _planners.TryRemove(earlier, out _);
+                return _planners[options] = LineupPlanner.AfterRestart(catalog, options, store, nowUtc);
+            }
         }
 
         /// <summary>The next snapshot after a library change, with today's line-ups ready for use.</summary>
@@ -285,7 +291,10 @@ public class BroadcastScheduleService
             var startOver = changed.IsVeryDifferentFrom(catalog);
             foreach (var (options, planner) in _planners)
             {
-                var nextPlanner = startOver ? new LineupPlanner(changed, options, store) : planner.ContinueWith(changed, nowUtc);
+                // Without a library until now, the server has just started
+                var nextPlanner = catalog.Items.Count == 0 ? LineupPlanner.AfterRestart(changed, options, store, nowUtc)
+                    : startOver ? new LineupPlanner(changed, options, store)
+                    : planner.ContinueWith(changed, nowUtc);
                 nextPlanner.GetDay(options.Clock.BroadcastDate(nowUtc));
                 next._planners[options] = nextPlanner;
             }
@@ -1379,7 +1388,8 @@ public class BroadcastScheduleService
             Items = all.ToDictionary(p => p.Id),
             SeriesSeasons = seriesSeasons,
             Clips = clips,
-            Trailers = localTrailers
+            Trailers = localTrailers,
+            MadeWith = settings.ToString()
         };
     }
 

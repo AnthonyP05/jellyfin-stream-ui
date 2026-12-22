@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.Json.Nodes;
 using Jellyfin.Plugin.StreamUI.Services.Scheduling;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -44,15 +46,17 @@ public sealed class ScheduleLineupPlannerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("regular")]
-    [InlineData("flip")]
-    public void TheLineupIsTheSameAfterARestart(string kind)
+    [InlineData("regular", true)]
+    [InlineData("flip", true)]
+    [InlineData("regular", false)]
+    [InlineData("flip", false)]
+    public void TheLineupIsTheSameAfterARestart(string kind, bool isPlannedAnew)
     {
         var catalog = WithSeries(Catalog([1320, 1321, 5411], [30, 45, 60], kind));
         var before = new LineupPlanner(catalog, Options(true), Store());
         for (var i = 0; i < 5; i++) before.GetDay(Day.AddDays(i));
 
-        var after = new LineupPlanner(catalog, Options(true), Store());
+        var after = isPlannedAnew ? new LineupPlanner(catalog, Options(true), Store()) : Restarted(catalog, Options(true), Day.AddDays(4).AddHours(9));
         after.GetDay(Day.AddDays(4));
 
         // From the programme that was on at 6 AM, which belongs to the day before
@@ -76,13 +80,12 @@ public sealed class ScheduleLineupPlannerTests : IDisposable
         var catalog = WithSeries(new ChannelCatalog { Channels = [new VirtualChannel { Id = "ch-1", Number = 601 }] });
         var before = new LineupPlanner(catalog, Options(false), Store());
         before.GetDay(Day);
-        var last = before.GetDay(Day.AddDays(1)).Schedules["ch-1"].Programs[0];
+        var last = before.GetDay(Day.AddDays(1)).Schedules["ch-1"].Programs[^1];
 
-        var first = new LineupPlanner(catalog, Options(false), Store()).GetDay(Day.AddDays(1 + daysOff)).Schedules["ch-1"].Programs[0];
+        var on = Day.AddDays(1 + daysOff);
+        var first = Restarted(catalog, Options(false), on.AddHours(9)).GetDay(on).Schedules["ch-1"].Programs[0];
 
-        // Only the start of a day is saved, so a longer pause goes on from the start of the last one
-        var skipped = daysOff == 1 ? before.GetDay(Day.AddDays(1)).Schedules["ch-1"].Programs.Count : 0;
-        Assert.Equal((Episode(last) + skipped) % 60, Episode(first));
+        Assert.Equal((Episode(last) + 1) % 60, Episode(first));
     }
 
     [Fact]
@@ -101,30 +104,64 @@ public sealed class ScheduleLineupPlannerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{ \"ch-1\": ")]
-    [InlineData("")]
+    [InlineData("not zipped")]
+    [InlineData("cut off")]
+    [InlineData("empty")]
     [InlineData("null")]
     [InlineData("{}")]
     [InlineData("[]")]
-    [InlineData("""{ "Channels": null, "ShowPlaces": {} }""")]
-    [InlineData("""{ "Channels": { "ch-1": null }, "ShowPlaces": {} }""")]
-    [InlineData("""{ "Channels": { "ch-1": {} }, "ShowPlaces": {} }""")]
-    [InlineData("""{ "Channels": { "ch-1": { "Start": {}, "Programs": [], "Segments": [] } }, "ShowPlaces": {} }""")]
-    [InlineData("""
-        { "Channels": { "ch-1": { "Start": { "AtUtc": "2026-05-06T06:00:00Z", "LastId": "00000000-0000-0000-0000-000000000000",
-        "Recent": [], "Arcs": {} }, "Programs": [], "Segments": [null] } }, "ShowPlaces": {} }
-        """)]
-    public void ADamagedFileIsLeftOut(string content)
+    // What a part of the file is replaced with
+    [InlineData("null", "Channels")]
+    [InlineData("{}", "Channels")]
+    [InlineData("null", "Channels", "ch-1")]
+    [InlineData("{}", "Channels", "ch-1")]
+    [InlineData("{}", "Channels", "ch-1", "Start")]
+    [InlineData("[null]", "Channels", "ch-1", "Segments")]
+    [InlineData("null", "ShowPlaces")]
+    [InlineData("null", "MadeWith")]
+    [InlineData("null", "Day")]
+    [InlineData("\"2026-05-01T00:00:00\"", "Day", "Date")]
+    [InlineData("[]", "Day", "Channels")]
+    [InlineData("[null]", "Day", "Channels")]
+    [InlineData("{}", "Day", "Schedules")]
+    [InlineData("null", "Day", "Schedules", "ch-1")]
+    [InlineData("null", "Day", "Schedules", "ch-1", "Next")]
+    [InlineData("[null]", "Day", "Schedules", "ch-1", "Programs")]
+    [InlineData("[null]", "Day", "Schedules", "ch-1", "Segments")]
+    public void ADamagedFileIsLeftOut(string content, params string[] part)
     {
         var catalog = Catalog([1320, 1500], [], "regular");
         var before = new LineupPlanner(catalog, Options(false), Store());
         for (var i = 0; i < 3; i++) before.GetDay(Day.AddDays(i));
         var newest = Directory.GetFiles(_folder).Max()!;
-        File.WriteAllText(newest, content);
+        Damage(newest);
 
-        var after = new LineupPlanner(catalog, Options(false), Store()).GetDay(Day.AddDays(2));
+        var after = Restarted(catalog, Options(false), Day.AddDays(2).AddHours(9)).GetDay(Day.AddDays(2));
 
         Assert.Equal(before.GetDay(Day.AddDays(2)).Schedules["ch-1"].Programs, after.Schedules["ch-1"].Programs);
+
+        void Damage(string path)
+        {
+            var bytes = File.ReadAllBytes(path);
+            if (content == "cut off") File.WriteAllBytes(path, bytes[..(bytes.Length / 2)]);
+            else if (content is "not zipped" or "empty") File.WriteAllText(path, content == "empty" ? string.Empty : content);
+            else if (part.Length == 0) Zip(path, content);
+            else
+            {
+                using var zip = new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress);
+                var file = JsonNode.Parse(zip)!;
+                var parent = part[..^1].Aggregate(file, (node, name) => node[name]!);
+                Assert.NotNull(parent[part[^1]]);
+                parent[part[^1]] = JsonNode.Parse(content);
+                Zip(path, file.ToJsonString());
+            }
+        }
+
+        static void Zip(string path, string text)
+        {
+            using var writer = new StreamWriter(new GZipStream(File.Create(path), CompressionLevel.Fastest));
+            writer.Write(text);
+        }
     }
 
     [Fact]
@@ -486,16 +523,31 @@ public sealed class ScheduleLineupPlannerTests : IDisposable
         var day = before.GetDay(Day);
         before.GetDay(Day.AddDays(1));
 
-        // "A" is gone, and a new clip has moved the numbers of the others
-        var after = new LineupPlanner(Clips("AA 50", "B 42", "BB 51", "C 43", "D 44", "E 45"), Options(true), Store());
-        after.GetDay(Day.AddDays(1));
+        // "A" is gone, and a new clip has moved the numbers of the others. The shows stay all the same.
+        var changed = Clips("AA 50", "B 42", "BB 51", "C 43", "D 44", "E 45");
+        var after = Restarted(changed, Options(true), Day.AddDays(1).AddHours(9));
+        CheckClips(after);
+        var (expected, actual) = (before.GetDay(Day.AddDays(1)).Schedules["ch-1"], after.GetDay(Day.AddDays(1)).Schedules["ch-1"]);
+        Assert.Equal(expected.Programs, actual.Programs);
+        Assert.Contains(expected.Segments, s => s.EpisodeTitle == "A");
+        Assert.All(expected.Segments.Zip(actual.Segments), pair => Assert.Equal(
+            (pair.First.StartUtc, pair.First.ItemId, pair.First.EpisodeTitle == "A" ? "bumper" : pair.First.CommercialKind),
+            (pair.Second.StartUtc, pair.Second.ItemId, pair.Second.CommercialKind)));
 
-        var played = after.GetChannelDay("ch-1", Day.AddDays(1).AddHours(6))!.Segments.Where(s => s.IsCommercial).ToList();
-        var planned = day.Schedules["ch-1"].Segments.Where(s => s.IsCommercial && s.ProgramStartUtc == day.Schedules["ch-1"].Programs[^1].StartUtc).ToList();
-        Assert.Contains(played, s => s.CommercialKind == "file");
-        Assert.Equal(planned.Select(s => s.EpisodeTitle), played.Select(s => s.EpisodeTitle));
-        Assert.All(played, s => Assert.Equal(
-            s.EpisodeTitle switch { "B" => 1, "C" => 3, "D" => 4, "E" => 5, _ => -1 }, s.CommercialKind == "file" ? s.CommercialFileIndex : -1));
+        // The show from the day before is also right when the day is planned anew
+        after = new LineupPlanner(changed, Options(true), Store());
+        after.GetDay(Day.AddDays(1));
+        CheckClips(after);
+
+        void CheckClips(LineupPlanner after)
+        {
+            var played = after.GetChannelDay("ch-1", Day.AddDays(1).AddHours(6))!.Segments.Where(s => s.IsCommercial).ToList();
+            var planned = day.Schedules["ch-1"].Segments.Where(s => s.IsCommercial && s.ProgramStartUtc == day.Schedules["ch-1"].Programs[^1].StartUtc).ToList();
+            Assert.Contains(played, s => s.CommercialKind == "file");
+            Assert.Equal(planned.Select(s => s.EpisodeTitle), played.Select(s => s.EpisodeTitle));
+            Assert.All(played, s => Assert.Equal(
+                s.EpisodeTitle switch { "B" => 1, "C" => 3, "D" => 4, "E" => 5, _ => -1 }, s.CommercialKind == "file" ? s.CommercialFileIndex : -1));
+        }
 
         static ChannelCatalog Clips(params string[] clips)
         {
@@ -507,6 +559,26 @@ public sealed class ScheduleLineupPlannerTests : IDisposable
                 Clips = [.. clips.Select((c, i) => new AdClip(i, c.Split(' ')[0], int.Parse(c.Split(' ')[1]) * TimeSpan.TicksPerSecond, IsKids: false))]
             };
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NewBreaksArePlannedWhenManyClipsAreGone(bool isRestarted)
+    {
+        var catalog = Catalog([1320, 1500], [30, 31, 32, 33, 34, 35], "regular");
+        var now = Day.AddHours(9);
+        var before = new LineupPlanner(catalog, Options(true), Store());
+        var planned = before.GetDay(Day).Schedules["ch-1"];
+        var changed = new ChannelCatalog { Channels = catalog.Channels, Items = catalog.Items, Clips = [.. catalog.Clips.Take(2)] };
+
+        var after = isRestarted ? Restarted(changed, Options(true), now) : before.ContinueWith(changed, now);
+
+        var day = after.GetDay(Day).Schedules["ch-1"];
+        Assert.Equal(planned.Programs.TakeWhile(p => p.StartUtc <= now), day.Programs.TakeWhile(p => p.StartUtc <= now));
+        var later = day.Segments.Where(s => s.ProgramStartUtc > now && s.IsCommercial).ToList();
+        Assert.Contains(later, s => s.CommercialKind == "file");
+        Assert.All(day.Segments.Where(s => s.CommercialKind is "file" or "trailer" && s.ProgramEndUtc > now), s => Assert.InRange(s.CommercialFileIndex, 0, 1));
     }
 
     [Fact]
@@ -523,6 +595,9 @@ public sealed class ScheduleLineupPlannerTests : IDisposable
     }
 
     private LineupStore Store() => new(_folder, NullLogger.Instance);
+
+    private LineupPlanner Restarted(ChannelCatalog catalog, LineupOptions options, DateTime now)
+        => LineupPlanner.AfterRestart(catalog, options, Store(), now);
 
     private static ChannelCatalog Without(ChannelCatalog catalog, Guid gone) => new()
     {

@@ -208,6 +208,9 @@ internal sealed class ChannelCatalog
 
     public IReadOnlyList<LocalTrailer> Trailers { get; init; } = [];
 
+    /// <summary>The settings it was made with, as text.</summary>
+    public string MadeWith { get; init; } = string.Empty;
+
     /// <summary>Drops the places in series that are gone. A show may be missing only for a while, but not dozens of them.</summary>
     public void ForgetGoneShows(Dictionary<Guid, ArcState> places)
     {
@@ -242,6 +245,9 @@ internal sealed class ChannelCatalog
         }
     }
 
+    /// <summary>The share of a library that has to come or go to make it another one.</summary>
+    public const double VeryDifferent = 0.2;
+
     /// <summary>
     /// Whether so much came or went that it is another library rather than an update, for example while a new server is still
     /// scanning.
@@ -249,7 +255,7 @@ internal sealed class ChannelCatalog
     public bool IsVeryDifferentFrom(ChannelCatalog other)
     {
         var changed = Items.Keys.Count(id => !other.Items.ContainsKey(id)) + other.Items.Keys.Count(id => !Items.ContainsKey(id));
-        return changed > other.Items.Count * 0.2;
+        return changed > other.Items.Count * VeryDifferent;
     }
 }
 

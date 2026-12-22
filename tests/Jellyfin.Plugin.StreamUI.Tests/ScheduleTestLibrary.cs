@@ -16,6 +16,8 @@ namespace Jellyfin.Plugin.StreamUI.Tests;
 public sealed class ScheduleTestLibrary
 {
     private readonly Dictionary<Guid, BaseItem> _byId = [];
+    private int _moviesAdded;
+    private int _episodesAdded;
 
     public ScheduleTestLibrary()
     {
@@ -101,7 +103,7 @@ public sealed class ScheduleTestLibrary
     {
         var movie = new TestMovie(this)
         {
-            Id = MakeId(1, Movies.Count),
+            Id = MakeId(1, _moviesAdded++),
             Name = name,
             RunTimeTicks = runtime.Ticks,
             Genres = genres,
@@ -134,7 +136,7 @@ public sealed class ScheduleTestLibrary
     {
         var episode = new TestEpisode(this)
         {
-            Id = MakeId(3, Episodes.Count),
+            Id = MakeId(3, _episodesAdded++),
             Name = $"Part {((season - 1) * 100) + number}",
             SeriesId = series.Id,
             SeriesName = series.Name,

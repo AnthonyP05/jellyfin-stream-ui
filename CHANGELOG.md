@@ -26,7 +26,8 @@ Requires Jellyfin 12.4. Your settings are kept.
   works too.
 - **Live TV line-ups** run on without starting over every day at 6 AM: one show follows the other, and a series goes on with its next
   episode. Channels for a single show play it in order from start to end. The line-ups differ from version 2.0 after the update.
-- Adding to your library no longer reshuffles what is on in Live TV; new titles join the schedule the next morning.
+- Adding to your library no longer reshuffles what is on in Live TV, not even with a server restart; new titles join the schedule the next
+  morning. When something is removed, only the channels that were going to show it change, from that program on.
 - A user's catalog can only be read by that user, administrators and API keys.
 
 ### Fixed
