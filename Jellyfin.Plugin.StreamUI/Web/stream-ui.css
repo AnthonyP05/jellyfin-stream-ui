@@ -1917,13 +1917,14 @@ body.sui-active::-webkit-scrollbar {
     animation: suiViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Keep Jellyfin's intermediate /details page, header & backdrop invisible on launch & Hardware Back out of /video so classic UI never flashes! */
+/* Keep Jellyfin's intermediate /details page, header & backdrop invisible on launch & Hardware Back out of /video so classic UI never flashes!
+   The class stays on during playback. The player's own header (.osdHeader) has the back button and the title, so it is left alone. */
 body.sui-from-shell {
     background-color: #0c0c0c !important;
 }
 
 body.sui-from-shell #reactRoot .itemDetailPage,
-body.sui-from-shell .skinHeader,
+body.sui-from-shell .skinHeader:not(.osdHeader),
 body.sui-from-shell .backdropContainer,
 body.sui-from-shell .backgroundContainer {
     opacity: 0 !important;
