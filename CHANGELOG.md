@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.1.1.1
+
+Requires Jellyfin 12.4. Your settings are kept.
 
 ### Changed
 
