@@ -8,6 +8,14 @@
         "category":  "General",
         "versions":  [
                          {
+                             "version":  "2.1.1.1",
+                             "changelog":  "Requires Jellyfin 12.4. Your settings are kept.\n\n### Changed\n\n- **Continue Watching** starts with what you watched last. Before, the next episodes of your shows came after everything you had left\n  halfway, however long ago.\n\n### Fixed\n\n- **Continue Watching** left out some titles when you hide a library from your home screen: the half-watched ones whose links to their\n  library are missing in Jellyfin. Their shows went to the far end of the row, and started the episode over instead of resuming it.\n- An episode you had open in another tab or on another device no longer comes back as half-watched after you finished it.",
+                             "targetAbi":  "12.4.0.0",
+                             "sourceUrl":  "https://github.com/AnthonyP05/jellyfin-stream-ui/releases/download/v2.1.1.1/jellyfin-plugin-stream-ui_2.1.1.1.zip",
+                             "checksum":  "7f600c1f7b53bf934e98e7dfb9b54a0d",
+                             "timestamp":  "2026-12-23T18:50:55Z"
+                         },
+                         {
                              "version":  "2.1.1.0",
                              "changelog":  "Requires Jellyfin 12.4. Your settings are kept.\n\n### Fixed\n\n- **Watching a show again:** a show you finished once now stays in Continue Watching with its next episode, and its play button goes on\n  from there.\n- **Continue Watching** shows where you are now in a show: an episode you left halfway no longer hides the next one after you finished\n  others.\n- Marking something as unwatched clears its progress bars right away.\n- **Watched shows:** some shows always said \"Watched\", even after you marked them as unwatched. The preview card of a show now knows\n  whether you have watched it, too.\n- An episode of a show you marked as unwatched no longer turns watched again when you only start it.\n- **Next episode:** in some shows the player didn't offer the next episode, and removing the show from Continue Watching didn't last.\n- **Slow videos:** when a video took more than about four seconds to start, Stream UI went back to the show and the video started later\n  by itself. It now waits, and the loading screen has a Cancel button.\n- **Updates arrive right away,** also when a proxy or CDN such as Cloudflare in front of Jellyfin keeps copies of the plugin's files.\n- **My List,** likes and watched films are up to date after reloading the page. New ones could go missing for up to half an hour.",
                              "targetAbi":  "12.4.0.0",
